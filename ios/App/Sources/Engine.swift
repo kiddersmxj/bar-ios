@@ -107,6 +107,8 @@ struct EngineLaunch {
                 try SettingsMerge.addMissing(from: bundled, to: settings)
             }
         }
+        // The quality tier's values go over the profile's at every join (Quality.swift).
+        try Quality.apply(to: settings)
         // The content dir first, then the bundle's base content. The write dir is passed
         // on the command line and is not inside either. SPRING_ISOLATED must stay unset
         // (operations.md: it is read as a path).
@@ -133,6 +135,7 @@ final class EngineHost {
         AppLog.write("engine \(Engines.linked.name) start: \(launch.playerName)@\(launch.host):\(launch.port), "
                      + "available memory \(AppInfo.availableMemoryMB()) MB")
         MemoryWatch.start()
+        MemoryFile.start()
         let engine = Engines.linked
         let t = Thread {
             let code = engine.run(arguments: args, layer: layer)

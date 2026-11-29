@@ -9,6 +9,8 @@ final class JoinViewController: LandscapeViewController, UITextFieldDelegate {
     private let nameField = UITextField()
     private let joinButton = UIButton(type: .system)
     private let errorLabel = UILabel()
+    /// Graphics quality: Auto (the tier the app picks, named in the title), Low, Medium, High.
+    private let qualityControl = UISegmentedControl()
 
     init(game: GameInfo) {
         self.game = game
@@ -33,6 +35,15 @@ final class JoinViewController: LandscapeViewController, UITextFieldDelegate {
         let hostRow = UIStackView(arrangedSubviews: [hostField, portField])
         hostRow.spacing = 10
 
+        let auto = Quality.autoTier()
+        for (i, t) in (["Auto (\(auto.title))"] + QualityTier.allCases.map(\.title)).enumerated() {
+            qualityControl.insertSegment(withTitle: t, at: i, animated: false)
+        }
+        qualityControl.selectedSegmentIndex = Quality.choice.flatMap { QualityTier.allCases.firstIndex(of: $0) }.map { $0 + 1 } ?? 0
+        qualityControl.overrideUserInterfaceStyle = .dark
+        let qualityRow = UIStackView(arrangedSubviews: [label("Graphics", size: 15, color: .lightGray), qualityControl])
+        qualityRow.spacing = 10
+
         joinButton.setTitle("Join", for: .normal)
         joinButton.titleLabel?.font = .systemFont(ofSize: 22, weight: .semibold)
         joinButton.addTarget(self, action: #selector(join), for: .touchUpInside)
@@ -43,7 +54,7 @@ final class JoinViewController: LandscapeViewController, UITextFieldDelegate {
                             + "after about 30 seconds, and the host can drop you.", size: 13, color: .systemOrange)
         warning.numberOfLines = 0
 
-        let stack = UIStackView(arrangedSubviews: [title, info, hostRow, nameField, joinButton, errorLabel, warning])
+        let stack = UIStackView(arrangedSubviews: [title, info, hostRow, nameField, qualityRow, joinButton, errorLabel, warning])
         stack.axis = .vertical
         stack.alignment = .center
         stack.spacing = 12
@@ -87,6 +98,8 @@ final class JoinViewController: LandscapeViewController, UITextFieldDelegate {
         Settings.host = host
         Settings.port = port
         Settings.playerName = name
+        let q = qualityControl.selectedSegmentIndex
+        Quality.choice = q > 0 ? QualityTier.allCases[q - 1] : nil
         swap(to: GameViewController(launch: EngineLaunch(host: host, port: port, playerName: name)))
     }
 

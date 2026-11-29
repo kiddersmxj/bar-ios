@@ -26,6 +26,8 @@ targets:
           - Bar.entitlements
       - path: ../../config/phone/springsettings.cfg
         buildPhase: resources
+      - path: ../../config/phone/tiers.cfg
+        buildPhase: resources
     dependencies:
       - package: BarContent
     info:
