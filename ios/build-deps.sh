@@ -16,8 +16,12 @@ one() {  # name srcdir cmake-args...
   lease "$0" __step "$@" || { echo "[deps] $1 failed, see $B/$1.log"; tail -30 "$B/$1.log"; exit 1; }
   echo "[deps] $1 ok"
 }
-libs=${*:-sdl2 png jpeg curl devil}
+libs=${*:-zlibpc sdl2 png jpeg curl devil freetype ogg vorbis}
 for l in $libs; do case $l in
+  zlibpc)  # zlib is the SDK's; curl's .pc names it, so pr-downloader's pkg-config needs this
+    mkdir -p "$PREFIX/lib/pkgconfig"
+    printf 'Name: zlib\nDescription: zlib from the iOS SDK\nVersion: 1.2.12\nLibs: -lz\nCflags:\n' > "$PREFIX/lib/pkgconfig/zlib.pc"
+    echo "[deps] zlibpc ok" ;;
   sdl2) one sdl2 "$SRC/SDL2-2.30.12" -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TEST=OFF ;;
   png) one png "$SRC/libpng-1.6.44" -DPNG_SHARED=OFF -DPNG_STATIC=ON -DPNG_TESTS=OFF -DPNG_TOOLS=OFF -DPNG_FRAMEWORK=OFF ;;
   jpeg) one jpeg "$SRC/libjpeg-turbo-3.0.4" -DENABLE_SHARED=OFF -DENABLE_STATIC=ON -DWITH_SIMD=OFF -DWITH_TURBOJPEG=OFF ;;
@@ -29,6 +33,9 @@ for l in $libs; do case $l in
     sed -i '' 's/add_library(ILU SHARED/add_library(ILU STATIC/' "$d/src-ILU/CMakeLists.txt"
     sed -i '' 's/^add_subdirectory(src-ILUT)/# &/' "$d/CMakeLists.txt"
     rm -f "$PREFIX"/lib/libILU*.dylib
-    one devil "$SRC/DevIL-1.8.0/DevIL" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DIL_NO_TIF=1 -DIL_NO_EXR=1 -DIL_NO_JP2=1 -DIL_NO_MNG=1 -DIL_NO_LCMS=1 -DIL_USE_DXTC_NVIDIA=0 -DIL_USE_DXTC_SQUISH=0 ;;
+    one devil "$SRC/DevIL-1.8.0/DevIL" -DIL_NO_TIF=1 -DIL_NO_EXR=1 -DIL_NO_JP2=1 -DIL_NO_MNG=1 -DIL_NO_LCMS=1 -DIL_USE_DXTC_NVIDIA=0 -DIL_USE_DXTC_SQUISH=0 ;;
+  freetype) one freetype "$SRC/freetype-2.13.3" -DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BROTLI=ON -DFT_DISABLE_BZIP2=ON -DFT_DISABLE_PNG=ON -DFT_REQUIRE_ZLIB=ON ;;
+  ogg) one ogg "$SRC/libogg-1.3.5" -DINSTALL_DOCS=OFF -DBUILD_TESTING=OFF ;;
+  vorbis) one vorbis "$SRC/libvorbis-1.3.7" ;;
   *) echo "unknown lib $l"; exit 2 ;;
 esac; done

@@ -9,7 +9,7 @@ SRC=$HOME/build/bar/recoil
 DST=$HOME/build/bar/ios/recoil
 rm -rf "$DST"; mkdir -p "$DST"
 git -C "$SRC" archive HEAD | tar -x -C "$DST"
-git -C "$SRC" submodule foreach --quiet 'echo $sm_path' | while read -r sm; do
+git -C "$SRC" submodule foreach --quiet --recursive 'echo $displaypath' | while read -r sm; do
   case $sm in AI/Skirmish/*) continue ;; esac   # no AI on the phone
   mkdir -p "$DST/$sm"
   git -C "$SRC/$sm" archive HEAD | tar -x -C "$DST/$sm"
@@ -18,5 +18,8 @@ cd "$DST"
 git init -q && git add -A && git -c user.name=ios -c user.email=ios@localhost commit -qm "Recoil $(git -C "$SRC" rev-parse --short HEAD) export"
 for p in "$PATCHES"/0*.patch; do git apply "$p"; echo "applied $(basename "$p")"; done
 git add -A && git -c user.name=ios -c user.email=ios@localhost commit -qm "shared patches"
+# The engine takes its version from git describe: give it the shared checkout's tag,
+# so the build reports the same version as the host (demos and games check it).
+git tag "$(git -C "$SRC" describe --tags)"
 # iOS patches stay uncommitted, so `git diff` in the tree is the iOS change set.
 for p in "$PATCHES"/ios-*.patch; do [ -e "$p" ] || continue; git apply "$p"; echo "applied $(basename "$p")"; done

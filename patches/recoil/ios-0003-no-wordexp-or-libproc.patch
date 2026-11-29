@@ -1,0 +1,79 @@
+diff --git a/rts/System/FileSystem/DataDirLocater.cpp b/rts/System/FileSystem/DataDirLocater.cpp
+index 760fa1e5..cbc431f5 100644
+--- a/rts/System/FileSystem/DataDirLocater.cpp
++++ b/rts/System/FileSystem/DataDirLocater.cpp
+@@ -19,6 +19,9 @@
+ 	#endif
+ #else
+ 	#include <wordexp.h>
++	#ifdef __APPLE__
++		#include <TargetConditionals.h>
++	#endif
+ #endif
+ 
+ #include "System/Platform/Win/win32.h"
+@@ -140,6 +143,31 @@ std::string DataDirLocater::SubstEnvVars(const std::string& in) const
+ 		return "";
+ 
+ 	out = nowide::narrow(out_ws.c_str());
++#elif defined(__APPLE__) && TARGET_OS_IPHONE
++	// iOS has no wordexp: expand a leading ~ and $VAR / ${VAR} only
++	std::string src = in;
++	if (!src.empty() && src[0] == '~' && (src.size() == 1 || src[1] == '/')) {
++		const char* home = getenv("HOME");
++		src = std::string(home != nullptr ? home : "") + src.substr(1);
++	}
++	for (size_t i = 0; i < src.size(); ++i) {
++		if (src[i] != '$' || i + 1 >= src.size()) {
++			out += src[i];
++			continue;
++		}
++		const bool braced = (src[i + 1] == '{');
++		const size_t b = i + 1 + braced;
++		size_t e = b;
++		while (e < src.size() && (isalnum(static_cast<unsigned char>(src[e])) || src[e] == '_'))
++			++e;
++		if (e == b || (braced && (e >= src.size() || src[e] != '}'))) {
++			out += src[i];
++			continue;
++		}
++		const char* val = getenv(src.substr(b, e - b).c_str());
++		out += (val != nullptr) ? val : "";
++		i = e - 1 + braced;
++	}
+ #else
+ 	std::string previous = in;
+ 
+diff --git a/rts/System/Platform/Mac/CrashHandler.cpp b/rts/System/Platform/Mac/CrashHandler.cpp
+index 0705b63f..6dbaa08c 100644
+--- a/rts/System/Platform/Mac/CrashHandler.cpp
++++ b/rts/System/Platform/Mac/CrashHandler.cpp
+@@ -10,7 +10,10 @@
+ //! Same as Linux, so just include the .cpp
+ #include "System/Platform/Linux/CrashHandler.cpp"
+ 
+-#include <libproc.h>
++#include <TargetConditionals.h>
++#if !TARGET_OS_IPHONE
++#include <libproc.h> // not in the iOS SDK
++#endif
+ #include <limits.h>
+ #include <unistd.h>
+ 
+@@ -64,7 +67,16 @@ static void TranslateStackTrace(StackTrace& stacktrace, const int logLevel)
+ 		// Parsing output of vmmap will be a pain as it doesn't flush buffers (fgets hangs).
+ 		// Painful workaround http://www.programmingforums.org/thread36915-2.html
+ 		char path[PATH_MAX + 1];
++		#if TARGET_OS_IPHONE
++		// no libproc on iOS: take the image path dladdr found
++		int count = 0;
++		if (stackFrame.addr != INVALID_ADDR_INDICATOR && info.dli_fname != nullptr) {
++			strncpy(path, info.dli_fname, sizeof(path) - 1);
++			count = static_cast<int>(strlen(path));
++		}
++		#else
+ 		const int count = proc_regionfilename(pid, (uintptr_t)stackFrame.ip, path, sizeof(path) - 1);
++		#endif
+ 		if (count > 0) {
+ 			path[count] = '\0';
+ 			stackFrame.path = path;
