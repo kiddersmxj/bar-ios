@@ -11,8 +11,8 @@ B=~/build/bar; M=~/build/bar-mem; name=$1 demo=$2 plan=$3 secs=$4; shift 4
 ENGINE=${ENGINE:-$M/engine}
 wd=$M/wd-$name; rm -rf $wd; mkdir -p $wd/cache $wd/games $wd/LuaUI/Widgets $wd/LuaUI/Config
 for d in maps packages pool rapid; do ln -s $B/data/$d $wd/$d; done
-cp ~/build/bar-perf/games/*.sdz $wd/games/
-cp $M/perf_bench.lua $M/mem_log.lua $wd/LuaUI/Widgets/
+for g in ${GAMES:-~/build/bar-perf/games}/*.sdz; do ln -s "$(readlink -f $g)" $wd/games/; done
+cp $M/perf_bench.lua $M/mem_log.lua $EXTRAWIDGETS $wd/LuaUI/Widgets/
 sed "s/^run=.*/run=$name/" $plan > $wd/LuaUI/Config/bar-perf-plan.txt
 cp $demo $wd/
 cfg=$wd/springsettings.cfg
@@ -38,6 +38,7 @@ inject=$B/mesa/lib/libsdlegl.dylib
     msg=$(grep -a SetLoadMessage $wd/infolog.txt 2>/dev/null | tail -1 | sed -E 's/.*text="([^"]*)".*/\1/')
     echo "$(( $(date +%s) - s0 )) $fp $cat f=$fr $msg" >> $M/$name.fp
     for s in $SNAPS; do [ "$fr" -ge "$s" ] 2>/dev/null && [ ! -f $M/$name.v$s ] && footprint -v -p $pid > $M/$name.v$s 2>&1; done
+    for s in $MSLAT; do [ "$fr" -ge "$s" ] 2>/dev/null && [ ! -f $M/$name.msl$s ] && malloc_history $pid -callTree -ignoreThreads -collapseRecursion > $M/$name.msl$s 2>&1; done
     [ -n "$HEAPAT" ] && [ "$fr" -ge "$HEAPAT" ] 2>/dev/null && [ ! -f $M/$name.heap ] && { heap -s $pid > $M/$name.heap 2>&1; vmmap --summary $pid > $M/$name.vmmap 2>&1; }
   done ) &
 F=$!

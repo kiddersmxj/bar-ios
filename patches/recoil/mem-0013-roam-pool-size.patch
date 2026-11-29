@@ -1,0 +1,52 @@
+diff --git a/rts/Map/SMF/ROAM/Patch.cpp b/rts/Map/SMF/ROAM/Patch.cpp
+index c66e275..15eab59 100644
+--- a/rts/Map/SMF/ROAM/Patch.cpp
++++ b/rts/Map/SMF/ROAM/Patch.cpp
+@@ -57,10 +57,13 @@ void CTriNodePool::ResetAll(bool shadowPass)
+ 	pools[shadowPass].Reset();
+ 	if (!outOfNodes)
+ 		return;
+-	if (CUR_POOL_SIZE >= MAX_POOL_SIZE)
++	// BAR Mobile: grow from this pool's own size; CUR_POOL_SIZE is shared by both
++	// pools, which start at different sizes with ROAMInitialPoolSize
++	const size_t curSize = std::max(pools[shadowPass].tris.size(), static_cast<size_t>(2));
++	if (curSize >= MAX_POOL_SIZE)
+ 		return;
+ 
+-	InitPools(shadowPass, std::min(CUR_POOL_SIZE * 2, MAX_POOL_SIZE));
++	InitPools(shadowPass, std::min(curSize * 2, MAX_POOL_SIZE));
+ }
+ 
+ 
+diff --git a/rts/Map/SMF/ROAM/RoamMeshDrawer.cpp b/rts/Map/SMF/ROAM/RoamMeshDrawer.cpp
+index d36cc75..19ece02 100644
+--- a/rts/Map/SMF/ROAM/RoamMeshDrawer.cpp
++++ b/rts/Map/SMF/ROAM/RoamMeshDrawer.cpp
+@@ -34,6 +34,8 @@ LOG_REGISTER_SECTION_GLOBAL(LOG_SECTION_ROAM)
+ #endif
+ #define LOG_SECTION_CURRENT LOG_SECTION_ROAM
+ 
++CONFIG(int, ROAMInitialPoolSize).defaultValue(0).minimumValue(0).description("Initial node count of each ROAM tessellation pool (0: 2M nodes, 96 MB each). A pool doubles when a frame runs out of nodes. Without shadows the shadow pool starts at its minimum. For low memory devices.");
++
+ #define TESSELATION_DEBUG 0
+ 
+ static constexpr int RETESSELLATE_TO_FREE_INVISIBLE_PATCHES = 50;
+@@ -51,8 +53,17 @@ CRoamMeshDrawer::CRoamMeshDrawer(CSMFGroundDrawer* gd)
+ {
+ 	eventHandler.AddClient(this);
+ 
++	// BAR Mobile: ROAMInitialPoolSize starts the node pools small (2M nodes of 48 bytes,
++	// 96 MB, each by default); a pool doubles when a tessellation runs out of nodes.
++	// Without shadows the shadow pool starts at its minimum.
++	const size_t initPoolSize = static_cast<size_t>(configHandler->GetInt("ROAMInitialPoolSize"));
+ 	for (unsigned int i = MESH_NORMAL; i <= MESH_SHADOW; i++) {
+-		CTriNodePool::InitPools(i == MESH_SHADOW);
++		if (initPoolSize == 0) {
++			CTriNodePool::InitPools(i == MESH_SHADOW);
++			continue;
++		}
++		const bool noShadowMesh = (i == MESH_SHADOW) && !shadowHandler.ShadowsLoaded();
++		CTriNodePool::InitPools(i == MESH_SHADOW, noShadowMesh ? 2 : initPoolSize);
+ 	}
+ 
+ 	numPatchesX = mapDims.mapx / PATCH_SIZE;
