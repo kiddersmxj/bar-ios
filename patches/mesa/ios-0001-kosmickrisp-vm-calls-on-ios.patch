@@ -1,0 +1,23 @@
+diff --git a/src/kosmickrisp/vulkan/kk_bo.c b/src/kosmickrisp/vulkan/kk_bo.c
+index 5562b61..7b4aeeb 100644
+--- a/src/kosmickrisp/vulkan/kk_bo.c
++++ b/src/kosmickrisp/vulkan/kk_bo.c
+@@ -15,7 +15,18 @@
+ 
+ #if DETECT_OS_APPLE
+ #include <mach/mach_init.h>
++#include <TargetConditionals.h>
++#if TARGET_OS_IPHONE
++/* iOS has no mach_vm.h. On arm64 the vm_* calls take 64-bit addresses and do
++ * the same job. */
++#include <mach/vm_map.h>
++#define mach_vm_address_t vm_address_t
++#define mach_vm_remap vm_remap
++#define mach_vm_map vm_map
++#define mach_vm_deallocate vm_deallocate
++#else
+ #include <mach/mach_vm.h>
++#endif
+ #endif /* DETECT_OS_APPLE */
+ 
+ VkResult

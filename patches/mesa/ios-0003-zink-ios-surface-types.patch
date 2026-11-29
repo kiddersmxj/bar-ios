@@ -1,0 +1,33 @@
+diff --git a/src/gallium/drivers/zink/meson.build b/src/gallium/drivers/zink/meson.build
+index 073f0a4..d33efa9 100644
+--- a/src/gallium/drivers/zink/meson.build
++++ b/src/gallium/drivers/zink/meson.build
+@@ -58,6 +58,7 @@ zink_c_args = []
+ inc_zink_vk = []
+ zink_link_args = []
+ 
++zink_ios_args = []
+ if host_machine.system() == 'darwin'
+ 
+   # MoltenVK options
+@@ -80,6 +81,12 @@ if host_machine.system() == 'darwin'
+     error('moltenvk-dir is required but not set.')
+   endif
+ 
++  if host_machine.subsystem().startswith('ios')
++    # MoltenVK's headers define VK_USE_PLATFORM_IOS_MVK after vulkan.h is
++    # already in, so the iOS surface types are missing. Define it up front.
++    zink_ios_args += ['-DVK_USE_PLATFORM_IOS_MVK']
++  endif
++  zink_c_args += zink_ios_args
+   zink_c_args += ['-x','objective-c'] # Put compiler into objective-C mode to allow for MacOS types, like IOSurface and CAMetalLayer
+   zink_c_args += ['-iframework' , 'Foundation']
+ 
+@@ -106,6 +113,7 @@ libzink = static_library(
+     idep_vulkan_wsi_defines, idep_vulkan_util, dep_libdrm, vulkan_wsi_deps, idep_ntv,
+   ],
+   c_args: zink_c_args,
++  cpp_args: zink_ios_args,
+ )
+ 
+ zink_deps = [libzink]
