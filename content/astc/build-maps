@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""Build mobile copies of map archives (.sdz) whose DXT textures are ASTC 4x4.
+
+iPhones before the A17 Pro cannot sample BC (DXT), so Mesa stores each DXT texture
+decompressed (docs/graphics.md, "BC textures on iPhone"). The map archive loads
+before the game, so BAR Mobile Textures cannot replace a map's files. A mobile map is
+the same map with:
+
+- every 2D DXT1/3/5 DDS rewritten by ddsastc at the same path (FourCC AS44, read by
+  Recoil astc-0001), flipped like the engine flips DDS, except under unitpics/;
+- the minimap from the SMF written as an AS44 file, named in mapinfo.lua's
+  smf.minimapTex (the SMF minimap is DXT1 by format);
+- " Mobile" added to the archive name (to mapinfo's version, or to its name when the
+  name already holds the version, as Fallendell_V4 does).
+
+The SMF, SMT, Lua and models are copied unchanged, so heightmap, metal, type map and
+features are the same as the original. Map tiles stay DXT1; on a GPU without BC the
+engine recompresses them to ETC (Recoil astc-0002, SMFRecompressTiles).
+
+    build-maps --src DIR [--ddsastc PATH] [--cache DIR] [--out DIR]
+
+DIR holds one extracted map archive per subdirectory, named after the archive
+(red_comet_remake_1.8/). Writes OUT/<name>_mobile.sdz and prints each path and map
+name. Byte for byte reproducible; converted files are cached by source md5.
+"""
+import argparse
+import hashlib
+import os
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+STAMP = (2026, 1, 1, 0, 0, 0)
+HALVE = 1      # stored at TextureDetail 1 size, like BAR Mobile Textures
+PRESET = "medium"
+MINIMAP_SIZE = 699048    # SMF minimap: 1024x1024 DXT1 with 9 levels
+MINIMAP_LEVELS = 9
+MINIMAP_NAME = "mobile_minimap.dds"
+
+
+def dds_dxt1_header(w, h, levels, linear):
+    hd = bytearray(128)
+    hd[0:4] = b"DDS "
+    struct.pack_into("<7I", hd, 4, 124, 0x1 | 0x2 | 0x4 | 0x1000 | 0x20000 | 0x80000, h, w, linear, 0, levels)
+    struct.pack_into("<2I", hd, 76, 32, 4)
+    hd[84:88] = b"DXT1"
+    struct.pack_into("<I", hd, 108, 0x1000 | 0x8 | 0x400000)
+    return bytes(hd)
+
+
+def smf_minimap(smf_path):
+    """The SMF's minimap as a DXT1 DDS file."""
+    with open(smf_path, "rb") as f:
+        head = f.read(80)
+        if head[:16] != b"spring map file\0":
+            sys.exit(f"build-maps: {smf_path} is not an SMF")
+        minimap_ptr = struct.unpack_from("<i", head, 64)[0]
+        f.seek(minimap_ptr)
+        data = f.read(MINIMAP_SIZE)
+    if len(data) != MINIMAP_SIZE:
+        sys.exit(f"build-maps: short minimap in {smf_path}")
+    return dds_dxt1_header(1024, 1024, MINIMAP_LEVELS, 512 * 1024) + data
+
+
+def convert(ddsastc, cache, data, flip):
+    """ASTC copy of DDS bytes, or None when ddsastc skips it (not 2D DXT)."""
+    md5 = hashlib.md5(data).hexdigest()
+    cached = os.path.join(cache, f"{md5}-h{HALVE}-{PRESET}-{'f' if flip else 'nf'}.dds")
+    if os.path.exists(cached + ".skip"):
+        return None
+    if not os.path.exists(cached):
+        with tempfile.NamedTemporaryFile(suffix=".dds", dir=cache) as t:
+            t.write(data)
+            t.flush()
+            args = [ddsastc, t.name, cached + ".tmp", "--halve", str(HALVE), "--preset", PRESET]
+            if flip:
+                args.append("--flip")
+            rc = subprocess.run(args).returncode
+        if rc == 2:
+            open(cached + ".skip", "w").close()
+            return None
+        if rc != 0:
+            sys.exit("build-maps: ddsastc failed")
+        os.rename(cached + ".tmp", cached)
+    with open(cached, "rb") as f:
+        return f.read()
+
+
+def lua_string(text, key):
+    m = re.search(r'^\s*' + key + r'\s*=\s*"([^"]*)"', text, re.M)
+    return m.group(1) if m else None
+
+
+def mobile_mapinfo(text):
+    """mapinfo.lua with ' Mobile' in the archive name and the minimap file named.
+    Returns (text, original name, mobile name)."""
+    name, version = lua_string(text, "name"), lua_string(text, "version") or ""
+    if name is None:
+        sys.exit("build-maps: mapinfo.lua has no name")
+    full = name if (not version or version in name) else f"{name} {version}"
+    if not version or version in name:
+        text = re.sub(r'^(\s*name\s*=\s*")([^"]*)"', lambda m: f'{m.group(1)}{m.group(2)} Mobile"', text, count=1, flags=re.M)
+    else:
+        text = re.sub(r'^(\s*version\s*=\s*")([^"]*)"', lambda m: f'{m.group(1)}{m.group(2)} Mobile"', text, count=1, flags=re.M)
+    text, n = re.subn(r'^(\s*)smf\s*=\s*\{[^\n]*\n',
+                      lambda m: f'{m.group(0)}{m.group(1)}\tminimapTex = "{MINIMAP_NAME}", -- BAR Mobile: ASTC copy of the SMF minimap\n',
+                      text, count=1, flags=re.M)
+    if n != 1:
+        sys.exit("build-maps: mapinfo.lua has no smf table")
+    return text, full, full + " Mobile"
+
+
+def build(src, out_dir, ddsastc, cache):
+    files = {}
+    for dirpath, _, names in os.walk(src):
+        for n in names:
+            p = os.path.join(dirpath, n)
+            files[os.path.relpath(p, src).replace(os.sep, "/")] = p
+    lower = {k.lower(): k for k in files}
+    if "mapinfo.lua" not in lower:
+        sys.exit(f"build-maps: no mapinfo.lua in {src}")
+    with open(files[lower["mapinfo.lua"]], encoding="latin-1") as f:
+        info = f.read()
+    smf = lua_string(info, "mapfile")
+    if not smf or smf.lower() not in lower:
+        sys.exit(f"build-maps: SMF {smf!r} not in {src}")
+
+    out = {}
+    converted = 0
+    for arc, path in files.items():
+        with open(path, "rb") as f:
+            data = f.read()
+        if arc.lower().endswith(".dds"):
+            astc = convert(ddsastc, cache, data, "unitpics" not in arc.lower())
+            if astc is not None:
+                data = astc
+                converted += 1
+        out[arc] = data
+    info, name, mobile = mobile_mapinfo(info)
+    out[lower["mapinfo.lua"]] = info.encode("latin-1")
+    smf_dir = os.path.dirname(lower[smf.lower()])
+    out[f"{smf_dir}/{MINIMAP_NAME}"] = convert(ddsastc, cache, smf_minimap(files[lower[smf.lower()]]), False)
+
+    path = os.path.join(out_dir, os.path.basename(src.rstrip("/")).lower() + "_mobile.sdz")
+    with zipfile.ZipFile(path + ".tmp", "w", zipfile.ZIP_DEFLATED) as z:
+        for arc in sorted(out):
+            zi = zipfile.ZipInfo(arc, STAMP)
+            zi.external_attr = 0o644 << 16
+            zi.compress_type = zipfile.ZIP_DEFLATED
+            z.writestr(zi, out[arc])
+    os.rename(path + ".tmp", path)
+    print(path)
+    print(mobile)
+    print(f"{name}: {converted} DDS to ASTC, archive {os.path.getsize(path) / 1e6:.0f} MB", file=sys.stderr)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--src", required=True)
+    ap.add_argument("--ddsastc", default=os.path.expanduser("~/build/bar-astc/ddsastc"))
+    ap.add_argument("--cache", default=os.path.expanduser("~/build/bar-astc/mapcache"))
+    ap.add_argument("--out", default=os.path.expanduser("~/build/bar-astc/out"))
+    a = ap.parse_args()
+    os.makedirs(a.cache, exist_ok=True)
+    os.makedirs(a.out, exist_ok=True)
+    for d in sorted(os.listdir(a.src)):
+        if os.path.isdir(os.path.join(a.src, d)):
+            build(os.path.join(a.src, d), a.out, a.ddsastc, a.cache)
+
+
+if __name__ == "__main__":
+    main()
