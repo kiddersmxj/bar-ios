@@ -82,6 +82,7 @@ local steps = {
 	shadow512 = { function() saved.sms = Spring.GetConfigInt("ShadowMapSize", 1024); cmd("shadows 1 512") end,
 		function() cmd("shadows 1 " .. saved.sms) end },
 	unpause = { function() cmd("pause 0") end, function() cmd("pause 1") end },
+	shot = { function() cmd("screenshot png") end, function() end },
 }
 
 local function stepParts(name)

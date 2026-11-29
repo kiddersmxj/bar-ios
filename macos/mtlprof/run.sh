@@ -35,5 +35,6 @@ $B/scripts/tlimit $secs $G/spring-gpu --write-dir $wd $wd/demo.sdfz 2>&1 \
   | python3 -u -c 'import sys,time
 for l in sys.stdin: sys.stdout.write("%.2f %s" % (time.time(), l))' > $G/$name.con
 kill $W 2>/dev/null
+cp -R $wd/screenshots $G/$name-shots 2>/dev/null
 cp $wd/infolog.txt $G/$name.log; cp $wd/LuaUI/Config/bar-gpu.log $G/$name.gpu 2>/dev/null
 rm -rf $wd
