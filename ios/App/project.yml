@@ -9,11 +9,10 @@ options:
 packages:
   BarContent:
     path: ../BarContent
+# One variant only: com.example.bar. Two apps would each hold the 2.1 GB of content.
 configs:
-  Dev: debug
   Release: release
 configFiles:
-  Dev: Config/Dev.xcconfig
   Release: Config/Release.xcconfig
 targets:
   Bar:
@@ -51,7 +50,6 @@ targets:
             UIWindowSceneSessionRoleApplication:
               - UISceneConfigurationName: Default
                 UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).SceneDelegate
-        BarVariant: $(BAR_VARIANT)
     entitlements:
       path: Resources/Bar.entitlements
       properties:
@@ -65,19 +63,18 @@ targets:
           [ -d "$BAR_ENGINE_RES" ] || { echo "error: no engine resources at $BAR_ENGINE_RES (run scripts/engine-lib.sh)"; exit 1; }
           rsync -a --delete-after "$BAR_ENGINE_RES/" "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/engine/"
 schemes:
-  Bar-Dev:
-    build:
-      targets:
-        Bar: all
-    run:
-      config: Dev
-    archive:
-      config: Dev
-  Bar-Release:
+  Bar:
     build:
       targets:
         Bar: all
     run:
       config: Release
     archive:
+      config: Release
+    # XcodeGen picks a debug config for these unless told; there is none.
+    test:
+      config: Release
+    profile:
+      config: Release
+    analyze:
       config: Release

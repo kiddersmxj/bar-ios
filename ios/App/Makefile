@@ -1,5 +1,5 @@
 # The iOS app, built on mac-host. Run from ios/App on the laptop.
-#   make build [CONFIG=Dev|Release]   copy the sources to the Mac and build for the simulator
+#   make build                        copy the sources to the Mac and build for the simulator
 #   make sim                          install on the simulator
 #   make seed                         copy the Mac's content test dir into the app
 #   make run ARGS="-BarName tester"      launch in the simulator
@@ -9,13 +9,12 @@
 # Signing needs the Apple team's id in signing.env here (gitignored), one line:
 #   BAR_TEAM_ID=<team id>
 MAC ?= mac-host
-CONFIG ?= Dev
 ENGINE ?= gfx
 REMOTE = build/bar/ios/app-src
 IPA_DIR = build/bar/ios/ipa
 ROOT = ../..
 -include signing.env
-SIGN_ENV = CONFIG=$(CONFIG) BAR_TEAM_ID=$(BAR_TEAM_ID) $(if $(CREATE_APP_ID),CREATE_APP_ID=1) $(if $(DEVICES),DEVICES="$(DEVICES)")
+SIGN_ENV = BAR_TEAM_ID=$(BAR_TEAM_ID) $(if $(CREATE_APP_ID),CREATE_APP_ID=1) $(if $(DEVICES),DEVICES="$(DEVICES)")
 
 .PHONY: push build sim seed run team profile device publish
 push:
@@ -25,10 +24,10 @@ push:
 	rsync -a --delete $(ROOT)/config/phone/ $(MAC):$(REMOTE)/config/phone/
 
 build: push
-	ssh $(MAC) '$(REMOTE)/ios/App/scripts/build.sh $(CONFIG) sim'
+	ssh $(MAC) '$(REMOTE)/ios/App/scripts/build.sh sim'
 
 sim:
-	ssh $(MAC) '$(REMOTE)/ios/App/scripts/sim.sh install $(CONFIG)'
+	ssh $(MAC) '$(REMOTE)/ios/App/scripts/sim.sh install'
 
 seed:
 	ssh $(MAC) '$(REMOTE)/ios/App/scripts/sim.sh seed'

@@ -1,14 +1,14 @@
 #!/bin/bash
 # Build the app on mac-host from ~/build/bar/ios/app-src (a copy of this repo's
 # ios/App, ios/BarContent and config/phone; the Makefile puts it there).
-#   [ENGINE=gfx|headless] build.sh [Dev|Release] [sim|dev]
+#   [ENGINE=gfx|headless] build.sh [sim|dev]
 # ENGINE=gfx (the default) links the graphical engine with Mesa and MoltenVK;
 # headless links spring-headless (spectating and sync tests, nothing drawn).
 # sim builds for the iOS Simulator, signed ad hoc. dev builds for iPhone, unsigned;
 # sign.sh signs it afterwards with the team's profile (device.sh does both).
 set -eu
-CONFIG=${1:-Dev}
-PLAT=${2:-sim}
+CONFIG=Release   # the one variant (project.yml)
+PLAT=${1:-sim}
 export PATH=/opt/homebrew/bin:$PATH
 IOS=$HOME/build/bar/ios
 SRC=$IOS/app-src/ios/App
@@ -54,7 +54,7 @@ gen=$SRC/Config/Engine.generated.xcconfig
 
 cd "$SRC"
 xcodegen generate --quiet --spec project.yml
-lease xcodebuild -project Bar.xcodeproj -scheme "Bar-$CONFIG" -configuration "$CONFIG" \
+lease xcodebuild -project Bar.xcodeproj -scheme Bar -configuration "$CONFIG" \
   -sdk $SDK -destination "$DEST" -derivedDataPath "$OUT" \
   CODE_SIGNING_ALLOWED=$([ "$PLAT" = sim ] && echo YES || echo NO) build > "$OUT-$CONFIG-$PLAT.log" 2>&1 \
   || { grep -E "error:|ld: |Undefined symbols" -A3 "$OUT-$CONFIG-$PLAT.log" | head -80; echo "[app] build failed, log $OUT-$CONFIG-$PLAT.log"; exit 1; }

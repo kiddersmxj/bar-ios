@@ -132,6 +132,7 @@ final class EngineHost {
         started = true
         AppLog.write("engine \(Engines.linked.name) start: \(launch.playerName)@\(launch.host):\(launch.port), "
                      + "available memory \(AppInfo.availableMemoryMB()) MB")
+        MemoryWatch.start()
         let engine = Engines.linked
         let t = Thread {
             let code = engine.run(arguments: args, layer: layer)

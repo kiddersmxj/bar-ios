@@ -10,7 +10,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         // Ambient: a phone call or another app's audio interrupts us cleanly.
         try? AVAudioSession.sharedInstance().setCategory(.ambient)
-        AppLog.write("launch, variant \(AppInfo.variant), available memory \(AppInfo.availableMemoryMB()) MB")
+        AppLog.write("launch, available memory \(AppInfo.availableMemoryMB()) MB")
         return true
     }
 

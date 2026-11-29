@@ -2,8 +2,6 @@ import Foundation
 import os
 
 enum AppInfo {
-    static var variant: String { Bundle.main.object(forInfoDictionaryKey: "BarVariant") as? String ?? "?" }
-
     /// The memory this process may still allocate before iOS kills it. With the
     /// increased memory limit entitlement this is the raised ceiling.
     static func availableMemoryMB() -> Int { Int(os_proc_available_memory() / 1_048_576) }
@@ -78,6 +76,29 @@ enum Settings {
 }
 
 /// A small log of the app's own events, next to the engine's infolog.txt.
+/// Logs the memory footprint each time it passes a new 128 MB step, sampled
+/// five times a second, so app.log shows how close the app came before iOS
+/// ended it (a jetsam kill leaves no other trace in the app's own files).
+enum MemoryWatch {
+    private static var timer: DispatchSourceTimer?
+    private static var peak = 0
+
+    static func start() {
+        guard timer == nil else { return }
+        let t = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "bar.memwatch"))
+        t.schedule(deadline: .now(), repeating: .milliseconds(200))
+        t.setEventHandler {
+            let mb = AppInfo.footprintMB()
+            if mb / 128 > peak / 128 {
+                AppLog.write("memory peak \(mb) MB, available \(AppInfo.availableMemoryMB()) MB")
+            }
+            peak = max(peak, mb)
+        }
+        t.resume()
+        timer = t
+    }
+}
+
 enum AppLog {
     private static let queue = DispatchQueue(label: "bar.applog")
     private static let fmt: ISO8601DateFormatter = {
