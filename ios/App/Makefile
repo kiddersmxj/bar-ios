@@ -5,7 +5,8 @@
 #   make run ARGS="-BarName tester"      launch in the simulator
 #   make profile [CREATE_APP_ID=1]    check the App ID and make the development profile
 #   make device DEVICE=<udid|name>    build for iPhone, sign and install on that phone
-#   make publish                      publish the signed IPA for install
+#   make ipa                          build for iPhone and sign; no install
+#   make publish                      make ipa, then publish it for install
 # Signing needs the Apple team's id in signing.env here (gitignored), one line:
 #   BAR_TEAM_ID=<team id>
 MAC ?= mac-host
@@ -16,7 +17,7 @@ ROOT = ../..
 -include signing.env
 SIGN_ENV = BAR_TEAM_ID=$(BAR_TEAM_ID) $(if $(CREATE_APP_ID),CREATE_APP_ID=1) $(if $(DEVICES),DEVICES="$(DEVICES)")
 
-.PHONY: push build sim seed run team profile device publish
+.PHONY: push build sim seed run team profile device ipa publish
 push:
 	ssh $(MAC) 'mkdir -p $(REMOTE)/ios $(REMOTE)/config'
 	rsync -a --delete --exclude Bar.xcodeproj --exclude Config/Engine.generated.xcconfig --exclude signing.env ./ $(MAC):$(REMOTE)/ios/App/
@@ -47,8 +48,13 @@ device: team push
 	@[ -n "$(DEVICE)" ] || { echo "usage: make device DEVICE=<udid or name> (xcrun devicectl list devices on the Mac)"; exit 1; }
 	@ssh $(MAC) '$(SIGN_ENV) ENGINE=$(ENGINE) DEVICE="$(DEVICE)" $(REMOTE)/ios/App/scripts/device.sh'
 
+# Build for iPhone and sign, without touching a phone. Writes Bar-Release.ipa.
+ipa: team push
+	@ssh $(MAC) '$(SIGN_ENV) ENGINE=$(ENGINE) $(REMOTE)/ios/App/scripts/build.sh dev && $(SIGN_ENV) $(REMOTE)/ios/App/scripts/sign.sh'
+
+# Builds and signs first, so what is published is what is in the tree.
 # The repo's publish.conf goes next to the IPA, with its icon when there is one.
-publish: team push
+publish: ipa
 	ssh $(MAC) 'mkdir -p $(IPA_DIR)'
 	rsync -a $(ROOT)/publish.conf $(MAC):$(IPA_DIR)/publish.conf
 	@icon=$$(sed -nE 's/^icon: *//p' $(ROOT)/publish.conf); \
