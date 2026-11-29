@@ -223,9 +223,12 @@ end
 -- minimap: BAR's PIP minimap fills a frame another widget gives it
 
 local minimapFrame -- { l, b, r, t } as last given
+local engineMinimapAt -- when to place the engine minimap ourselves (no minimap widget)
 local function placeMinimap()
 	local mm = WG.minimap
-	if not (mm and mm.setExternalFrame and mm.isPipMinimapActive and mm.isPipMinimapActive()) then
+	local pip = mm and mm.setExternalFrame and mm.isPipMinimapActive and mm.isPipMinimapActive()
+	if not pip and mm then
+		-- BAR's Minimap widget (the BAR Mobile copy) places it
 		minimapFrame = nil
 		return
 	end
@@ -244,6 +247,18 @@ local function placeMinimap()
 	local l, t = safe.left, vsy - safe.top
 	local f = minimapFrame
 	if f and f[1] == l and f[2] == t - h and f[3] == l + w and f[4] == t then
+		return
+	end
+	if not pip then
+		-- No minimap widget at all: a write dir from before the phone widget set has
+		-- BAR's Minimap switched off (the PIP minimap turned it off when it ran, and
+		-- that is saved), so the engine draws its own at the top left corner. Place
+		-- that one, once the widgets have had a few frames to start.
+		if not engineMinimapAt or now() < engineMinimapAt then
+			return
+		end
+		minimapFrame = { l, t - h, l + w, t }
+		Spring.SendCommands(string.format("minimap geometry %d %d %d %d", l, vsy - t, w, h))
 		return
 	end
 	minimapFrame = { l, t - h, l + w, t }
@@ -394,6 +409,11 @@ function widget:Update()
 		-- state, so fold them for this game
 		started = true
 		setPlayers(playersOpen)
+		-- see placeMinimap: bring BAR's Minimap back if a saved config has it off
+		if not WG.minimap then
+			widgetHandler:EnableWidget("Minimap")
+		end
+		engineMinimapAt = now() + 1
 	end
 	-- BAR's Cursor widget swaps its set in over several frames after a resize or a
 	-- settings change; a swap to the same file is free, so check twice a second
