@@ -60,6 +60,7 @@ final class JoinViewController: LandscapeViewController, UITextFieldDelegate {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        GameSession.askForNotifications()
         if Settings.autoJoin { join() }
     }
 

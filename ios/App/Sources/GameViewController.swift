@@ -157,8 +157,8 @@ final class InfologReader {
                 if let f = Int(digits), f >= 0 { state.lastFrame = f }
             }
             if line.contains("Sync error for") { state.syncErrors += 1 }
-            if line.contains("Connection attempt") || line.contains("Lost connection")
-                || line.contains("timed out") || line.contains("Error") {
+            if line.contains("Lost connection") || line.contains("connection timeout")
+                || line.contains("timed out") || line.contains("ExitSpringProcess") {
                 state.lastNotice = String(line.suffix(120))
             }
         }

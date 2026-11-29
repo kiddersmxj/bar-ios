@@ -19,7 +19,10 @@ final class GameSession {
     func gameStarted() {
         inGame = true
         UIApplication.shared.isIdleTimerDisabled = true
-        // Permission for the "come back" warning. Asked once, at the first join.
+    }
+
+    /// Permission for the "come back" warnings. Asked on the join screen, before a game.
+    static func askForNotifications() {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
 
