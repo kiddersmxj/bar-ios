@@ -5,11 +5,15 @@
 #   DEVICE=<udid> perf-run.sh NAME    on a phone (paired, unlocked)
 #   SIM=<device>  perf-run.sh NAME    in the iOS Simulator (plumbing only)
 # Needs, in $ASSETS (default ~/build/bar/ios/perf/assets, put there by `make perf`):
-# perf_bench.lua and the reference demo redcomet-barb-mobile09.sdfz.
+# perf_bench.lua and the reference demo (DEMO, default redcomet-mobile-barb-mobile012.sdfz).
 #   MODE     demo (default): the phone replays the demo itself and skips to each
 #            segment (app with -BarDemo, commit fd8ac46). live: joins a BARb game
 #            on game-host at 1x (PORT, default 18496) and waits for each segment
 #   PLAN     plan file to use instead of the default for MODE
+#   DEMO     demo file in $ASSETS (default the BAR Mobile 0.12 reference demo). A demo
+#            replays only with its exact game archive in the app's content
+#   OVERVIEW, BASE, FIGHT  demo frames of the three segments (defaults fit DEMO)
+#   SEGS     seconds measured per segment, "overview base fight" (default "60 60 90")
 #   MVKPERF  1 (default): MoltenVK performance tracking, GPU time per frame in the report
 #   HUD      1: Metal performance HUD on screen (shows in the screenshots)
 #   TIMEOUT  wall clock limit in seconds (default 1500)
@@ -22,22 +26,25 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=$HOME/build/bar/ios/perf/$NAME
 HOST=game-host IP=203.0.113.161 PORT=${PORT:-18496}
 W="Library/Application Support/bar"
-DEMO=redcomet-barb-mobile09.sdfz
+DEMO=${DEMO:-redcomet-mobile-barb-mobile012.sdfz}
 [ -e "$OUT" ] && { echo "$OUT exists; pick another NAME" >&2; exit 2; }
 mkdir -p "$OUT"
 for f in perf_bench.lua $DEMO; do
   [ -f "$ASSETS/$f" ] || { echo "missing $ASSETS/$f (run make perf from ios/App on the laptop)" >&2; exit 2; }
 done
 
-# Scene. Demo frames: the reference game ends at frame 74578 (41 min); the last
-# fight is from about frame 66000 on. Segments must be in frame order.
+# Scene. Demo frames: the 0.12 reference game (Red Comet Remake 1.8 Mobile) ends at
+# frame 67034 (37 min); the defaults put the fight near its end. The 0.9 demo
+# (redcomet-barb-mobile09.sdfz) ends at 74578: OVERVIEW=18000 BASE=36000 FIGHT=66000.
+# Segments must be in frame order.
+read -r S1 S2 S3 <<< "${SEGS:-60 60 90}"
 if [ -n "${PLAN:-}" ]; then cp "$PLAN" "$OUT/plan.txt"
 elif [ "$MODE" = demo ]; then
   printf '%s\n' enabled=1 run=$NAME mode=demo settle=10 \
-    seg=overview,18000,60,overview seg=base,36000,60,base seg=fight,${FIGHT:-66000},90,fight quit=1 > "$OUT/plan.txt"
+    seg=overview,${OVERVIEW:-15000},$S1,overview seg=base,${BASE:-30000},$S2,base seg=fight,${FIGHT:-60000},$S3,fight quit=1 > "$OUT/plan.txt"
 else
   printf '%s\n' enabled=1 run=$NAME mode=live settle=10 \
-    seg=overview,900,60,overview seg=base,3600,60,base seg=fight,9000,90,fight quit=1 > "$OUT/plan.txt"
+    seg=overview,900,$S1,overview seg=base,3600,$S2,base seg=fight,9000,$S3,fight quit=1 > "$OUT/plan.txt"
 fi
 printf 'enabled=0\n' > "$OUT/plan-off.txt"; : > "$OUT/empty"
 

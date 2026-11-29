@@ -1,0 +1,87 @@
+[GAME]
+{
+	GameType=BAR Mobile 0.12 (test-32096-66fbac2);
+	MapName=Red Comet Remake 1.8 Mobile;
+	HostIP=203.0.113.161;
+	HostPort=18495;
+	IsHost=1;
+	StartPosType=2;
+	RecordDemo=1;
+	MyPlayerName=x86ref;
+	[ModOptions]
+	{
+		maxunits=500;
+		deathmode=com;
+		MinSpeed=10.0;
+		MaxSpeed=10.0;
+	}
+	NumPlayers=2;
+	[PLAYER0]
+	{
+		Name=x86ref;
+		Team=0;
+		Spectator=1;
+	}
+	[PLAYER1]
+	{
+		Name=armjoin;
+		Team=0;
+		Spectator=1;
+	}
+	[TEAM0]
+	{
+		TeamLeader=0;
+		AllyTeam=0;
+		Side=Armada;
+		RGBColor=0.10 0.45 1.00;
+		Handicap=0;
+	}
+	[TEAM1]
+	{
+		TeamLeader=0;
+		AllyTeam=1;
+		Side=Cortex;
+		RGBColor=1.00 0.20 0.15;
+		Handicap=0;
+	}
+	[AI0]
+	{
+		Name=BARb1;
+		ShortName=BARb;
+		Version=stable;
+		Team=0;
+		Host=0;
+		[Options]
+		{
+			profile=hard;
+		}
+	}
+	[AI1]
+	{
+		Name=BARb2;
+		ShortName=BARb;
+		Version=stable;
+		Team=1;
+		Host=0;
+		[Options]
+		{
+			profile=hard;
+		}
+	}
+	[ALLYTEAM0]
+	{
+		NumAllies=0;
+		StartRectLeft=0.0;
+		StartRectTop=0.0;
+		StartRectRight=0.2;
+		StartRectBottom=1.0;
+	}
+	[ALLYTEAM1]
+	{
+		NumAllies=0;
+		StartRectLeft=0.8;
+		StartRectTop=0.0;
+		StartRectRight=1.0;
+		StartRectBottom=1.0;
+	}
+}

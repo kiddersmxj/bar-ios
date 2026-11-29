@@ -74,8 +74,8 @@ PERF = build/bar/ios/perf
 perf:
 	@[ -n "$(NAME)" ] && [ -n "$(DEVICE)$(SIM)" ] || { echo "usage: make perf DEVICE=<udid> NAME=<run> [MODE=live] [HUD=1]"; exit 1; }
 	ssh $(MAC) 'mkdir -p $(PERF)/assets $(PERF)/bin'
-	rsync -a $(ROOT)/widgets/perf_bench.lua $(ROOT)/fixtures/demos/redcomet-barb-mobile09.sdfz $(MAC):$(PERF)/assets/
+	rsync -a $(ROOT)/widgets/perf_bench.lua $(ROOT)/fixtures/demos/$(or $(DEMO),redcomet-mobile-barb-mobile012.sdfz) $(MAC):$(PERF)/assets/
 	rsync -a scripts/perf-run.sh scripts/perf-report.py $(MAC):$(PERF)/bin/
-	@ssh $(MAC) '$(if $(DEVICE),DEVICE=$(DEVICE)) $(if $(SIM),SIM=$(SIM)) $(if $(MODE),MODE=$(MODE)) $(if $(HUD),HUD=$(HUD)) $(if $(FIGHT),FIGHT=$(FIGHT)) \
+	@ssh $(MAC) '$(if $(DEVICE),DEVICE=$(DEVICE)) $(if $(SIM),SIM=$(SIM)) $(if $(MODE),MODE=$(MODE)) $(if $(HUD),HUD=$(HUD)) $(if $(FIGHT),FIGHT=$(FIGHT)) $(if $(OVERVIEW),OVERVIEW=$(OVERVIEW)) $(if $(BASE),BASE=$(BASE)) $(if $(DEMO),DEMO=$(DEMO)) $(if $(SEGS),SEGS="$(SEGS)") $(if $(MVKPERF),MVKPERF=$(MVKPERF)) \
 	  $(if $(SIM),$(BAR_WRAP) sim-game --) \
 	  $(PERF)/bin/perf-run.sh $(NAME)'
