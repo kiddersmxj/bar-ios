@@ -76,34 +76,36 @@ check("no steps during warm-up", level(), 0)
 gameFrame = 30 * 60
 run(5.5, 20)
 check("steps down after 5 s under 25 fps", level(), 1)
-check("level 1 cuts particles", has("maxparticles 3600"), true)
+check("level 1 turns shadows off", has("shadows 0"), true)
+check("level 1 leaves particles", has("maxparticles 3600"), false)
 run(4, 20)
 check("cooldown holds the next step", level(), 1)
 run(3, 20)
 check("steps again after the cooldown", level(), 2)
-check("level 2 switches off costly widgets", active["SSAO"], nil)
+check("level 2 cuts particles", has("maxparticles 3600"), true)
+run(6.5, 20)
+check("level 3 switches off costly widgets", level() == 3 and active["SSAO"], nil)
 
 run(20, 32)
-check("between thresholds nothing changes", level(), 2)
+check("between thresholds nothing changes", level(), 3)
 run(25, 50)
-check("not up before 30 s of good frames", level(), 2)
+check("not up before 30 s of good frames", level(), 3)
 run(10, 50)
-check("up after 30 s over 40 fps", level(), 1)
+check("up after 30 s over 40 fps", level(), 2)
 check("widgets back on", active["SSAO"] and active["Decals GL4"], true)
 
 run(8, 15)
-check("a quick drop steps down again", level(), 2)
+check("a quick drop steps down again", level(), 3)
 run(40, 50)
-check("bounce doubled the hold: still down at 40 s", level(), 2)
+check("bounce doubled the hold: still down at 40 s", level(), 3)
 run(30, 50)
-check("up after the doubled hold", level(), 1)
+check("up after the doubled hold", level(), 2)
 
 memText = "2200 350\n"
-run(3.5, 50)
-check("memory short steps down even at good fps", level(), 2)
+run(2, 50)
+check("memory short steps down even at good fps", level(), 3)
 run(30, 50)
 check("memory short keeps stepping, to the floor", level(), 6)
-check("level 6 turns shadows off", has("shadows 0"), true)
 memText = "2000 650\n"
 run(120, 50)
 check("no step up while memory is under the safe line", level(), 6)
@@ -111,6 +113,32 @@ check("no step up while memory is under the safe line", level(), 6)
 w.widget:Shutdown()
 check("shutdown restores the tier's icon distance in config", config.UnitIconFadeStart, 2700)
 check("shutdown restores shadows in config", config.Shadows, 1)
+
+-- the Low tier starts with shadows off, even when the settings file has them on
+do
+	local lsent = {}
+	local lconfig = setmetatable({ BarQualityTier = "low" }, { __index = config })
+	lconfig.Shadows = 1
+	local lenv = setmetatable({
+		Spring = setmetatable({
+			SendCommands = function(c) lsent[#lsent + 1] = c end,
+			GetConfigInt = function(k, d) return tonumber(lconfig[k]) or d end,
+			GetConfigString = function(k, d) return lconfig[k] or d end,
+			SetConfigInt = function(k, v) lconfig[k] = v end,
+		}, { __index = env.Spring }),
+		WG = {},
+	}, { __index = env })
+	local c = assert(loadfile("widgets/quality_governor.lua"))
+	lenv.widget = lenv
+	setfenv(c, lenv)
+	c()
+	lenv.widget:Initialize()
+	local off = false
+	for _, x in ipairs(lsent) do off = off or x == "shadows 0" end
+	check("low: shadows off at start", off, true)
+	lenv.widget:Shutdown()
+	check("low: shadows stay off in config", lconfig.Shadows, 0)
+end
 
 -- a headless engine: the governor removes itself and sends nothing
 do

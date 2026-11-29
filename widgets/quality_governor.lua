@@ -57,14 +57,17 @@ local COSTLY_WIDGETS = {
 	"Volumetric Clouds", "Depth of Field",
 }
 
--- The cuts, in order. Level n has every cut up to STEPS[n].
+-- The cuts, in order. Level n has every cut up to STEPS[n]. Shadows come first: on the
+-- Mac profile of a late fight they were the only cut that moved GPU time (27% of it,
+-- 21 render passes a frame); particles, icons, features and ground moved none
+-- (graphics.md, GPU time on phones).
 local STEPS = {
+	"shadows off",
 	"particles to 60%",
 	"BAR effect widgets off",
 	"units turn to icons at 70% of the distance",
 	"features and ground mesh to 60%",
 	"particles to 30%, icons at 50%",
-	"shadows off",
 }
 local MAX_LEVEL = #STEPS
 
@@ -86,9 +89,9 @@ end
 
 -- what a level means, as settings
 local function target(level)
-	local p = level >= 5 and 0.3 or level >= 1 and 0.6 or 1
-	local i = level >= 5 and 0.5 or level >= 3 and 0.7 or 1
-	local f = level >= 4 and 0.6 or 1
+	local p = level >= 6 and 0.3 or level >= 2 and 0.6 or 1
+	local i = level >= 6 and 0.5 or level >= 4 and 0.7 or 1
+	local f = level >= 5 and 0.6 or 1
 	return {
 		particles = math.floor(base.particles * p),
 		nano = math.floor(base.nano * p),
@@ -97,8 +100,8 @@ local function target(level)
 		featureDraw = math.floor(base.featureDraw * f),
 		featureFade = math.floor(base.featureFade * f),
 		ground = math.max(60, math.floor(base.ground * f)),
-		widgetsOff = level >= 2,
-		shadows = base.shadows and level < 6,
+		widgetsOff = level >= 3,
+		shadows = base.shadows and level < 1,
 	}
 end
 
@@ -321,6 +324,14 @@ function widget:Initialize()
 	end
 	readBase()
 	readMemory()
+	-- Low starts without shadows whatever the settings file says: an app build from
+	-- before the tier table had Shadows = 0 on Low, or a player's own choice, would
+	-- otherwise spend a fifth of a weak GPU's frame on them.
+	if tier == "low" and base.shadows then
+		spSendCommands("shadows 0")
+		base.shadows = false
+		log("low tier: shadows off from the start")
+	end
 	-- BAR raises MaxParticles to 15000 and GroundDetail to 200 at start, so the tier's
 	-- own values are applied here, as level 0.
 	local changes = apply(target(0))
