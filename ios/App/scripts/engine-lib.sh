@@ -88,5 +88,8 @@ fi
 } > "$OUT/link.args"
 
 # Everything the portable install puts next to the binary, minus the binary itself.
-( cd "$E" && tar cf - --exclude spring --exclude spring-headless --exclude libunitsync.dylib --exclude examples --exclude share . ) | ( cd "$OUT/res" && tar xf - )
+# The binary by deleting it after: a tar exclude of "spring" also drops base/spring/,
+# which holds bitmaps.sdz ("Dependent archive spring bitmaps not found").
+( cd "$E" && tar cf - --exclude libunitsync.dylib --exclude examples --exclude share . ) | ( cd "$OUT/res" && tar xf - )
+rm -f "$OUT/res/spring" "$OUT/res/spring-headless"
 echo "[engine-lib] $PLAT: $(du -sh "$OUT/libbar-engine-objs.a" | cut -f1) objects, $(wc -l < "$OUT/link.args") link args, res $(du -sh "$OUT/res" | cut -f1)"
