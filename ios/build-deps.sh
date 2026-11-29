@@ -16,7 +16,7 @@ one() {  # name srcdir cmake-args...
   lease "$0" __step "$@" || { echo "[deps] $1 failed, see $B/$1.log"; tail -30 "$B/$1.log"; exit 1; }
   echo "[deps] $1 ok"
 }
-libs=${*:-zlibpc sdl2 png jpeg curl devil freetype ogg vorbis}
+libs=${*:-zlibpc sdl2 png jpeg curl devil freetype ogg vorbis openal}
 for l in $libs; do case $l in
   zlibpc)  # zlib is the SDK's; curl's .pc names it, so pr-downloader's pkg-config needs this
     mkdir -p "$PREFIX/lib/pkgconfig"
@@ -37,5 +37,11 @@ for l in $libs; do case $l in
   freetype) one freetype "$SRC/freetype-2.13.3" -DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BROTLI=ON -DFT_DISABLE_BZIP2=ON -DFT_DISABLE_PNG=ON -DFT_REQUIRE_ZLIB=ON ;;
   ogg) one ogg "$SRC/libogg-1.3.5" -DINSTALL_DOCS=OFF -DBUILD_TESTING=OFF ;;
   vorbis) one vorbis "$SRC/libvorbis-1.3.7" ;;
+  openal)  # OpenAL Soft, CoreAudio backend only; no HRTF data, tools or config files
+    one openal "$SRC/openal-soft-1.24.3" -DLIBTYPE=STATIC -DALSOFT_REQUIRE_COREAUDIO=ON \
+      -DALSOFT_UTILS=OFF -DALSOFT_EXAMPLES=OFF -DALSOFT_TESTS=OFF -DALSOFT_UPDATE_BUILD_VERSION=OFF \
+      -DALSOFT_INSTALL_CONFIG=OFF -DALSOFT_INSTALL_HRTF_DATA=OFF -DALSOFT_INSTALL_AMBDEC_PRESETS=OFF -DALSOFT_EMBED_HRTF_DATA=OFF \
+      -DALSOFT_BACKEND_PIPEWIRE=OFF -DALSOFT_BACKEND_PULSEAUDIO=OFF -DALSOFT_BACKEND_JACK=OFF -DALSOFT_BACKEND_PORTAUDIO=OFF \
+      -DALSOFT_BACKEND_OPENSL=OFF -DALSOFT_BACKEND_OBOE=OFF -DALSOFT_BACKEND_WAVE=OFF ;;
   *) echo "unknown lib $l"; exit 2 ;;
 esac; done

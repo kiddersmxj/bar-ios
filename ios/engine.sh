@@ -1,6 +1,6 @@
 #!/bin/bash
 # Configure and build the engine for iOS.
-#   PLAT=sim|dev [GFX=1] engine.sh configure|build|all
+#   PLAT=sim|dev [GFX=1 [NO_SOUND=1]] engine.sh configure|build|all
 # spring-headless from ~/build/bar/ios/recoil: build tree build-$PLAT, install engine-$PLAT.
 # GFX=1, the graphical engine from ~/build/bar/ios/recoil-gfx: build-gfx-$PLAT, engine-gfx-$PLAT.
 # Compiles in Mac build leases of at most 13 minutes each.
@@ -8,8 +8,13 @@ set -u
 . "$(dirname "$0")/env.sh"
 if [ "${GFX:-0}" = 1 ]; then
   SRCT=$IOS/recoil-gfx B=$IOS/build-gfx-$PLAT INST=$IOS/engine-gfx-$PLAT TARGET=install-spring-legacy
-  # No sound yet: OpenAL's CMake check wants 1.18.2 and Apple's framework has no version.
-  SEL=(-DBUILD_spring-legacy=ON -DBUILD_spring-headless=OFF -DNO_SOUND=ON)
+  SEL=(-DBUILD_spring-legacy=ON -DBUILD_spring-headless=OFF)
+  # Sound through OpenAL Soft from the prefix (build-deps.sh openal), never the SDK's
+  # OpenAL.framework. NO_SOUND=1 builds without sound.
+  if [ "${NO_SOUND:-0}" = 1 ]; then SEL+=(-DNO_SOUND=ON); else
+    SEL+=(-DNO_SOUND=OFF -DOPENAL_INCLUDE_DIR="$PREFIX/include/AL" -DOPENAL_LIBRARY="$PREFIX/lib/libopenal.a")
+    SNDLIBS="-framework CoreAudio -framework AudioToolbox -framework CoreFoundation"
+  fi
 else
   SRCT=$IOS/recoil B=$IOS/build-$PLAT INST=$IOS/engine-$PLAT TARGET=install-spring-headless
   SEL=(-DBUILD_spring-legacy=OFF -DBUILD_spring-headless=ON)
@@ -25,7 +30,7 @@ configure() {
     -DCMAKE_INSTALL_PREFIX="$INST" -DINSTALL_PORTABLE=ON -DMACOSX_BUNDLE=OFF \
     -DAI_TYPES=NONE -DBUILD_spring-dedicated=OFF "${SEL[@]}" \
     -DBUILD_TESTING=OFF -DBUILD_UNITSYNC=OFF \
-    -DCMAKE_EXE_LINKER_FLAGS="-L$PREFIX/lib -lpng16 -ljpeg -lz" \
+    -DCMAKE_EXE_LINKER_FLAGS="-L$PREFIX/lib -lpng16 -ljpeg -lz ${SNDLIBS:-}" \
     > "$B/configure.log" 2>&1 || { echo "[engine] configure failed"; grep -A8 "CMake Error" "$B/configure.log" | head -60; exit 1; }
   echo "[engine] configured"
 }
