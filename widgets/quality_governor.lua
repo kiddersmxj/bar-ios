@@ -279,6 +279,28 @@ local function qgovCmd(_, _, args)
 	return true
 end
 
+-- Recoil's GL4 model drawer writes each draw's instance data with glBufferSubData; on
+-- Zink every write is a buffer copy that ends the render pass, about half of all render
+-- passes in a late fight. The legacy GLSL drawer has none: on the Mac profile GPU time
+-- per frame fell from 9.7 to 5.4 ms and the frame rate rose from 50 to 88. The models'
+-- deferred pass fills G-buffers that no widget in BAR Mobile's set reads (the deferred
+-- lights, bloom and SSAO widgets are replaced), so it is skipped too; the map's
+-- deferred pass stays, the sensor range previews read its depth (graphics.md, GPU time
+-- on phones). Both are per player drawing choices, not synced. BarModelDrawer = 1 and
+-- BarDeferredModels = 1 give BAR's own choices back.
+local function setDrawers()
+	local out = {}
+	if spGetConfigInt("BarModelDrawer", 0) == 0 then
+		spSendCommands("unitdrawer 0", "featuredrawer 0")
+		out[#out + 1] = "legacy unit and feature drawer"
+	end
+	if spGetConfigInt("BarDeferredModels", 0) == 0 and Spring.SetDrawModelsDeferred then
+		Spring.SetDrawModelsDeferred(false, true)
+		out[#out + 1] = "no deferred model pass"
+	end
+	log("drawing: %s", #out > 0 and table.concat(out, ", ") or "BAR's own")
+end
+
 function widget:Initialize()
 	readBase()
 	readMemory()
@@ -287,6 +309,7 @@ function widget:Initialize()
 	local changes = apply(target(0))
 	log("tier %s, level 0. Sent: %s. Down under %d fps or %d MB left, up over %d fps.",
 		tier, changes, FPS_LOW, MEM_LOW, FPS_HIGH)
+	setDrawers()
 	WG.qualityGovernor = { level = 0, tier = tier, steps = STEPS }
 	widgetHandler.actionHandler:AddAction(widget, "qgov", qgovCmd, nil, "t")
 end
