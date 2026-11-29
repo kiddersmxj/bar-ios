@@ -1,0 +1,93 @@
+--- a/src/gallium/drivers/zink/zink_blit.c	2026-11-29 13:27:28.241606730 +0000
++++ b/src/gallium/drivers/zink/zink_blit.c	2026-11-29 13:28:01.667220064 +0000
+@@ -368,6 +368,51 @@
+    return util_try_blit_via_copy_region(pctx, &new_info, ctx->render_condition_active);
+ }
+ 
++/* MoltenVK gives a swapchain image its Metal texture only once it has taken a
++ * drawable from the CAMetalLayer, and it takes one when a descriptor naming the
++ * image is written. A sampler blit from the window (glCopyTexSubImage or
++ * glBlitFramebuffer from the default framebuffer) then calls nextDrawable on the
++ * driver thread, which waits up to a second whenever presenting holds every
++ * drawable, and drawing stalls. So copy the region to a plain image first: a
++ * copy reads the swapchain image only when its command buffer is encoded. */
++static struct pipe_resource *
++copy_swapchain_src(struct zink_context *ctx, struct zink_resource *src,
++                   struct pipe_blit_info *info)
++{
++   struct pipe_box *b = &info->src.box;
++   int x = MIN2(b->x, b->x + b->width);
++   int y = MIN2(b->y, b->y + b->height);
++   int w = b->width < 0 ? -b->width : b->width;
++   int h = b->height < 0 ? -b->height : b->height;
++   if (b->depth != 1 || x < 0 || y < 0 || !w || !h ||
++       x + w > (int)u_minify(src->base.b.width0, info->src.level) ||
++       y + h > (int)u_minify(src->base.b.height0, info->src.level))
++      return NULL;
++
++   struct pipe_resource templ = {0};
++   templ.target = PIPE_TEXTURE_2D;
++   templ.format = src->base.b.format;
++   templ.width0 = w;
++   templ.height0 = h;
++   templ.depth0 = 1;
++   templ.array_size = 1;
++   templ.bind = PIPE_BIND_SAMPLER_VIEW;
++   templ.usage = PIPE_USAGE_DEFAULT;
++   struct pipe_resource *tmp = ctx->base.screen->resource_create(ctx->base.screen, &templ);
++   if (!tmp)
++      return NULL;
++
++   struct pipe_box box;
++   u_box_3d(x, y, b->z, w, h, 1, &box);
++   ctx->base.resource_copy_region(&ctx->base, tmp, 0, 0, 0, 0, &src->base.b, info->src.level, &box);
++   info->src.resource = tmp;
++   info->src.level = 0;
++   b->x -= x;
++   b->y -= y;
++   b->z = 0;
++   return tmp;
++}
++
+ void
+ zink_blit(struct pipe_context *pctx,
+           const struct pipe_blit_info *info)
+@@ -384,6 +429,7 @@
+    if (dst->unflushed_transient)
+       dst = dst->transient;
+    bool needs_present_readback = false;
++   struct pipe_resource *src_copy = NULL;
+ 
+    if (ctx->awaiting_resolve && ctx->in_rp && ctx->dynamic_fb.tc_info.has_resolve) {
+       bool is_depth = util_format_is_depth_or_stencil(info->src.format);
+@@ -437,6 +483,13 @@
+ 
+ 
+ 
++   if (zink_is_swapchain(use_src) && info->src.resource->nr_samples <= 1 &&
++       !util_format_is_depth_or_stencil(info->src.format)) {
++      src_copy = copy_swapchain_src(ctx, use_src, &src_info);
++      if (src_copy)
++         use_src = zink_resource(src_copy);
++   }
++
+    bool stencil_blit = false;
+    if (!util_blitter_is_blit_supported(ctx->blitter, info)) {
+       /* D/S blits could still work when split. stencil only blits are workaroundable. otherwise, nope out. */
+@@ -578,7 +631,7 @@
+                                     &info->src.box,
+                                     info->scissor_enable ? &info->scissor : NULL);
+    } else {
+-      struct pipe_blit_info new_info = *info;
++      struct pipe_blit_info new_info = src_copy ? src_info : *info;
+       new_info.src.resource = &use_src->base.b;
+       util_blitter_blit(ctx->blitter, &new_info, NULL);
+    }
+@@ -607,6 +660,7 @@
+    }
+    ctx->unordered_blitting = false;
+ end:
++   pipe_resource_reference(&src_copy, NULL);
+    if (needs_present_readback) {
+       zink_resource_disable_unordered(src, false);
+       zink_resource_disable_unordered(dst, true);

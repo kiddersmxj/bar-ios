@@ -1,0 +1,14 @@
+--- a/src/gallium/drivers/zink/nir_to_spirv/spirv_builder.c	2026-11-29 13:00:15.863152564 +0000
++++ b/src/gallium/drivers/zink/nir_to_spirv/spirv_builder.c	2026-11-29 13:00:15.956259769 +0000
+@@ -201,6 +201,11 @@
+ spirv_builder_emit_name(struct spirv_builder *b, SpvId target,
+                         const char *name)
+ {
++   /* SPIRV-Cross (MoltenVK) keeps debug names as Metal identifiers. A texture
++    * named "sampler" (as every TGSI shader names its textures, u_blitter's
++    * among them) hides Metal's sampler type, and the shader fails to compile. */
++   if (!strcmp(name, "sampler"))
++      name = "sampler_";
+    size_t pos = b->debug_names.num_words;
+    spirv_buffer_prepare(&b->debug_names, b->mem_ctx, 2);
+    spirv_buffer_emit_word(&b->debug_names, SpvOpName);
