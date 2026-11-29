@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Replay a Recoil demo with spring-headless as fast as the CPU allows and
+# report whether this build stays in sync with the build that recorded it.
+#
+#   replay ENGINE_DIR DATA_DIR DEMO OUT_DIR [PORT]
+#
+# ENGINE_DIR holds spring-headless; DATA_DIR holds games/, maps/, packages/,
+# pool/ (the same content the demo was recorded with). OUT_DIR is a fresh
+# write dir. PORT (default 18460) is the local UDP port for the demo server;
+# PORT+1 is the autohost port. Both bind 127.0.0.1 only.
+#
+# Exit 0: ran to the end, no desync warning. 1: desync. 2: did not finish.
+# Runs on Linux and macOS (bash 3.2).
+set -u
+ENGINE=$1 DATA=$2 DEMO=$3 OUT=$4 PORT=${5:-18460}
+HERE=$(cd "$(dirname "$0")" && pwd)
+TIMEOUT=${TIMEOUT:-7200}
+mkdir -p "$OUT"
+OUT=$(cd "$OUT" && pwd)
+case $DEMO in /*) ;; *) DEMO=$PWD/$DEMO ;; esac
+cat > "$OUT/springsettings.cfg" <<CFG
+LogFlushLevel = 0
+HostIPDefault = 127.0.0.1
+HostPortDefault = $PORT
+AutohostIP = 127.0.0.1
+AutohostPort = $((PORT + 1))
+DumpGameStateOnDesync = 1
+CFG
+python3 "$HERE/autohost-speed" $((PORT + 1)) "$OUT/autohost.log" &
+AH=$!
+start=$(date +%s)
+SPRING_DATADIR=$DATA SPRING_WRITEDIR=$OUT nice "$ENGINE/spring-headless" \
+    --write-dir "$OUT" "$DEMO" > "$OUT/run.log" 2>&1 &
+EP=$!
+# With the skip the server reaches "End of demo" at once while the client is
+# still simulating. Wait for the client: it exits by itself (BAR quits after
+# game over), or it stalls, which counts as not finished.
+TARGET=$(python3 "$HERE/demo-checksums" "$DEMO" | tail -1 | cut -d' ' -f1)
+frame() { grep -o "\[f=[0-9-]*\]" "$OUT/infolog.txt" 2>/dev/null | tail -1 | tr -dc 0-9; }
+seen=0 seen_t=$start
+while kill -0 $EP 2>/dev/null; do
+    sleep 10
+    now=$(date +%s) f=$(frame); f=${f:-0}; f=$((10#$f))
+    if [ "$f" -gt "$seen" ]; then seen=$f seen_t=$now; fi
+    if [ "$f" -ge "$TARGET" ] && [ $((now - seen_t)) -gt 60 ]; then kill $EP; break; fi
+    if [ $((now - seen_t)) -gt 600 ]; then echo "replay: stalled at frame $f"; kill $EP; break; fi
+    if [ $((now - start)) -gt "$TIMEOUT" ]; then echo "replay: timeout after $TIMEOUT s"; kill $EP; break; fi
+done
+wait $EP 2>/dev/null
+kill $AH 2>/dev/null
+end=$(date +%s)
+LOG=$OUT/infolog.txt
+warn=$(grep -c "DESYNC WARNING" "$LOG" 2>/dev/null || true)
+last=$(frame); last=$((10#${last:-0}))
+echo "wall $((end - start)) s, last logged frame $last of $TARGET, desync warnings ${warn:-0}"
+if [ "${warn:-0}" -gt 0 ]; then
+    grep -m1 "DESYNC WARNING" "$LOG"
+    exit 1
+fi
+[ "$last" -ge "$TARGET" ] || { echo "replay: did not reach the end"; exit 2; }
+exit 0

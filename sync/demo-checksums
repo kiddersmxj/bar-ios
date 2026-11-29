@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""Read the sync checksums a Recoil demo carries.
+
+The server echoes every client's sync checksum into the demo every 60 frames
+(NETMSG_SYNCRESPONSE). This prints them, one line per echo:
+
+    frame player checksum
+
+  demo-checksums DEMO.sdfz              list the echoes
+  demo-checksums DEMO.sdfz --summary    counts, first and last frame
+  demo-checksums A.sdfz --diff B.sdfz   first frame where the two disagree
+  demo-checksums DEMO.sdfz --corrupt FRAME OUT.sdfz
+        write a copy with the checksum at FRAME flipped. A replay of the copy
+        must warn at exactly that frame: proof the replay check is live.
+
+Only reads; never runs the engine. Pure stdlib so it runs on Linux and macOS.
+"""
+import gzip
+import struct
+import sys
+
+NETMSG_SYNCRESPONSE = 33
+HDR = "<16sii256s16sQ" + "i" * 12
+
+
+def load(path):
+    with open(path, "rb") as f:
+        raw = f.read()
+    if raw[:2] == b"\x1f\x8b":
+        raw = gzip.decompress(raw)
+    return bytearray(raw)
+
+
+def parse(raw):
+    fields = struct.unpack_from(HDR, raw, 0)
+    magic, version, header_size = fields[0], fields[1], fields[2]
+    if not magic.startswith(b"spring demofile"):
+        sys.exit("demo-checksums: not a spring demo")
+    script_size, stream_size = fields[6], fields[7]
+    hdr = {
+        "version": version,
+        "engine": fields[3].split(b"\0")[0].decode(errors="replace"),
+        "game_seconds": fields[8],
+        "num_players": fields[10],
+    }
+    pos = header_size + script_size
+    end = pos + stream_size
+    echoes = []  # (frame, player, checksum, offset of checksum)
+    while pos + 8 <= end:
+        _t, length = struct.unpack_from("<fI", raw, pos)
+        pos += 8
+        if length and raw[pos] == NETMSG_SYNCRESPONSE and length >= 10:
+            player, frame, cs = struct.unpack_from("<BiI", raw, pos + 1)
+            echoes.append((frame, player, cs, pos + 6))
+        pos += length
+    return hdr, echoes
+
+
+def main():
+    a = sys.argv[1:]
+    if not a:
+        sys.exit(__doc__)
+    raw = load(a[0])
+    hdr, echoes = parse(raw)
+    if "--summary" in a:
+        players = sorted({e[1] for e in echoes})
+        print(f"engine {hdr['engine']}; demo version {hdr['version']}")
+        print(f"game time {hdr['game_seconds']} s; players in header {hdr['num_players']}")
+        print(f"sync echoes {len(echoes)} from players {players}")
+        if echoes:
+            print(f"frames {echoes[0][0]} to {echoes[-1][0]}")
+        return
+    if "--diff" in a:
+        _, other = parse(load(a[a.index("--diff") + 1]))
+        mine = {(f, p): c for f, p, c, _ in echoes}
+        theirs = {(f, p): c for f, p, c, _ in other}
+        common = sorted(set(mine) & set(theirs))
+        print(f"{len(common)} common echoes ({len(mine)} and {len(theirs)})")
+        for k in common:
+            if mine[k] != theirs[k]:
+                print(f"FIRST DIFFERENCE frame {k[0]} player {k[1]}: {mine[k]:08x} vs {theirs[k]:08x}")
+                sys.exit(1)
+        print("identical over common frames")
+        return
+    if "--corrupt" in a:
+        i = a.index("--corrupt")
+        frame, out = int(a[i + 1]), a[i + 2]
+        hits = [e for e in echoes if e[0] == frame]
+        if not hits:
+            sys.exit(f"demo-checksums: no echo at frame {frame}")
+        for _f, _p, cs, off in hits:
+            struct.pack_into("<I", raw, off, cs ^ 0xFFFFFFFF)
+        with gzip.open(out, "wb") as f:
+            f.write(raw)
+        print(f"flipped {len(hits)} checksum(s) at frame {frame} -> {out}")
+        return
+    for f, p, c, _ in echoes:
+        print(f"{f} {p} {c:08x}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Run the same AI-vs-AI start script twice with a fixed RNG seed and report the
+# first frame where the two games' sync checksums differ.
+#
+#   determinism ENGINE_DIR DATA_DIR SCRIPT OUT_DIR [SEED]
+#
+# SCRIPT is a local start script (e.g. fixtures/demos/*.script.txt). The runs
+# are sequential (each takes about 5 GB) on 127.0.0.1 ports 18470 and 18472.
+set -u
+ENGINE=$1 DATA=$2 SCRIPT=$3 OUT=$4 SEED=${5:-12345}
+HERE=$(cd "$(dirname "$0")" && pwd)
+mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd)
+for i in 1 2; do
+    W=$OUT/run$i
+    mkdir -p "$W"
+    printf 'LogFlushLevel = 0\n' > "$W/springsettings.cfg"
+    sed -e "s/HostPort=[0-9]*;/HostPort=$((18468 + 2 * i));/" \
+        -e "s/^\(\tGameType=.*\)$/\1\n\tFixedRNGSeed=$SEED;/" "$SCRIPT" > "$W/script.txt"
+    SPRING_DATADIR=$DATA SPRING_WRITEDIR=$W timeout "${TIMEOUT:-5400}" nice \
+        "$ENGINE/spring-headless" --write-dir "$W" "$W/script.txt" > "$W/run.log" 2>&1
+    echo "run $i exit $?"
+done
+python3 "$HERE/demo-checksums" "$OUT"/run1/demos/*.sdfz --diff "$OUT"/run2/demos/*.sdfz

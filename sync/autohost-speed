@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""Tiny Recoil autohost that runs a demo replay at 100x.
+
+  autohost-speed PORT [LOG]
+
+Listens on 127.0.0.1:PORT (UDP). The engine connects here when its
+springsettings.cfg sets AutohostPort=PORT. When playback starts it
+sets the game speed to 100x (min and max), so the client simulates as fast
+as the CPU allows. Do not use /skip: it makes the server read the whole demo
+at once and drop its demo reader, and the client only compares checksums
+against the demo while that reader exists, so a skipped replay checks
+nothing (found 2026-11-29: a deliberately corrupted demo passed). Logs each engine event, exits on SERVER_QUIT.
+"""
+import socket
+import sys
+import time
+
+SERVER_STARTED, SERVER_QUIT, SERVER_STARTPLAYING, SERVER_GAMEOVER = 0, 1, 2, 3
+SERVER_MESSAGE, SERVER_WARNING = 4, 5
+NAMES = {0: "started", 1: "quit", 2: "startplaying", 3: "gameover", 4: "message",
+         5: "warning", 10: "joined", 11: "left", 12: "ready", 13: "chat", 14: "defeated"}
+
+port = int(sys.argv[1])
+log = open(sys.argv[2], "a") if len(sys.argv) > 2 else sys.stdout
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.bind(("127.0.0.1", port))
+sent = False
+while True:
+    data, peer = s.recvfrom(65536)
+    kind = data[0]
+    if kind in (SERVER_MESSAGE, SERVER_WARNING, 13):
+        text = data[1:].decode(errors="replace")
+    else:
+        text = data[1:].hex()[:64]
+    if kind != 20 and kind < 50:
+        print(f"{time.strftime('%H:%M:%S')} {NAMES.get(kind, kind)} {text}", file=log, flush=True)
+    # A live game reports startplaying; a demo replay never does, it only
+    # says "Beginning demo playback".
+    start = kind == SERVER_STARTPLAYING or (kind == SERVER_MESSAGE and "Beginning demo playback" in text)
+    if start and not sent:
+        for cmd in (b"/setmaxspeed 100", b"/setminspeed 100"):
+            s.sendto(cmd, peer)
+            time.sleep(0.2)
+        sent = True
+        print(f"{time.strftime('%H:%M:%S')} sent speed 100", file=log, flush=True)
+    if kind == SERVER_QUIT:
+        break
