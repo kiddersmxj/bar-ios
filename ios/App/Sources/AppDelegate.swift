@@ -16,6 +16,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
             try audio.setCategory(.ambient)
             try audio.setActive(true)
         } catch { AppLog.write("audio session: \(error)") }
+        SimAudio.apply()
         NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification,
                                                object: audio, queue: .main) { note in
             let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt

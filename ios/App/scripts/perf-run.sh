@@ -72,6 +72,7 @@ else
     xcrun simctl terminate "$SIMDEV" "$BUNDLE" 2>/dev/null
     # simctl passes SIMCTL_CHILD_* to the app without the prefix
     eval "$(python3 -c 'import json,sys; [print(f"export SIMCTL_CHILD_{k}={v}") for k,v in json.loads(sys.argv[1]).items()]' "$ENVJSON")"
+    [ "${SOUND:-}" = 1 ] && export SIMCTL_CHILD_SOUND=1   # silent otherwise (SimAudio.swift)
     xcrun simctl launch --console-pty --terminate-running-process "$SIMDEV" "$BUNDLE" "${ARGS[@]}" 2>&1 | stamp > "$OUT/console.txt" &
     CONPID=$!
   }
