@@ -1,0 +1,16 @@
+// The graphical engine's window, GL context and touch input (BarDisplay.m).
+// Present only in builds with the graphical engine (BAR_GFX).
+#ifndef BAR_DISPLAY_H
+#define BAR_DISPLAY_H
+
+enum { BAR_TOUCH_DOWN = 0, BAR_TOUCH_MOVE = 1, BAR_TOUCH_UP = 2 };
+
+/// Before the engine starts, on the main thread: the layer to draw into, its size
+/// in points and the screen's native scale.
+void bar_display_attach(void *metalLayer, int widthPoints, int heightPoints, double nativeScale);
+/// One touch, in points in the layer. `key` identifies the finger (the UITouch).
+void bar_display_touch(int phase, const void *key, double x, double y, double pressure);
+/// Frames presented so far.
+int bar_display_frames(void);
+
+#endif

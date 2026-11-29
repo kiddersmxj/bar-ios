@@ -23,6 +23,10 @@ ENABLE_DEBUG_DYLIB = NO
 ENABLE_USER_SCRIPT_SANDBOXING = NO
 SWIFT_OBJC_BRIDGING_HEADER = Sources/Engine/BarEngine.h
 DEAD_CODE_STRIPPING = YES
+// Which engine is linked (scripts/build.sh writes these into the generated file).
+GCC_PREPROCESSOR_DEFINITIONS = $(inherited) $(BAR_ENGINE_C_DEFINES)
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) $(BAR_ENGINE_SWIFT_CONDITIONS)
+HEADER_SEARCH_PATHS = $(inherited) $(BAR_ENGINE_HEADER_PATHS)
 // The engine is C++ built with libc++.
 OTHER_LDFLAGS = $(inherited) $(BAR_ENGINE_LDFLAGS) -lc++
 // Written by scripts/build.sh from the engine build tree; see docs/ios-app.md.

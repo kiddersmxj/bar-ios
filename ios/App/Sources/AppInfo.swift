@@ -30,6 +30,10 @@ enum AppPaths {
     static var startScript: URL { writeDir.appendingPathComponent("script.txt") }
     static var infolog: URL { writeDir.appendingPathComponent("infolog.txt") }
     static var appLog: URL { writeDir.appendingPathComponent("app.log") }
+    /// Mesa's shader cache; iOS may clear it, which only costs a slower load.
+    static var cacheDir: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("mesa", isDirectory: true)
+    }
     /// The manifest BarContent caches after a sync.
     static var cachedManifest: URL { contentDir.appendingPathComponent(".bar-sync/manifest.json") }
 }

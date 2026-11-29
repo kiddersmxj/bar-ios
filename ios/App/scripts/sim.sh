@@ -28,7 +28,8 @@ case ${1:-} in
   launch)
     shift; boot
     xcrun simctl terminate "$DEV" "${BUNDLE:-com.example.bar.dev}" 2>/dev/null || true
-    xcrun simctl launch "$DEV" "${BUNDLE:-com.example.bar.dev}" "$@" ;;
+    # SIM_STDERR: file for the app's stderr (the display glue logs there).
+    xcrun simctl launch ${SIM_STDERR:+--stderr="$SIM_STDERR"} "$DEV" "${BUNDLE:-com.example.bar.dev}" "$@" ;;
   container) xcrun simctl get_app_container "$DEV" "${BUNDLE:-com.example.bar.dev}" data ;;
   stop) xcrun simctl terminate "$DEV" "${BUNDLE:-com.example.bar.dev}" ;;
   *) sed -n 2,13p "$0"; exit 2 ;;

@@ -19,11 +19,27 @@ final class GameView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        // Half the native pixels to start with (docs/ios.md, Input); the renderer may change it.
+        // The graphical engine sets the layer's scale from its RenderScale setting
+        // (BarDisplay.m); the size is fixed once it has started.
+        guard !Engines.linked.rendersToLayer else { return }
         let scale = max(1, (window?.screen.nativeScale ?? 2) / 2)
         metalLayer.contentsScale = scale
         metalLayer.drawableSize = CGSize(width: bounds.width * scale, height: bounds.height * scale)
     }
+
+    // Touches go to the engine as SDL finger (and first finger mouse) events.
+    private func forward(_ touches: Set<UITouch>, _ phase: Int32) {
+        guard Engines.linked.rendersToLayer else { return }
+        for t in touches {
+            let p = t.location(in: self)
+            let force = t.maximumPossibleForce > 0 ? Double(t.force / t.maximumPossibleForce) : 1
+            bar_display_touch(phase, Unmanaged.passUnretained(t).toOpaque(), Double(p.x), Double(p.y), force)
+        }
+    }
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) { forward(touches, Int32(BAR_TOUCH_DOWN)) }
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) { forward(touches, Int32(BAR_TOUCH_MOVE)) }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { forward(touches, Int32(BAR_TOUCH_UP)) }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { forward(touches, Int32(BAR_TOUCH_UP)) }
 }
 
 /// The game screen. Starts the engine and shows its progress from infolog.txt until
@@ -88,10 +104,51 @@ final class GameViewController: LandscapeViewController {
         }
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.refresh() }
+        scheduleTestTaps()
     }
+
+    /// Test hook: `-BarTestTaps "AT:X,Y ..."` taps at X,Y points AT seconds after the
+    /// game screen appears, through the same path as a finger (the Simulator has no
+    /// tap command). Used by scripts/live-test.sh.
+    private func scheduleTestTaps() {
+        guard let spec = UserDefaults.standard.string(forKey: "BarTestTaps") else { return }
+        for item in spec.split(separator: " ") {
+            let parts = item.split(separator: ":")
+            guard parts.count == 2, let at = Double(parts[0]) else { continue }
+            let xy = parts[1].split(separator: ",").compactMap { Double($0) }
+            guard xy.count == 2 else { continue }
+            let key = UnsafeMutableRawPointer.allocate(byteCount: 1, alignment: 1)
+            DispatchQueue.main.asyncAfter(deadline: .now() + at) {
+                AppLog.write("test tap at \(xy[0]),\(xy[1])")
+                bar_display_touch(Int32(BAR_TOUCH_DOWN), key, xy[0], xy[1], 1)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + at + 0.08) {
+                bar_display_touch(Int32(BAR_TOUCH_UP), key, xy[0], xy[1], 0)
+            }
+        }
+    }
+
+    private var lastFrames: Int32 = 0
+    private var lastTick = Date()
+    private var fpsLogAt = Date()
 
     private func refresh() {
         let s = logReader.read()
+        if Engines.linked.rendersToLayer {
+            // Once the engine draws, one small line so the game stays visible.
+            let n = bar_display_frames(), now = Date()
+            let fps = Double(n - lastFrames) / max(0.001, now.timeIntervalSince(lastTick))
+            lastFrames = n; lastTick = now
+            if n > 0 {
+                statusLabel.font = .monospacedDigitSystemFont(ofSize: 10, weight: .regular)
+                statusLabel.text = String(format: "%.0f fps, frame %d, sync errors %d", fps, s.lastFrame ?? 0, s.syncErrors)
+                if now.timeIntervalSince(fpsLogAt) >= 5 {
+                    fpsLogAt = now
+                    AppLog.write(String(format: "fps %.1f frame %d sync errors %d", fps, s.lastFrame ?? 0, s.syncErrors))
+                }
+                return
+            }
+        }
         var lines = ["\(launch.playerName) at \(launch.host):\(launch.port), \(Engines.linked.name)"]
         if let f = s.lastFrame {
             lines.append(String(format: "frame %d, %d:%02d game time", f, f / 1800, f / 30 % 60))

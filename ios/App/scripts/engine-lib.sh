@@ -1,28 +1,32 @@
 #!/bin/bash
-# Turn an iOS spring-headless build tree into something the app links.
-#   PLAT=sim|dev engine-lib.sh
-# Reads ~/build/bar/ios/build-$PLAT (engine.sh must have built it) and writes
-#   ~/build/bar/ios/app-engine-$PLAT/libbar-engine-objs.a  the executable's own objects,
-#                                                         main renamed to bar_engine_main
-#   ~/build/bar/ios/app-engine-$PLAT/res/                 base content and LuaUI files
-#   ~/build/bar/ios/app-engine-$PLAT/link.args            linker arguments, one per line
+# Turn an iOS engine build tree into something the app links.
+#   PLAT=sim|dev [GFX=1] engine-lib.sh
+# Reads ~/build/bar/ios/build-$PLAT, or build-gfx-$PLAT for the graphical engine
+# (engine.sh must have built it), and writes to app-engine-$PLAT (app-engine-gfx-$PLAT):
+#   libbar-engine-objs.a  the executable's own objects, main renamed to bar_engine_main
+#   res/                  base content and LuaUI files
+#   link.args             linker arguments, one per line
 # The static libraries stay in the build tree; link.args names them in place.
+# GFX=1 also writes libSDL2-bar.a (SDL with the calls BarDisplay.m replaces renamed
+# to BARSDL_*) and adds Mesa (ios/mesa/static.sh) and the static MoltenVK.
 set -eu
 PLAT=${PLAT:-sim}
 case $PLAT in sim|dev) ;; *) echo "PLAT must be sim or dev" >&2; exit 2 ;; esac
 IOS=$HOME/build/bar/ios
-B=$IOS/build-$PLAT
-E=$IOS/engine-$PLAT
-OUT=$IOS/app-engine-$PLAT
+if [ "${GFX:-0}" = 1 ]; then
+  B=$IOS/build-gfx-$PLAT E=$IOS/engine-gfx-$PLAT OUT=$IOS/app-engine-gfx-$PLAT EXE=spring DIR=engine-legacy.dir
+else
+  B=$IOS/build-$PLAT E=$IOS/engine-$PLAT OUT=$IOS/app-engine-$PLAT EXE=spring-headless DIR=engine-headless.dir
+fi
 [ -f "$B/build.ninja" ] || { echo "no build tree at $B" >&2; exit 1; }
 rm -rf "$OUT"; mkdir -p "$OUT/obj" "$OUT/res"
 
-# The link edge of spring-headless: its inputs and LINK_LIBRARIES.
-edge=$(awk '/^build spring-headless:/{p=1} p{print} p&&/^$/{exit}' "$B/build.ninja")
-objs=$(printf '%s\n' "$edge" | head -1 | tr ' ' '\n' | grep 'engine-headless.dir/.*\.o$')
+# The executable's link edge: its inputs and LINK_LIBRARIES.
+edge=$(awk -v t="build $EXE:" 'index($0, t) == 1 {p=1} p{print} p&&/^$/{exit}' "$B/build.ninja")
+objs=$(printf '%s\n' "$edge" | head -1 | tr ' ' '\n' | grep "$DIR/.*\\.o\$")
 libs=$(printf '%s\n' "$edge" | grep '^ *LINK_LIBRARIES = ' | sed 's/^ *LINK_LIBRARIES = //')
 lflags=$(printf '%s\n' "$edge" | grep '^ *LINK_FLAGS = ' | sed 's/^ *LINK_FLAGS = //')
-[ -n "$objs" ] && [ -n "$libs" ] || { echo "could not read the spring-headless link edge" >&2; exit 1; }
+[ -n "$objs" ] && [ -n "$libs" ] || { echo "could not read the $EXE link edge" >&2; exit 1; }
 
 # Objects get unique names (several share a basename) and go into one archive.
 i=0
@@ -36,19 +40,53 @@ nm "$main" | grep -q ' T _bar_engine_main$' || { echo "main was not renamed" >&2
 libtool -static -no_warning_for_no_symbols -o "$OUT/libbar-engine-objs.a" "$OUT"/obj/*.o
 rm -rf "$OUT/obj"
 
+# SDL calls the graphical app replaces (BarDisplay.m), renamed in a copy of libSDL2.a.
+SDL_SWAP=
+if [ "${GFX:-0}" = 1 ]; then
+  ren=()
+  for f in SDL_CreateWindow SDL_SetWindowFullscreen SDL_SetWindowSize SDL_SetWindowPosition \
+           SDL_GetWindowSize SDL_GetWindowPosition \
+           SDL_GetDisplayBounds SDL_GetDisplayUsableBounds SDL_GetDesktopDisplayMode SDL_GetCurrentDisplayMode \
+           SDL_GL_LoadLibrary SDL_GL_UnloadLibrary SDL_GL_SetAttribute SDL_GL_GetAttribute \
+           SDL_GL_CreateContext SDL_GL_MakeCurrent SDL_GL_DeleteContext SDL_GL_GetCurrentContext \
+           SDL_GL_GetCurrentWindow SDL_GL_GetProcAddress SDL_GL_SetSwapInterval SDL_GL_GetSwapInterval \
+           SDL_GL_GetDrawableSize SDL_GL_SwapWindow; do
+    ren+=(--redefine-sym "_$f=_BARSDL_$f")
+  done
+  SDL_SWAP=$IOS/prefix-$PLAT/lib/libSDL2.a
+  /opt/homebrew/opt/llvm/bin/llvm-objcopy "${ren[@]}" "$SDL_SWAP" "$OUT/libSDL2-bar.a"
+  nm "$OUT/libSDL2-bar.a" 2>/dev/null | grep -q ' T _BARSDL_SDL_GL_SwapWindow$' || { echo "SDL rename failed" >&2; exit 1; }
+  MVK=$HOME/build/bar/dl-moltenvk/MoltenVK/MoltenVK/static/MoltenVK.xcframework
+  MVK=$MVK/$([ "$PLAT" = sim ] && echo ios-arm64-simulator || echo ios-arm64)/libMoltenVK.a
+  MESA=$HOME/build/bar/ios-mesa-$PLAT/lib/libbar-mesa.a
+  [ -f "$MVK" ] && [ -f "$MESA" ] || { echo "need $MVK and $MESA (ios/mesa/static.sh)" >&2; exit 1; }
+fi
+
 # Linker arguments: force-load the objects (static initialisers register config vars
 # and classes that nothing references), then the libraries as CMake ordered them.
 {
   echo "-Wl,-force_load,$OUT/libbar-engine-objs.a"
+  prev=
   for a in $lflags $libs; do
-    case $a in
-      -Wl,-search_paths_first|-Wl,-headerpad_max_install_names) ;;
-      /*|-*) echo "$a" ;;
+    case $prev:$a in
+      -framework:*) echo "$a" ;;   # a framework name, not a file in the build tree
+      *:-Wl,-search_paths_first|*:-Wl,-headerpad_max_install_names) ;;
+      *:"$SDL_SWAP") echo "$OUT/libSDL2-bar.a" ;;
+      *:/*|*:-*) echo "$a" ;;
       *) echo "$B/$a" ;;
     esac
+    prev=$a
   done
+  if [ "${GFX:-0}" = 1 ]; then
+    echo "$MESA"
+    echo "$MVK"
+    # Zink takes vkGetInstanceProcAddr from MoltenVK directly (Mesa ios-gfx-0001).
+    echo "-Wl,-u,_vkGetInstanceProcAddr"
+    for fw in Metal IOSurface QuartzCore UIKit Foundation CoreGraphics; do echo "-framework"; echo "$fw"; done
+    echo "-lz"
+  fi
 } > "$OUT/link.args"
 
 # Everything the portable install puts next to the binary, minus the binary itself.
-( cd "$E" && tar cf - --exclude spring-headless --exclude libunitsync.dylib --exclude examples --exclude share . ) | ( cd "$OUT/res" && tar xf - )
+( cd "$E" && tar cf - --exclude spring --exclude spring-headless --exclude libunitsync.dylib --exclude examples --exclude share . ) | ( cd "$OUT/res" && tar xf - )
 echo "[engine-lib] $PLAT: $(du -sh "$OUT/libbar-engine-objs.a" | cut -f1) objects, $(wc -l < "$OUT/link.args") link args, res $(du -sh "$OUT/res" | cut -f1)"

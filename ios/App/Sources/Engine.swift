@@ -1,9 +1,10 @@
 import Foundation
 import QuartzCore
+import UIKit
 
-/// The engine linked into the app. Today only spring-headless (no rendering), for
-/// joining and checking sync. The graphical engine slots in here: a second
-/// implementation that takes the CAMetalLayer from GameView and draws into it.
+/// The engine linked into the app. One per build, picked by `scripts/build.sh`
+/// (ENGINE=gfx, the default, or ENGINE=headless): both are the same engine code
+/// with different main loops, so they cannot share one binary.
 protocol GameEngine: AnyObject {
     var name: String { get }
     /// True when the engine draws into `GameView.metalLayer`.
@@ -24,9 +25,40 @@ final class HeadlessEngine: GameEngine {
     }
 }
 
+/// The graphical engine (`spring`): draws through Mesa (zink on MoltenVK) into the
+/// layer, see BarDisplay.m and docs/ios-graphics.md.
+final class GraphicalEngine: GameEngine {
+    let name = "spring"
+    let rendersToLayer = true
+
+    func run(arguments: [String], layer: CAMetalLayer?) -> Int32 {
+        guard let layer else { return 1 }
+        // GL 4.6 compatibility from zink (it reports 2.1 on Metal drivers otherwise),
+        // and zink starting on MoltenVK without nullDescriptor (Mesa patch 0002).
+        setenv("MESA_GL_VERSION_OVERRIDE", "4.6COMPAT", 0)
+        setenv("MESA_GLSL_VERSION_OVERRIDE", "460", 0)
+        setenv("MESA_LOADER_DRIVER_OVERRIDE", "zink", 0)
+        setenv("ZINK_ALLOW_NO_NULL_DESCRIPTOR", "1", 0)
+        setenv("MESA_SHADER_CACHE_DIR", AppPaths.cacheDir.path, 0)
+        var size = CGSize.zero
+        var scale = 3.0
+        DispatchQueue.main.sync {
+            size = layer.bounds.size
+            scale = Double(UIScreen.main.nativeScale)
+        }
+        bar_display_attach(Unmanaged.passUnretained(layer).toOpaque(), Int32(size.width), Int32(size.height), scale)
+        var argv: [UnsafeMutablePointer<CChar>?] = arguments.map { strdup($0) } + [nil]
+        defer { argv.forEach { free($0) } }
+        return bar_engine_main(Int32(arguments.count), &argv)
+    }
+}
+
 enum Engines {
-    /// Seam for the graphical engine: replace with the build that renders.
+    #if BAR_GFX
+    static let linked: GameEngine = GraphicalEngine()
+    #else
     static let linked: GameEngine = HeadlessEngine()
+    #endif
 }
 
 /// One join: writes the start script and the engine's environment, then runs the
@@ -58,11 +90,15 @@ struct EngineLaunch {
         let prev = AppPaths.writeDir.appendingPathComponent("infolog.prev.txt")
         try? fm.removeItem(at: prev)
         try? fm.moveItem(at: AppPaths.infolog, to: prev)
-        // The phone profile goes in on first start only, so options changed in game stick.
+        // The phone profile goes in on first start. Later, only settings it has that the
+        // file lacks are added, so options changed in game stick.
         let settings = AppPaths.writeDir.appendingPathComponent("springsettings.cfg")
-        if !fm.fileExists(atPath: settings.path),
-           let bundled = Bundle.main.url(forResource: "springsettings", withExtension: "cfg") {
-            try fm.copyItem(at: bundled, to: settings)
+        if let bundled = Bundle.main.url(forResource: "springsettings", withExtension: "cfg") {
+            if !fm.fileExists(atPath: settings.path) {
+                try fm.copyItem(at: bundled, to: settings)
+            } else {
+                try SettingsMerge.addMissing(from: bundled, to: settings)
+            }
         }
         // The content dir first, then the bundle's base content. The write dir is passed
         // on the command line and is not inside either. SPRING_ISOLATED must stay unset
@@ -109,4 +145,31 @@ final class EngineHost {
 enum EngineError: Error, CustomStringConvertible {
     case alreadyRan
     var description: String { "The engine already ran in this session. Close the app and open it again." }
+}
+
+/// Adds `Key = value` lines from the bundled profile whose key the write dir's
+/// springsettings.cfg does not have. Existing values are left alone.
+enum SettingsMerge {
+    static func keys(_ text: String) -> [String: String] {
+        var out: [String: String] = [:]
+        for line in text.components(separatedBy: "\n") {
+            let t = line.trimmingCharacters(in: .whitespaces)
+            guard !t.hasPrefix("#"), let eq = t.firstIndex(of: "=") else { continue }
+            let k = t[..<eq].trimmingCharacters(in: .whitespaces)
+            if !k.isEmpty { out[k.lowercased()] = t }
+        }
+        return out
+    }
+
+    static func addMissing(from bundled: URL, to current: URL) throws {
+        let have = keys(try String(contentsOf: current, encoding: .utf8))
+        let want = keys(try String(contentsOf: bundled, encoding: .utf8))
+        let missing = want.filter { have[$0.key] == nil }.map(\.value).sorted()
+        guard !missing.isEmpty else { return }
+        var text = try String(contentsOf: current, encoding: .utf8)
+        if !text.hasSuffix("\n") { text += "\n" }
+        text += missing.joined(separator: "\n") + "\n"
+        try text.write(to: current, atomically: true, encoding: .utf8)
+        AppLog.write("settings: added \(missing.count) from the phone profile")
+    }
 }

@@ -4,4 +4,5 @@
 #ifndef BAR_ENGINE_H
 #define BAR_ENGINE_H
 int bar_engine_main(int argc, char *argv[]);
+#include "BarDisplay.h"
 #endif
