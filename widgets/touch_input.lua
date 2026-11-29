@@ -159,7 +159,15 @@ function handlers.twotap(cx, cy)
 	end
 end
 
+-- TouchCameraOnly 1: drop one finger output, keep two finger camera moves.
+-- For a Mac trackpad, whose fingers also drive the real mouse.
+local cameraKinds = { camstart = true, pan = true, pinch = true, twist = true, camend = true }
+local cameraOnly = false
+
 local function emit(kind, ...)
+	if cameraOnly and not cameraKinds[kind] then
+		return
+	end
 	local h = handlers[kind]
 	if h then
 		h(...)
@@ -291,6 +299,7 @@ function widget:Initialize()
 	end
 
 	timer0 = spGetTimer()
+	cameraOnly = Spring.GetConfigInt("TouchCameraOnly", 0) == 1
 	local ppp = pxPerPoint()
 	gestures = Gestures.new(emit, { slop = 10 * ppp })
 
