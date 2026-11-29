@@ -1,0 +1,128 @@
+diff --git a/rts/System/CMakeLists.txt b/rts/System/CMakeLists.txt
+index 00022fa..7eaa812 100644
+--- a/rts/System/CMakeLists.txt
++++ b/rts/System/CMakeLists.txt
+@@ -158,6 +158,7 @@ set(sources_engine_System_Platform_Windows
+ 
+ set(sources_engine_System_Threading_Mac
+ 		"${CMAKE_CURRENT_SOURCE_DIR}/Platform/Mac/Signal.cpp"
++		"${CMAKE_CURRENT_SOURCE_DIR}/Platform/Mac/CpuTopology.cpp"
+ 	)
+ set(sources_engine_System_Threading_Linux
+ 		"${CMAKE_CURRENT_SOURCE_DIR}/Platform/Linux/CpuTopology.cpp"
+diff --git a/rts/System/Platform/Mac/CpuTopology.cpp b/rts/System/Platform/Mac/CpuTopology.cpp
+new file mode 100644
+index 0000000..9abb096
+--- /dev/null
++++ b/rts/System/Platform/Mac/CpuTopology.cpp
+@@ -0,0 +1,50 @@
++/* This file is part of the Recoil engine (GPL v2 or later), see LICENSE.html */
++
++// macOS has no thread pinning API, so the policy is always NONE. The masks only
++// feed core counts: performance cores first, then efficiency cores.
++
++#include "System/Platform/CpuTopology.h"
++
++#include <sys/sysctl.h>
++
++namespace cpu_topology {
++
++static uint32_t SysctlU32(const char* name, uint32_t fallback)
++{
++	uint32_t v = 0;
++	size_t len = sizeof(v);
++	if (sysctlbyname(name, &v, &len, nullptr, 0) != 0 || v == 0)
++		return fallback;
++	return v;
++}
++
++static uint32_t LowBits(uint32_t n) { return (n >= 32) ? 0xFFFFFFFFu : ((1u << n) - 1u); }
++
++ThreadPinPolicy GetThreadPinPolicy() { return THREAD_PIN_POLICY_NONE; }
++
++ProcessorMasks GetProcessorMasks()
++{
++	const uint32_t total = SysctlU32("hw.logicalcpu", 1);
++	const uint32_t perf = SysctlU32("hw.perflevel0.logicalcpu", total);
++	const uint32_t eff = (total > perf) ? (total - perf) : 0;
++
++	ProcessorMasks m;
++	m.performanceCoreMask = LowBits(perf);
++	m.efficiencyCoreMask = LowBits(perf + eff) & ~LowBits(perf);
++	return m;
++}
++
++ProcessorCaches GetProcessorCache()
++{
++	const uint32_t total = SysctlU32("hw.logicalcpu", 1);
++	ProcessorCaches c;
++	ProcessorGroupCaches g;
++	g.groupMask = LowBits(total);
++	g.cacheSizes[0] = SysctlU32("hw.perflevel0.l1dcachesize", 0);
++	g.cacheSizes[1] = SysctlU32("hw.perflevel0.l2cachesize", 0);
++	g.cacheSizes[2] = 0;
++	c.groupCaches.push_back(g);
++	return c;
++}
++
++}
+diff --git a/rts/System/Platform/ThreadAffinityGuard.cpp b/rts/System/Platform/ThreadAffinityGuard.cpp
+index 713b7b5..b973be5 100644
+--- a/rts/System/Platform/ThreadAffinityGuard.cpp
++++ b/rts/System/Platform/ThreadAffinityGuard.cpp
+@@ -1,5 +1,8 @@
+ #include "ThreadAffinityGuard.h"
+ 
++// Thread affinity is Linux and Windows only; macOS has no sched_getaffinity.
++#if !defined(__APPLE__)
++
+ #include "System/Log/ILog.h"
+ #ifdef _WIN32
+ #include <windows.h>
+@@ -43,3 +46,8 @@ ThreadAffinityGuard::~ThreadAffinityGuard() {
+ #endif
+ 	}
+ }
++
++#else
++ThreadAffinityGuard::ThreadAffinityGuard() : affinitySaved(false) {}
++ThreadAffinityGuard::~ThreadAffinityGuard() {}
++#endif
+diff --git a/rts/System/Platform/ThreadAffinityGuard.h b/rts/System/Platform/ThreadAffinityGuard.h
+index 2e456c5..5610ef2 100644
+--- a/rts/System/Platform/ThreadAffinityGuard.h
++++ b/rts/System/Platform/ThreadAffinityGuard.h
+@@ -3,7 +3,7 @@
+ 
+ #ifdef _WIN32
+ #include <windows.h>
+-#else
++#elif !defined(__APPLE__)
+ #include <sched.h>
+ #endif
+ 
+@@ -12,7 +12,7 @@ private:
+ #ifdef _WIN32
+ 	DWORD_PTR savedAffinity;
+ 	HANDLE threadHandle;
+-#else
++#elif !defined(__APPLE__)
+ 	cpu_set_t savedAffinity;
+ 	pid_t tid;
+ #endif
+diff --git a/tools/unitsync/CMakeLists.txt b/tools/unitsync/CMakeLists.txt
+index 00f124f..7146f1a 100644
+--- a/tools/unitsync/CMakeLists.txt
++++ b/tools/unitsync/CMakeLists.txt
+@@ -107,6 +107,11 @@ if (WIN32)
+ 	list(APPEND main_files "${ENGINE_SRC_ROOT}/System/Platform/Win/WinVersion.cpp")
+ 	list(APPEND main_files "${ENGINE_SRC_ROOT}/System/Platform/SharedLib.cpp")
+ 	list(APPEND main_files "${ENGINE_SRC_ROOT}/System/Platform/Win/DllLib.cpp")
++elseif (APPLE)
++	list(APPEND main_files "${ENGINE_SRC_ROOT}/System/Platform/Mac/CpuTopology.cpp")
++	list(APPEND main_files "${ENGINE_SRC_ROOT}/System/Platform/Linux/SoLib.cpp")
++	list(APPEND main_files "${ENGINE_SRC_ROOT}/System/Platform/Linux/Hardware.cpp")
++	list(APPEND main_files "${ENGINE_SRC_ROOT}/System/Platform/Linux/ThreadSupport.cpp")
+ else (WIN32)
+ 	list(APPEND main_files "${ENGINE_SRC_ROOT}/System/Platform/Linux/CpuTopology.cpp")
+ 	list(APPEND main_files "${ENGINE_SRC_ROOT}/System/Platform/Linux/Hardware.cpp")

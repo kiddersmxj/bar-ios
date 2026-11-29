@@ -1,0 +1,13 @@
+diff --git a/rts/lib/streflop/streflop_cond.h b/rts/lib/streflop/streflop_cond.h
+index f199a2e..b09cacb 100644
+--- a/rts/lib/streflop/streflop_cond.h
++++ b/rts/lib/streflop/streflop_cond.h
+@@ -182,7 +182,7 @@ namespace std {
+ 		auto t = std::min(x, y);
+ 		     x = std::max(x, y);
+ 		t = t / x;
+-		return x * math::sqrtf(1.0f + t*t);
++		return x * std::sqrt(1.0f + t*t); // sqrt is correctly rounded, so std:: is as deterministic as streflop
+ 	}
+ }
+ #endif
