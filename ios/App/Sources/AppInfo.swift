@@ -7,6 +7,18 @@ enum AppInfo {
     /// The memory this process may still allocate before iOS kills it. With the
     /// increased memory limit entitlement this is the raised ceiling.
     static func availableMemoryMB() -> Int { Int(os_proc_available_memory() / 1_048_576) }
+
+    /// What iOS counts against the app's memory limit (phys_footprint), in MB.
+    static func footprintMB() -> Int {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+        let kr = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        return kr == KERN_SUCCESS ? Int(info.phys_footprint / 1_048_576) : -1
+    }
 }
 
 /// Files the app and engine use, laid out as docs/content.md says:

@@ -144,7 +144,9 @@ final class GameViewController: LandscapeViewController {
                 statusLabel.text = String(format: "%.0f fps, frame %d, sync errors %d", fps, s.lastFrame ?? 0, s.syncErrors)
                 if now.timeIntervalSince(fpsLogAt) >= 5 {
                     fpsLogAt = now
-                    AppLog.write(String(format: "fps %.1f frame %d sync errors %d", fps, s.lastFrame ?? 0, s.syncErrors))
+                    AppLog.write(String(format: "fps %.1f frame %d sync errors %d, memory %d MB, available %d MB",
+                                        fps, s.lastFrame ?? 0, s.syncErrors,
+                                        AppInfo.footprintMB(), AppInfo.availableMemoryMB()))
                 }
                 return
             }
