@@ -1,0 +1,147 @@
+diff --git a/rts/Rendering/Models/3DModelPiece.cpp b/rts/Rendering/Models/3DModelPiece.cpp
+index 819bdc6..321897d 100644
+--- a/rts/Rendering/Models/3DModelPiece.cpp
++++ b/rts/Rendering/Models/3DModelPiece.cpp
+@@ -57,6 +57,20 @@ void S3DModelPiece::DrawStaticLegacyRec() const
+ }
+ 
+ 
++void S3DModelPiece::ReleaseGeometry()
++{
++	// After the upload the simulation reads the CPU geometry in two places:
++	// GetEmitPos and GetEmitDir read the first two vertices and whether there are
++	// 0, 1 or more, and HasGeometryData (UnitScript::Explode) asks for 3 indices.
++	if (vertices.size() > 2)
++		vertices.resize(2);
++	if (indices.size() > 3)
++		indices.resize(3);
++
++	vertices.shrink_to_fit();
++	indices.shrink_to_fit();
++}
++
+ float3 S3DModelPiece::GetEmitPos() const
+ {
+ 	RECOIL_DETAILED_TRACY_ZONE;
+@@ -257,5 +271,5 @@ void S3DModelPiece::DrawShatterElements(uint32_t vboIndxStart, uint32_t vboIndxC
+ void S3DModelPiece::ReleaseShatterIndices()
+ {
+ 	RECOIL_DETAILED_TRACY_ZONE;
+-	shatterIndices.clear();
++	decltype(shatterIndices)().swap(shatterIndices);
+ }
+\ No newline at end of file
+diff --git a/rts/Rendering/Models/3DModelPiece.hpp b/rts/Rendering/Models/3DModelPiece.hpp
+index 40675d0..4e06d6e 100644
+--- a/rts/Rendering/Models/3DModelPiece.hpp
++++ b/rts/Rendering/Models/3DModelPiece.hpp
+@@ -84,6 +84,7 @@ public:
+ 	const S3DModel* GetParentModel() const { return model; }
+ 
+ 	void ReleaseShatterIndices();
++	void ReleaseGeometry();
+ 
+ 	const std::vector<SVertexData>& GetVerticesVec() const { return vertices; }
+ 	const std::vector<uint32_t>& GetIndicesVec() const { return indices; }
+diff --git a/rts/Rendering/Models/3DModelVAO.cpp b/rts/Rendering/Models/3DModelVAO.cpp
+index 94cc62e..5c8cc9e 100644
+--- a/rts/Rendering/Models/3DModelVAO.cpp
++++ b/rts/Rendering/Models/3DModelVAO.cpp
+@@ -202,8 +202,9 @@ void S3DModelVAO::UploadVBOs()
+ 	if (safeToDeleteVectors && !vertData.empty()) {
+ 		// all models have been uploaded in the calls above
+ 		// safe to clear CPU copy of the data
+-		vertData.clear();
+-		indxData.clear();
++		// clear() keeps the capacity, which is the size of the model buffers
++		decltype(vertData)().swap(vertData);
++		decltype(indxData)().swap(indxData);
+ 		vertUploadIndex = 0;
+ 		indxUploadIndex = 0;
+ 	}
+diff --git a/rts/Rendering/Models/IModelParser.cpp b/rts/Rendering/Models/IModelParser.cpp
+index a000e1f..985bcb7 100644
+--- a/rts/Rendering/Models/IModelParser.cpp
++++ b/rts/Rendering/Models/IModelParser.cpp
+@@ -25,6 +25,7 @@
+ #include "System/Threading/ThreadPool.h"
+ #include "System/ContainerUtil.h"
+ #include "System/LoadLock.h"
++#include "System/Config/ConfigHandler.h"
+ // assimp public headers modify #pragma pack across includes (clang -Wpragma-pack)
+ #ifdef __clang__
+ #pragma clang diagnostic push
+@@ -459,12 +460,35 @@ void CModelLoader::PostProcessGeometry(S3DModel* model)
+ 	cv.notify_all();
+ }
+ 
++CONFIG(bool, ReleaseModelGeometry).defaultValue(false).description("Free each model piece's CPU vertices and indices once the model is in the GPU buffers, keeping the two vertices the simulation reads (piece emit position and direction). For low memory devices.");
++
++// With every model preloaded and in the GPU buffers, free the CPU geometry of all of
++// them (ReleaseModelGeometry), not only of those a unit or feature has used (Upload).
++// Most preloaded models are never used in a game.
++void CModelLoader::ReleaseGeometry()
++{
++	if (!configHandler->GetBool("ReleaseModelGeometry"))
++		return;
++
++	auto lock = CModelsLock::GetScopedLock();
++	for (auto& model : models) {
++		if (model.loadStatus != S3DModel::LoadStatus::LOADED)
++			continue;
++
++		for (auto* p : model.pieceObjects) {
++			p->ReleaseShatterIndices();
++			p->ReleaseGeometry();
++		}
++	}
++}
++
+ void CModelLoader::Upload(S3DModel* model) const {
+ 	RECOIL_DETAILED_TRACY_ZONE;
+ 	if (model->uploaded) //already uploaded
+ 		return;
+ 
+ 	assert(Threading::IsMainThread() || Threading::IsGameLoadThread());
++	static const bool releaseModelGeometry = configHandler->GetBool("ReleaseModelGeometry");
+ 
+ 	{
+ 		auto lock = CLoadLock::GetUniqueLock(); //mostly needed to support calls from CFeatureHandler::LoadFeaturesFromMap()
+@@ -486,6 +510,13 @@ void CModelLoader::Upload(S3DModel* model) const {
+ 	if (model->type != MODELTYPE_3DO)
+ 		CheckPieceNormals(model, model->GetRootPiece());
+ 
++	// the vertices and indices are in the model buffers now (S3DModelVAO)
++	if (releaseModelGeometry) {
++		for (auto* p : model->pieceObjects) {
++			p->ReleaseGeometry();
++		}
++	}
++
+ 	model->uploaded = true;
+ }
+ 
+diff --git a/rts/Rendering/Models/IModelParser.h b/rts/Rendering/Models/IModelParser.h
+index 1f59c8e..1286b7a 100644
+--- a/rts/Rendering/Models/IModelParser.h
++++ b/rts/Rendering/Models/IModelParser.h
+@@ -35,6 +35,7 @@ public:
+ 	bool IsValid() const { return (!parsers.empty()); }
+ 	void PreloadModel(const std::string& name);
+ 	void LogErrors();
++	void ReleaseGeometry();
+ 
+ 	void DrainPreloadFutures(uint32_t numAllowed = 0);
+ 
+diff --git a/rts/Rendering/WorldDrawer.cpp b/rts/Rendering/WorldDrawer.cpp
+index c8b58bd..8a87920 100644
+--- a/rts/Rendering/WorldDrawer.cpp
++++ b/rts/Rendering/WorldDrawer.cpp
+@@ -165,6 +165,7 @@ void CWorldDrawer::InitPost() const
+ 				mv.UploadVBOs();
+ 			}
+ 			mv.SetSafeToDeleteVectors();
++			modelLoader.ReleaseGeometry();
+ 			modelLoader.LogErrors();
+ 			CModelsLock::SetThreadSafety(false); //all models are already preloaded
+ 		}

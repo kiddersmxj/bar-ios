@@ -1,0 +1,5 @@
+#!/bin/bash
+# For membudget-run.sh: sets DYLD_* here, last, and starts the engine in MEM_ENGINE.
+# no sound unless SOUND=1: the wrapper mutes the game
+export DYLD_INSERT_LIBRARIES=$MEM_INJECT DYLD_LIBRARY_PATH=$HOME/build/bar/mesa/lib
+exec $MEM_ENGINE/spring "$@"
