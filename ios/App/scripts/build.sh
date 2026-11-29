@@ -4,8 +4,8 @@
 #   [ENGINE=gfx|headless] build.sh [Dev|Release] [sim|dev]
 # ENGINE=gfx (the default) links the graphical engine with Mesa and MoltenVK;
 # headless links spring-headless (spectating and sync tests, nothing drawn).
-# sim builds for the iOS Simulator, unsigned. dev (iPhone) needs signing, which is
-# a separate step; it is not wired yet.
+# sim builds for the iOS Simulator, signed ad hoc. dev builds for iPhone, unsigned;
+# sign.sh signs it afterwards with the team's profile (device.sh does both).
 set -eu
 CONFIG=${1:-Dev}
 PLAT=${2:-sim}
@@ -56,7 +56,7 @@ cd "$SRC"
 xcodegen generate --quiet --spec project.yml
 lease xcodebuild -project Bar.xcodeproj -scheme "Bar-$CONFIG" -configuration "$CONFIG" \
   -sdk $SDK -destination "$DEST" -derivedDataPath "$OUT" \
-  $([ $PLAT = sim ] && echo CODE_SIGNING_ALLOWED=YES) build > "$OUT-$CONFIG-$PLAT.log" 2>&1 \
+  CODE_SIGNING_ALLOWED=$([ "$PLAT" = sim ] && echo YES || echo NO) build > "$OUT-$CONFIG-$PLAT.log" 2>&1 \
   || { grep -E "error:|ld: |Undefined symbols" -A3 "$OUT-$CONFIG-$PLAT.log" | head -80; echo "[app] build failed, log $OUT-$CONFIG-$PLAT.log"; exit 1; }
 APP=$OUT/Build/Products/$CONFIG-$SDK/Bar.app
 echo "[app] $APP ($(du -sh "$APP" | cut -f1))"

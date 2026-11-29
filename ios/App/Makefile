@@ -3,15 +3,24 @@
 #   make sim                          install on the simulator
 #   make seed                         copy the Mac's content test dir into the app
 #   make run ARGS="-BarName tester"      launch in the simulator
+#   make profile [CREATE_APP_ID=1]    check the App ID and make the development profile
+#   make device DEVICE=<udid|name>    build for iPhone, sign and install on that phone
+#   make publish                      publish the signed IPA for install
+# Signing needs the Apple team's id in signing.env here (gitignored), one line:
+#   BAR_TEAM_ID=<team id>
 MAC ?= mac-host
 CONFIG ?= Dev
+ENGINE ?= gfx
 REMOTE = build/bar/ios/app-src
+IPA_DIR = build/bar/ios/ipa
 ROOT = ../..
+-include signing.env
+SIGN_ENV = CONFIG=$(CONFIG) BAR_TEAM_ID=$(BAR_TEAM_ID) $(if $(CREATE_APP_ID),CREATE_APP_ID=1) $(if $(DEVICES),DEVICES="$(DEVICES)")
 
-.PHONY: push build sim seed run
+.PHONY: push build sim seed run team profile device publish
 push:
 	ssh $(MAC) 'mkdir -p $(REMOTE)/ios $(REMOTE)/config'
-	rsync -a --delete --exclude Bar.xcodeproj --exclude Config/Engine.generated.xcconfig ./ $(MAC):$(REMOTE)/ios/App/
+	rsync -a --delete --exclude Bar.xcodeproj --exclude Config/Engine.generated.xcconfig --exclude signing.env ./ $(MAC):$(REMOTE)/ios/App/
 	rsync -a --delete --exclude .build $(ROOT)/ios/BarContent/ $(MAC):$(REMOTE)/ios/BarContent/
 	rsync -a --delete $(ROOT)/config/phone/ $(MAC):$(REMOTE)/config/phone/
 
@@ -26,3 +35,25 @@ seed:
 
 run:
 	ssh $(MAC) '$(REMOTE)/ios/App/scripts/sim.sh launch $(ARGS)'
+
+# Refuse before copying anything when the team is not set.
+team:
+	@[ -n "$(BAR_TEAM_ID)" ] || { echo "set BAR_TEAM_ID=<Apple team id> in ios/App/signing.env"; exit 1; }
+
+profile: team push
+	ssh $(MAC) '$(SIGN_ENV) $(REMOTE)/ios/App/scripts/profile.sh'
+
+# One command: copy, build for iPhone, sign, install.
+device: team push
+	@[ -n "$(DEVICE)" ] || { echo "usage: make device DEVICE=<udid or name> (xcrun devicectl list devices on the Mac)"; exit 1; }
+	ssh $(MAC) '$(SIGN_ENV) ENGINE=$(ENGINE) DEVICE="$(DEVICE)" $(REMOTE)/ios/App/scripts/device.sh'
+
+# The repo's publish.conf goes next to the IPA, with its icon when there is one.
+publish: team push
+	ssh $(MAC) 'mkdir -p $(IPA_DIR)'
+	rsync -a $(ROOT)/publish.conf $(MAC):$(IPA_DIR)/publish.conf
+	@icon=$$(sed -nE 's/^icon: *//p' $(ROOT)/publish.conf); \
+	if [ -n "$$icon" ] && [ -f "$(ROOT)/$$icon" ]; then \
+	  ssh $(MAC) "mkdir -p $(IPA_DIR)/$$(dirname "$$icon")" && rsync -a "$(ROOT)/$$icon" "$(MAC):$(IPA_DIR)/$$icon"; \
+	else echo "no install icon at $$icon yet; publishing without one"; fi
+	ssh $(MAC) '$(SIGN_ENV) $(REMOTE)/ios/App/scripts/publish.sh'
