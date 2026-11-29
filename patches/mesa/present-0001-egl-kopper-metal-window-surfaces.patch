@@ -258,7 +258,7 @@ index b055360..7ccdcf7 100644
  link_for_egl = []
  if with_dri
 diff --git a/src/gallium/drivers/zink/zink_instance.py b/src/gallium/drivers/zink/zink_instance.py
-index e9c8f33..16ad77c 100755
+index 710cb76..7839b60 100755
 --- a/src/gallium/drivers/zink/zink_instance.py
 +++ b/src/gallium/drivers/zink/zink_instance.py
 @@ -49,6 +49,7 @@ EXTENSIONS = [
