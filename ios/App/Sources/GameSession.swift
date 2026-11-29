@@ -54,8 +54,8 @@ final class GameSession {
         let remaining = UIApplication.shared.backgroundTimeRemaining
         AppLog.write("entered background during game, \(remaining > 1e6 ? "unlimited" : String(format: "%.0f s", remaining)) left")
         warn(after: 1, "Your BAR game is still running",
-             "The other players are waiting. Come back within about 30 seconds or the host drops you.")
-        warn(after: 20, "Last chance to return to BAR", "About 10 seconds left before the game drops you.")
+             "Come back within about 30 seconds, or your game stops and the host can drop you.")
+        warn(after: 20, "Last chance to return to BAR", "About 10 seconds left before iOS stops your game.")
     }
 
     func willEnterForeground() {

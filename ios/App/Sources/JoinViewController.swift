@@ -39,8 +39,8 @@ final class JoinViewController: LandscapeViewController, UITextFieldDelegate {
 
         errorLabel.textColor = .systemRed
         errorLabel.font = .systemFont(ofSize: 14)
-        let warning = label("Keep the app open while you play. Leaving it pauses the game for everyone, "
-                            + "and after about 30 seconds the host drops you.", size: 13, color: .systemOrange)
+        let warning = label("Keep the app open while you play. In the background your game stops "
+                            + "after about 30 seconds, and the host can drop you.", size: 13, color: .systemOrange)
         warning.numberOfLines = 0
 
         let stack = UIStackView(arrangedSubviews: [title, info, hostRow, nameField, joinButton, errorLabel, warning])
