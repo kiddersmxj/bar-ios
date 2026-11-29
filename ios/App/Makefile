@@ -41,12 +41,12 @@ team:
 	@[ -n "$(BAR_TEAM_ID)" ] || { echo "set BAR_TEAM_ID=<Apple team id> in ios/App/signing.env"; exit 1; }
 
 profile: team push
-	ssh $(MAC) '$(SIGN_ENV) $(REMOTE)/ios/App/scripts/profile.sh'
+	@ssh $(MAC) '$(SIGN_ENV) $(REMOTE)/ios/App/scripts/profile.sh'
 
 # One command: copy, build for iPhone, sign, install.
 device: team push
 	@[ -n "$(DEVICE)" ] || { echo "usage: make device DEVICE=<udid or name> (xcrun devicectl list devices on the Mac)"; exit 1; }
-	ssh $(MAC) '$(SIGN_ENV) ENGINE=$(ENGINE) DEVICE="$(DEVICE)" $(REMOTE)/ios/App/scripts/device.sh'
+	@ssh $(MAC) '$(SIGN_ENV) ENGINE=$(ENGINE) DEVICE="$(DEVICE)" $(REMOTE)/ios/App/scripts/device.sh'
 
 # The repo's publish.conf goes next to the IPA, with its icon when there is one.
 publish: team push
@@ -56,4 +56,4 @@ publish: team push
 	if [ -n "$$icon" ] && [ -f "$(ROOT)/$$icon" ]; then \
 	  ssh $(MAC) "mkdir -p $(IPA_DIR)/$$(dirname "$$icon")" && rsync -a "$(ROOT)/$$icon" "$(MAC):$(IPA_DIR)/$$icon"; \
 	else echo "no install icon at $$icon yet; publishing without one"; fi
-	ssh $(MAC) '$(SIGN_ENV) $(REMOTE)/ios/App/scripts/publish.sh'
+	@ssh $(MAC) '$(SIGN_ENV) $(REMOTE)/ios/App/scripts/publish.sh'
