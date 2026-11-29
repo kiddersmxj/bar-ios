@@ -24,6 +24,8 @@ final class GameSession {
     /// Permission for the "come back" warnings. Asked on the join screen, before a game.
     static func askForNotifications() {
         // Test runs pass -BarAskNotifications NO: the system prompt would cover screenshots.
+        // A prompt left unanswered stays on the Simulator's screen across app launches
+        // and reinstalls until the Simulator reboots.
         if UserDefaults.standard.object(forKey: "BarAskNotifications") != nil,
            !UserDefaults.standard.bool(forKey: "BarAskNotifications") { return }
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }

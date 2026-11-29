@@ -40,6 +40,13 @@ final class GraphicalEngine: GameEngine {
         setenv("MESA_LOADER_DRIVER_OVERRIDE", "zink", 0)
         setenv("ZINK_ALLOW_NO_NULL_DESCRIPTOR", "1", 0)
         setenv("MESA_SHADER_CACHE_DIR", AppPaths.cacheDir.path, 0)
+        #if targetEnvironment(simulator)
+        // The Simulator's Metal has no base instance drawing: MoltenVK logs an error for
+        // every such draw, hundreds of thousands a game, which stalls the engine.
+        setenv("MVK_CONFIG_LOG_LEVEL", "0", 0)
+        #else
+        setenv("MVK_CONFIG_LOG_LEVEL", "1", 0)
+        #endif
         var size = CGSize.zero
         var scale = 3.0
         DispatchQueue.main.sync {
