@@ -112,6 +112,19 @@ struct EngineLaunch {
         }
         // The quality tier's values go over the profile's at every join (Quality.swift).
         try Quality.apply(to: settings)
+        // The screen's safe area, for the HUD (widgets/Include/mobile_safe.lua): points,
+        // as UIKit reports them for the window in landscape.
+        if let insets = UIApplication.shared.connectedScenes
+            .compactMap({ ($0 as? UIWindowScene)?.windows.first })
+            .first?.safeAreaInsets {
+            try SettingsMerge.set([
+                ("TouchSafeInsetLeft", String(format: "%.0f", insets.left)),
+                ("TouchSafeInsetRight", String(format: "%.0f", insets.right)),
+                ("TouchSafeInsetTop", String(format: "%.0f", insets.top)),
+                ("TouchSafeInsetBottom", String(format: "%.0f", insets.bottom)),
+            ], in: settings)
+            AppLog.write("safe area \(insets.left) \(insets.right) \(insets.top) \(insets.bottom) pt")
+        }
         // The content dir first, then the bundle's base content. The write dir is passed
         // on the command line and is not inside either. SPRING_ISOLATED must stay unset
         // (operations.md: it is read as a path).

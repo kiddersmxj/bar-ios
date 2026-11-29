@@ -51,6 +51,12 @@ final class GameViewController: LandscapeViewController {
     private let bannerLabel = UILabel()
     private let quitButton = UIButton(type: .system)
     private var timer: Timer?
+    // Loading: the status lines at the top left. Once the engine draws, the one fps line
+    // and any banner move to the bottom centre, in the home indicator's band, where the
+    // HUD has nothing (docs/touch-controls.md, Phone layout).
+    private var loadingPlace: [NSLayoutConstraint] = []
+    private var gamePlace: [NSLayoutConstraint] = []
+    private var bannerHide: DispatchWorkItem?
     private let logReader = InfologReader(url: AppPaths.infolog)
 
     init(launch: EngineLaunch) {
@@ -79,11 +85,17 @@ final class GameViewController: LandscapeViewController {
         stack.spacing = 10
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
-        NSLayoutConstraint.activate([
+        loadingPlace = [
             stack.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
             stack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 16),
             stack.trailingAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
-        ])
+        ]
+        gamePlace = [
+            stack.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            stack.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -2),
+            stack.widthAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.widthAnchor, multiplier: 0.5),
+        ]
+        NSLayoutConstraint.activate(loadingPlace)
         GameSession.shared.onReturn = { [weak self] away, suspended in
             self?.showReturn(away: away, suspended: suspended)
         }
@@ -140,6 +152,12 @@ final class GameViewController: LandscapeViewController {
             let fps = Double(n - lastFrames) / max(0.001, now.timeIntervalSince(lastTick))
             lastFrames = n; lastTick = now
             if n > 0 {
+                if gamePlace.first?.isActive == false {
+                    NSLayoutConstraint.deactivate(loadingPlace)
+                    NSLayoutConstraint.activate(gamePlace)
+                    statusLabel.textAlignment = .center
+                    bannerLabel.textAlignment = .center
+                }
                 statusLabel.font = .monospacedDigitSystemFont(ofSize: 10, weight: .regular)
                 statusLabel.text = String(format: "%.0f fps, frame %d, sync errors %d", fps, s.lastFrame ?? 0, s.syncErrors)
                 if now.timeIntervalSince(fpsLogAt) >= 5 {
@@ -163,13 +181,21 @@ final class GameViewController: LandscapeViewController {
     }
 
     private func showReturn(away: TimeInterval, suspended: Bool) {
+        // A system sheet (a permission prompt) or the game screen's own start also
+        // passes through the background for well under a second: nothing to report.
+        guard suspended || away >= 2 else { return }
         bannerLabel.isHidden = false
+        bannerHide?.cancel()
+        let hide = DispatchWorkItem { [weak self] in self?.bannerLabel.isHidden = true }
+        bannerHide = hide
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8, execute: hide)
         bannerLabel.text = suspended
             ? "You were away \(Int(away)) s and iOS paused the app. The host has probably dropped you."
             : "You were away \(Int(away)) s. The game kept running."
     }
 
     private func engineExited(_ code: Int32) {
+        bannerHide?.cancel()
         GameSession.shared.gameEnded()
         timer?.invalidate()
         refresh()
