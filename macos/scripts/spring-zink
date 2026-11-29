@@ -2,7 +2,7 @@
 # Sets DYLD_INSERT_LIBRARIES here, last: macOS strips DYLD_* when it passes
 # through any SIP-protected binary (/bin/bash, /usr/bin/env) on the way.
 B=~/build/bar
-export VK_DRIVER_FILES=$B/mesa/share/vulkan/icd.d/kosmickrisp_mesa_icd.aarch64.json
+export VK_DRIVER_FILES=${VK_DRIVER_FILES:-$B/mesa/share/vulkan/icd.d/kosmickrisp_mesa_icd.aarch64.json}
 export MESA_LOADER_DRIVER_OVERRIDE=zink
 export MESA_GL_VERSION_OVERRIDE=${MESA_GL_VERSION_OVERRIDE:-4.6COMPAT}
 export MESA_GLSL_VERSION_OVERRIDE=${MESA_GLSL_VERSION_OVERRIDE:-460}
