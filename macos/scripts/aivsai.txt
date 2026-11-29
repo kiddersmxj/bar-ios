@@ -1,0 +1,56 @@
+[GAME]
+{
+	GameType=Beyond All Reason test-32096-66fbac2;
+	MapName=Red Comet Remake 1.8;
+	IsHost=1;
+	MyPlayerName=Spec;
+	HostIP=127.0.0.1;
+	HostPort=0;
+	StartPosType=2;
+	[MODOPTIONS]
+	{
+		maxspeed=20;
+	}
+	[PLAYER0]
+	{
+		Name=Spec;
+		Spectator=1;
+		Team=0;
+	}
+	[AI0]
+	{
+		Name=BARbA;
+		ShortName=BARb;
+		Version=stable;
+		Team=0;
+		Host=0;
+	}
+	[AI1]
+	{
+		Name=BARbB;
+		ShortName=BARb;
+		Version=stable;
+		Team=1;
+		Host=0;
+	}
+	[TEAM0]
+	{
+		TeamLeader=0;
+		AllyTeam=0;
+		Side=Armada;
+	}
+	[TEAM1]
+	{
+		TeamLeader=0;
+		AllyTeam=1;
+		Side=Cortex;
+	}
+	[ALLYTEAM0]
+	{
+		NumAllies=0;
+	}
+	[ALLYTEAM1]
+	{
+		NumAllies=0;
+	}
+}

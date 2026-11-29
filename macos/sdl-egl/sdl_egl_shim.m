@@ -245,7 +245,13 @@ static PFNGETINTV pGetIntegerv;
 
 static void my_SwapWindow(SDL_Window* w) {
 	if (!cur) return;
-	if (getenv("SDLEGL_NOPRESENT") == NULL) {
+	if (getenv("SDLEGL_NOPRESENT") != NULL) {
+		// Measures rendering without the readback. glFinish stands in for the
+		// flush the readback otherwise forces; without either the engine hung
+		// at game start.
+		void (*pFinish)(void) = (void (*)(void))eglGetProcAddress("glFinish");
+		pFinish();
+	} else {
 		@autoreleasepool {
 			setupLayer(w);
 			if (mtlLayer) {
