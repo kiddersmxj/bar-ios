@@ -119,6 +119,9 @@ enum Quality {
         try SettingsMerge.set(pairs, in: settings)
         AppLog.write("quality: tier \(tier.rawValue) (\(choice == nil ? "auto" : "chosen"); auto picks \(auto.rawValue) "
                      + "for \(dev.availableMB) MB, GPU family \(dev.gpuFamily), \(dev.model)), \(pairs.count) settings")
+        // BC (DXT) textures: when false, Mesa stores every DDS and map tile decompressed
+        // (docs/graphics.md "BC textures on iPhone").
+        AppLog.write("gpu: BC textures \(MTLCreateSystemDefaultDevice()?.supportsBCTextureCompression ?? false)")
     }
 }
 
