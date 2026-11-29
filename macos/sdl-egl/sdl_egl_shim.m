@@ -24,6 +24,7 @@
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <stdio.h>
+#include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -234,7 +235,148 @@ DYLD_INTERPOSE(my_GetCurrentContext, SDL_GL_GetCurrentContext)
 static SDL_Window* my_GetCurrentWindow(void) { return curWin; }
 DYLD_INTERPOSE(my_GetCurrentWindow, SDL_GL_GetCurrentWindow)
 
-static void* my_GetProcAddress(const char* name) { return (void*)eglGetProcAddress(name); }
+// SDLEGL_GLTRACE=FILE: log every GL texture and buffer allocation (estimated bytes, size,
+// format, the engine frames that asked) to FILE, for memory profiling. Off by default.
+#include <execinfo.h>
+#include <dlfcn.h>
+#include <time.h>
+static FILE* gltrace = NULL;
+static double gltrace_t0;
+static double tnow(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return ts.tv_sec + ts.tv_nsec * 1e-9; }
+static double fmt_bpp(unsigned f) {
+	switch (f) {
+	case 0x83F0: case 0x83F1: case 0x8C4C: case 0x8C4D: case 0x9274: case 0x9276: case 0x8DBB: case 0x8DBC: return 0.5;   // DXT1, ETC2 RGB, RGTC1
+	case 0x83F2: case 0x83F3: case 0x8C4E: case 0x8C4F: case 0x9278: case 0x8DBD: case 0x8DBE: case 0x8E8C: case 0x8E8D: case 0x8E8E: case 0x8E8F: return 1; // DXT3/5, ETC2 RGBA, RGTC2, BPTC
+	case 0x1903: case 0x8229: case 0x8231: case 0x8232: case 0x1906: case 0x1909: return 1;                 // R8, ALPHA, LUMINANCE
+	case 0x822B: case 0x822D: case 0x190A: case 0x81A5: return 2;                                           // RG8, R16F, LA, DEPTH16
+	case 0x881A: case 0x8230: return 8;                                                                     // RGBA16F, RG32F
+	case 0x8815: return 12;                                                                                 // RGB32F
+	case 0x8814: return 16;                                                                                 // RGBA32F
+	case 0x8D62: return 2;
+	default: return 4;
+	}
+}
+static void gltrace_log(const char* what, double bytes, const char* fmt, ...) {
+	if (!gltrace) return;
+	char buf[256]; va_list ap; va_start(ap, fmt); vsnprintf(buf, sizeof buf, fmt, ap); va_end(ap);
+	fprintf(gltrace, "%.3f %s %.0f %s |", tnow() - gltrace_t0, what, bytes, buf);
+	if (bytes >= 262144) {
+		void* bt[14]; int n = backtrace(bt, 14);
+		for (int i = 2; i < n; i++) {
+			Dl_info di;
+			if (dladdr(bt[i], &di) && di.dli_sname) fprintf(gltrace, " %s", di.dli_sname);
+		}
+	}
+	fputc('\n', gltrace);
+}
+#define REAL(name, type) static type r_##name
+typedef void (*TI2D)(unsigned, int, int, int, int, int, unsigned, unsigned, const void*);
+typedef void (*TI3D)(unsigned, int, int, int, int, int, int, unsigned, unsigned, const void*);
+typedef void (*CTI2D)(unsigned, int, unsigned, int, int, int, int, const void*);
+typedef void (*TS2D)(unsigned, int, unsigned, int, int);
+typedef void (*TS3D)(unsigned, int, unsigned, int, int, int);
+typedef void (*TTS2D)(unsigned, int, unsigned, int, int);
+typedef void (*BD)(unsigned, long, const void*, unsigned);
+typedef void (*BS)(unsigned, long, const void*, unsigned);
+typedef void (*RBS)(unsigned, unsigned, int, int);
+typedef void (*RBSM)(unsigned, int, unsigned, int, int);
+REAL(TexImage2D, TI2D); REAL(TexImage3D, TI3D); REAL(CompressedTexImage2D, CTI2D);
+REAL(TexStorage2D, TS2D); REAL(TexStorage3D, TS3D); REAL(TextureStorage2D, TTS2D);
+REAL(BufferData, BD); REAL(BufferStorage, BS); REAL(NamedBufferStorage, BS); REAL(NamedBufferData, BD);
+REAL(RenderbufferStorage, RBS); REAL(RenderbufferStorageMultisample, RBSM);
+static double mipsum(int levels) { double s = 0, f = 1; for (int i = 0; i < levels; i++, f /= 4) s += f; return s; }
+static void w_TexImage2D(unsigned t, int l, int ifmt, int w, int h, int b, unsigned f, unsigned ty, const void* d) {
+	gltrace_log("TexImage2D", w * (double)h * fmt_bpp(ifmt), "t=%x l=%d %dx%d if=%x", t, l, w, h, ifmt); r_TexImage2D(t, l, ifmt, w, h, b, f, ty, d); }
+static void w_TexImage3D(unsigned t, int l, int ifmt, int w, int h, int dp, int b, unsigned f, unsigned ty, const void* d) {
+	gltrace_log("TexImage3D", w * (double)h * dp * fmt_bpp(ifmt), "t=%x l=%d %dx%dx%d if=%x", t, l, w, h, dp, ifmt); r_TexImage3D(t, l, ifmt, w, h, dp, b, f, ty, d); }
+static void w_CompressedTexImage2D(unsigned t, int l, unsigned ifmt, int w, int h, int b, int sz, const void* d) {
+	gltrace_log("CompressedTexImage2D", sz, "t=%x l=%d %dx%d if=%x", t, l, w, h, ifmt); r_CompressedTexImage2D(t, l, ifmt, w, h, b, sz, d); }
+static void w_TexStorage2D(unsigned t, int lv, unsigned ifmt, int w, int h) {
+	gltrace_log("TexStorage2D", w * (double)h * fmt_bpp(ifmt) * mipsum(lv) * (t == 0x8513 ? 6 : 1), "t=%x lv=%d %dx%d if=%x", t, lv, w, h, ifmt); r_TexStorage2D(t, lv, ifmt, w, h); }
+static void w_TexStorage3D(unsigned t, int lv, unsigned ifmt, int w, int h, int dp) {
+	gltrace_log("TexStorage3D", w * (double)h * dp * fmt_bpp(ifmt) * mipsum(lv), "t=%x lv=%d %dx%dx%d if=%x", t, lv, w, h, dp, ifmt); r_TexStorage3D(t, lv, ifmt, w, h, dp); }
+static void w_TextureStorage2D(unsigned tex, int lv, unsigned ifmt, int w, int h) {
+	gltrace_log("TextureStorage2D", w * (double)h * fmt_bpp(ifmt) * mipsum(lv), "lv=%d %dx%d if=%x", lv, w, h, ifmt); r_TextureStorage2D(tex, lv, ifmt, w, h); }
+static void w_BufferData(unsigned t, long sz, const void* d, unsigned u) {
+	gltrace_log("BufferData", sz, "t=%x u=%x", t, u); r_BufferData(t, sz, d, u); }
+static void w_BufferStorage(unsigned t, long sz, const void* d, unsigned fl) {
+	gltrace_log("BufferStorage", sz, "t=%x fl=%x", t, fl); r_BufferStorage(t, sz, d, fl); }
+static void w_NamedBufferStorage(unsigned b, long sz, const void* d, unsigned fl) {
+	gltrace_log("NamedBufferStorage", sz, "fl=%x", fl); r_NamedBufferStorage(b, sz, d, fl); }
+static void w_NamedBufferData(unsigned b, long sz, const void* d, unsigned u) {
+	gltrace_log("NamedBufferData", sz, "u=%x", u); r_NamedBufferData(b, sz, d, u); }
+static void w_RenderbufferStorage(unsigned t, unsigned ifmt, int w, int h) {
+	gltrace_log("RenderbufferStorage", w * (double)h * fmt_bpp(ifmt), "%dx%d if=%x", w, h, ifmt); r_RenderbufferStorage(t, ifmt, w, h); }
+static void w_RenderbufferStorageMultisample(unsigned t, int s, unsigned ifmt, int w, int h) {
+	gltrace_log("RenderbufferStorageMS", w * (double)h * fmt_bpp(ifmt) * (s ? s : 1), "s=%d %dx%d if=%x", s, w, h, ifmt); r_RenderbufferStorageMultisample(t, s, ifmt, w, h); }
+
+// With SDLEGL_GLTRACE set, Metal allocations are logged to the same file ("MTL" lines),
+// with the calling frames as image+offset for atos.
+#import <objc/runtime.h>
+static void mtl_log(const char* what, double bytes, const char* desc) {
+	if (!gltrace) return;
+	fprintf(gltrace, "%.3f MTL%s %.0f %s |", tnow() - gltrace_t0, what, bytes, desc);
+	if (bytes >= 262144) {
+		void* bt[16]; int n = backtrace(bt, 16);
+		for (int i = 2; i < n; i++) {
+			Dl_info di;
+			if (dladdr(bt[i], &di)) {
+				const char* b = strrchr(di.dli_fname, '/');
+				fprintf(gltrace, " %s+0x%lx", b ? b + 1 : di.dli_fname, (unsigned long)((char*)bt[i] - (char*)di.dli_fbase));
+			}
+		}
+	}
+	fputc('\n', gltrace);
+}
+static void swz(Class c, SEL s, id (^make)(IMP)) {
+	Method m = class_getInstanceMethod(c, s);
+	if (!m) return;
+	IMP old = method_getImplementation(m);
+	method_setImplementation(m, imp_implementationWithBlock(make(old)));
+}
+__attribute__((constructor)) static void mtltrace_init(void) {
+	const char* f = getenv("SDLEGL_GLTRACE");
+	if (!f || !*f) return;
+	gltrace = fopen(f, "w"); gltrace_t0 = tnow();
+	if (!gltrace) return;
+	setvbuf(gltrace, NULL, _IOLBF, 0);
+	id<MTLDevice> d = MTLCreateSystemDefaultDevice();
+	Class c = object_getClass(d);
+	swz(c, @selector(newBufferWithLength:options:), ^id(IMP o) { return ^id(id self, NSUInteger len, NSUInteger opt) {
+		char b[64]; snprintf(b, sizeof b, "opt=%lx", (unsigned long)opt); mtl_log("Buffer", len, b);
+		return ((id (*)(id, SEL, NSUInteger, NSUInteger))o)(self, @selector(newBufferWithLength:options:), len, opt); }; });
+	swz(c, @selector(newBufferWithBytes:length:options:), ^id(IMP o) { return ^id(id self, const void* p, NSUInteger len, NSUInteger opt) {
+		char b[64]; snprintf(b, sizeof b, "bytes opt=%lx", (unsigned long)opt); mtl_log("Buffer", len, b);
+		return ((id (*)(id, SEL, const void*, NSUInteger, NSUInteger))o)(self, @selector(newBufferWithBytes:length:options:), p, len, opt); }; });
+	swz(c, @selector(newBufferWithBytesNoCopy:length:options:deallocator:), ^id(IMP o) { return ^id(id self, void* p, NSUInteger len, NSUInteger opt, id dealloc) {
+		char b[64]; snprintf(b, sizeof b, "nocopy opt=%lx", (unsigned long)opt); mtl_log("Buffer", len, b);
+		return ((id (*)(id, SEL, void*, NSUInteger, NSUInteger, id))o)(self, @selector(newBufferWithBytesNoCopy:length:options:deallocator:), p, len, opt, dealloc); }; });
+	swz(c, @selector(newTextureWithDescriptor:), ^id(IMP o) { return ^id(id self, MTLTextureDescriptor* t) {
+		MTLSizeAndAlign sa = [self heapTextureSizeAndAlignWithDescriptor:t];
+		char b[128]; snprintf(b, sizeof b, "%lux%lux%lu fmt=%lu mips=%lu arr=%lu stor=%lu", (unsigned long)t.width, (unsigned long)t.height, (unsigned long)t.depth,
+			(unsigned long)t.pixelFormat, (unsigned long)t.mipmapLevelCount, (unsigned long)t.arrayLength, (unsigned long)t.storageMode);
+		mtl_log("Texture", sa.size, b);
+		return ((id (*)(id, SEL, id))o)(self, @selector(newTextureWithDescriptor:), t); }; });
+	swz(c, @selector(newHeapWithDescriptor:), ^id(IMP o) { return ^id(id self, MTLHeapDescriptor* h) {
+		char b[64]; snprintf(b, sizeof b, "stor=%lu", (unsigned long)h.storageMode); mtl_log("Heap", h.size, b);
+		return ((id (*)(id, SEL, id))o)(self, @selector(newHeapWithDescriptor:), h); }; });
+}
+
+static void* my_GetProcAddress(const char* name) {
+	void* p = (void*)eglGetProcAddress(name);
+	static int init = 0;
+	if (!init) {
+		init = 1;
+		// the file is opened by mtltrace_init, at load
+	}
+	if (!gltrace || !p) return p;
+#define WRAP(n) if (!strcmp(name, "gl" #n) || !strcmp(name, "gl" #n "EXT") || !strcmp(name, "gl" #n "ARB")) { r_##n = (__typeof__(r_##n))p; return (void*)w_##n; }
+	WRAP(TexImage2D) WRAP(TexImage3D) WRAP(CompressedTexImage2D) WRAP(TexStorage2D) WRAP(TexStorage3D)
+	WRAP(TextureStorage2D) WRAP(BufferData) WRAP(BufferStorage) WRAP(NamedBufferStorage) WRAP(NamedBufferData)
+	WRAP(RenderbufferStorage) WRAP(RenderbufferStorageMultisample)
+#undef WRAP
+	return p;
+}
 DYLD_INTERPOSE(my_GetProcAddress, SDL_GL_GetProcAddress)
 
 static int my_SetSwapInterval(int i) {
