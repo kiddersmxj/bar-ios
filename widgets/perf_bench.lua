@@ -290,13 +290,13 @@ function widget:Update()
 	out(string.format(
 		"t=%.1f seg=%s phase=%s f=%d fps=%.1f present=%.1f ft50=%.1f ft90=%.1f ft99=%.1f ftmax=%.1f "
 			.. "sim=%.2f speed=%.2f want=%.2f efps=%d mem=%d avail=%d gov=%d units=%d "
-			.. "draw_ms=%.0f sim_ms=%.0f swap_ms=%.0f",
+			.. "draw_ms=%.0f sim_ms=%.0f",
 		since(wallStart), seg and seg.name or "-", phase, f, draws / secs, presents,
 		percentile(drawTimes, 0.5), percentile(drawTimes, 0.9), percentile(drawTimes, 0.99),
 		percentile(drawTimes, 1.0),
 		(f - lastFrame) / secs / 30, actualSpeed or -1, userSpeed or -1, Spring.GetFPS(),
 		fp, av, gov, #Spring.GetAllUnits(),
-		profRate("Draw", secs), profRate("Sim", secs), profRate("Misc::SwapBuffers", secs)))
+		profRate("Draw", secs), profRate("Sim", secs)))
 	drawTimes = {}
 	lastTick, lastFrame, lastPresents = now, f, pr
 end
