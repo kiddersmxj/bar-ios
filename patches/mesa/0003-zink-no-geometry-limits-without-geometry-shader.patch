@@ -1,0 +1,24 @@
+diff --git a/src/gallium/drivers/zink/zink_screen.c b/src/gallium/drivers/zink/zink_screen.c
+index 6f43db6..be74e65 100644
+--- a/src/gallium/drivers/zink/zink_screen.c
++++ b/src/gallium/drivers/zink/zink_screen.c
+@@ -1063,10 +1063,15 @@ zink_init_screen_caps(struct zink_screen *screen)
+ 
+    caps->mixed_framebuffer_sizes = true;
+ 
+-   caps->max_geometry_output_vertices =
+-      screen->info.props.limits.maxGeometryOutputVertices;
+-   caps->max_geometry_total_output_components =
+-      screen->info.props.limits.maxGeometryTotalOutputComponents;
++   /* KosmicKrisp reports geometry limits but has no geometryShader feature:
++    * a geometry shader would then link and draw nothing. With no output
++    * vertices allowed the compile fails instead, and apps take their
++    * no-geometry-shader path, as they do on MoltenVK. */
++   bool have_gs = screen->info.feats.features.geometryShader;
++   caps->max_geometry_output_vertices = have_gs ?
++      screen->info.props.limits.maxGeometryOutputVertices : 0;
++   caps->max_geometry_total_output_components = have_gs ?
++      screen->info.props.limits.maxGeometryTotalOutputComponents : 0;
+ 
+    caps->max_texture_gather_components = 4;
+ 
