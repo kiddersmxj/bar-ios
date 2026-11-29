@@ -1,7 +1,7 @@
 #!/bin/bash
 # Make the iOS engine source tree ~/build/bar/ios/recoil: a clean export of the
 # shared checkout's HEAD and submodules (never its working tree, which other work
-# patches), as a local git repo, with patches/recoil/0*.patch applied and committed, ios-*.patch applied on top.
+# patches), as a local git repo, with patches/recoil/0*.patch applied and committed, ios-*.patch and touch-*.patch applied on top.
 #   prepare-source.sh PATCH_DIR
 # DST picks another tree (the graphical build uses ~/build/bar/ios/recoil-gfx).
 set -eu
@@ -24,3 +24,5 @@ git add -A && git -c user.name=ios -c user.email=ios@localhost commit -qm "share
 git tag "$(git -C "$SRC" describe --tags)"
 # iOS patches stay uncommitted, so `git diff` in the tree is the iOS change set.
 for p in "$PATCHES"/ios-*.patch; do [ -e "$p" ] || continue; git apply "$p"; echo "applied $(basename "$p")"; done
+# Touch call-ins (TouchDown, TouchMove, TouchUp, TouchMouseEmulation), also uncommitted.
+for p in "$PATCHES"/touch-*.patch; do [ -e "$p" ] || continue; git apply "$p"; echo "applied $(basename "$p")"; done
