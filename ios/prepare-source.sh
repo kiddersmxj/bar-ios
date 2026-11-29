@@ -1,7 +1,7 @@
 #!/bin/bash
 # Make the iOS engine source tree ~/build/bar/ios/recoil: a clean export of the
 # shared checkout's HEAD and submodules (never its working tree, which other work
-# patches), as a local git repo, with patches/recoil/0*.patch applied and committed, ios-*.patch, touch-*.patch, mem-*.patch, astc-*.patch, cache-*.patch and net-*.patch applied on top.
+# patches), as a local git repo, with patches/recoil/0*.patch applied and committed, ios-*.patch, touch-*.patch, mem-*.patch, astc-*.patch, cache-*.patch, net-*.patch and perf-*.patch applied on top.
 #   prepare-source.sh PATCH_DIR
 # DST picks another tree (the graphical build uses ~/build/bar/ios/recoil-gfx).
 set -eu
@@ -34,3 +34,5 @@ for p in "$PATCHES"/astc-*.patch; do [ -e "$p" ] || continue; git apply "$p"; ec
 for p in "$PATCHES"/cache-*.patch; do [ -e "$p" ] || continue; git apply "$p"; echo "applied $(basename "$p")"; done
 # Network: the loading heartbeat kept alive through the first in-game frame.
 for p in "$PATCHES"/net-*.patch; do [ -e "$p" ] || continue; git apply "$p"; echo "applied $(basename "$p")"; done
+# GPU time: model instance data written without ending Zink's render pass (graphics.md).
+for p in "$PATCHES"/perf-*.patch; do [ -e "$p" ] || continue; git apply "$p"; echo "applied $(basename "$p")"; done

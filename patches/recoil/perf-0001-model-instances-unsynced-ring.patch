@@ -1,0 +1,88 @@
+diff --git a/rts/Rendering/Models/3DModelVAO.cpp b/rts/Rendering/Models/3DModelVAO.cpp
+index 1149f91..4a7c415 100644
+--- a/rts/Rendering/Models/3DModelVAO.cpp
++++ b/rts/Rendering/Models/3DModelVAO.cpp
+@@ -15,6 +15,29 @@
+ 
+ #include "System/Log/ILog.h"
+ #include "System/Misc/TracyDefs.h"
++#include "System/Config/ConfigHandler.h"
++
++#include <cstring>
++
++// perf-0001 (BAR on iPhone): instance data goes in through an unsynchronized map, each
++// Submit to a new part of the batched area (a ring) and each immediate draw to its own
++// slot, instead of glBufferSubData over data earlier draws of the frame still read.
++// On Zink every such glBufferSubData became a buffer copy, and a copy ends the render
++// pass: two to three passes per unit being built, each a full load and store of the
++// frame on a tile-based GPU.
++CONFIG(bool, UnsyncedModelInstances).defaultValue(true).description("Write model instance data through unsynchronized maps into a ring, so tile-based GPUs under Zink keep their render pass.");
++
++static void WriteInstances(VBO& vbo, size_t first, const SInstanceData* data, size_t count)
++{
++	const size_t bytes = count * sizeof(SInstanceData);
++	if (GLubyte* p = vbo.MapBuffer(first * sizeof(SInstanceData), bytes, GL_WRITE_ONLY); p != nullptr) {
++		std::memcpy(p, data, bytes);
++		vbo.UnmapBuffer();
++		return;
++	}
++	vbo.UnmapBuffer();
++	vbo.SetBufferSubData(first * sizeof(SInstanceData), bytes, data);
++}
+ 
+ 
+ void S3DModelVAO::EnableAttribs(bool inst) const
+@@ -74,6 +97,8 @@ S3DModelVAO::S3DModelVAO()
+ 	instVBO.Bind();
+ 	instVBO.New(S3DModelVAO::INSTANCE_BUFFER_NUM_ELEMS * sizeof(SInstanceData), GL_STREAM_DRAW);
+ 	instVBO.Unbind();
++
++	unsyncedInstances = configHandler->GetBool("UnsyncedModelInstances");
+ }
+ 
+ std::unique_ptr<S3DModelVAO> S3DModelVAO::instance = nullptr;
+@@ -464,7 +489,18 @@ void S3DModelVAO::Submit(GLenum mode, bool bindUnbind)
+ 		return;
+ 
+ 	instVBO.Bind();
+-	instVBO.SetBufferSubData(allRenderModelData);
++	if (unsyncedInstances) {
++		// the batched area is 64K instances, a frame uses a few thousand, so a part is
++		// written again only many frames after the GPU read it
++		if (batchedRingPos + allRenderModelData.size() > INSTANCE_BUFFER_NUM_BATCHED)
++			batchedRingPos = 0;
++		for (auto& cmd : submitCmds)
++			cmd.baseInstance += batchedRingPos;
++		WriteInstances(instVBO, batchedRingPos, allRenderModelData.data(), allRenderModelData.size());
++		batchedRingPos += allRenderModelData.size();
++	} else {
++		instVBO.SetBufferSubData(allRenderModelData);
++	}
+ 	instVBO.Unbind();
+ 
+ 	if (bindUnbind)
+@@ -512,7 +548,10 @@ bool S3DModelVAO::SubmitImmediatelyImpl(const TObj* obj, uint32_t indexStart, ui
+ 	};
+ 
+ 	instVBO.Bind();
+-	instVBO.SetBufferSubData(immediateBaseInstanceAbs * sizeof(SInstanceData), sizeof(SInstanceData), &instanceData);
++	if (unsyncedInstances)
++		WriteInstances(instVBO, immediateBaseInstanceAbs, &instanceData, 1);
++	else
++		instVBO.SetBufferSubData(immediateBaseInstanceAbs * sizeof(SInstanceData), sizeof(SInstanceData), &instanceData);
+ 	instVBO.Unbind();
+ 
+ 	immediateBaseInstance = (immediateBaseInstance + 1) % INSTANCE_BUFFER_NUM_IMMEDIATE;
+diff --git a/rts/Rendering/Models/3DModelVAO.hpp b/rts/Rendering/Models/3DModelVAO.hpp
+index 73d2cb5..504c07d 100644
+--- a/rts/Rendering/Models/3DModelVAO.hpp
++++ b/rts/Rendering/Models/3DModelVAO.hpp
+@@ -125,6 +125,8 @@ private:
+ 
+ 	uint32_t batchedBaseInstance   = 0;
+ 	uint32_t immediateBaseInstance = 0; //note relative index
++	size_t batchedRingPos = 0; // perf-0001
++	bool unsyncedInstances = true;
+ 
+ 	size_t vertUploadIndex = 0;
+ 	size_t indxUploadIndex = 0;
