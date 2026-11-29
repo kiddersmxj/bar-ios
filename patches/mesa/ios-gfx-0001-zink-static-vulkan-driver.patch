@@ -1,0 +1,30 @@
+--- a/src/gallium/drivers/zink/zink_screen.c	2026-11-29 09:08:43
++++ b/src/gallium/drivers/zink/zink_screen.c	2026-11-29 09:08:54
+@@ -75,6 +75,12 @@
+ #include <dlfcn.h>
+ /* See the vulkan-loader-rpath meson option for how to specify rpath at build time. */
+ #define VK_LIBNAME "@rpath/libvulkan.1.dylib"
++#if TARGET_OS_IPHONE
++/* A Vulkan driver linked statically into the app (MoltenVK). Weak, so a
++ * program without one still links and falls back to the symbol search. */
++extern void (*zink_static_vkGetInstanceProcAddr(void *instance, const char *name))(void)
++   __asm__("_vkGetInstanceProcAddr") __attribute__((weak_import));
++#endif
+ #elif DETECT_OS_ANDROID
+ #define VK_LIBNAME "libvulkan.so"
+ #else
+@@ -3551,6 +3557,14 @@
+    screen->vk_GetInstanceProcAddr = (PFN_vkGetInstanceProcAddr)util_dl_get_proc_address(vk_syms, "vkGetInstanceProcAddr");
+    screen->vk_GetDeviceProcAddr = (PFN_vkGetDeviceProcAddr)util_dl_get_proc_address(vk_syms, "vkGetDeviceProcAddr");
+ #if DETECT_OS_APPLE
++#if TARGET_OS_IPHONE
++   /* The symbol search finds only exported symbols, and a stripped app may
++    * export none: take the linked driver's entry point directly. */
++   if (!screen->vk_GetInstanceProcAddr && zink_static_vkGetInstanceProcAddr) {
++      screen->vk_GetInstanceProcAddr = (PFN_vkGetInstanceProcAddr)zink_static_vkGetInstanceProcAddr;
++      screen->vk_GetDeviceProcAddr = NULL;
++   }
++#endif
+    /* A Mesa ICD exports only the vk_icd* entry points. vkGetDeviceProcAddr
+     * then comes from the instance, once there is one. */
+    if (!screen->vk_GetInstanceProcAddr) {
