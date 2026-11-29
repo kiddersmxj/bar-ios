@@ -118,6 +118,80 @@ local function lookAt(x, z)
 	Spring.SetCameraTarget(x, Spring.GetGroundHeight(x, z), z, 0)
 end
 
+-- millimetres on an iPhone 15 in landscape: the view height is 65.1 mm there
+-- (1179 px at 460 ppi), whatever the window size of the test
+local function mm(px)
+	local _, vsy = vs()
+	return px * 65.1 / vsy
+end
+
+local function cellCentre(cmdID)
+	local om = WG.ordermenu
+	if not (om and om.getCellRect) then
+		return nil
+	end
+	local l, b, r, t = om.getCellRect(cmdID)
+	if not l then
+		return nil
+	end
+	local vsx, vsy = vs()
+	return (l + r) * 0.5 / vsx, (b + t) * 0.5 / vsy, r - l, t - b
+end
+
+-- tap an order menu cell; false if the command has no cell
+local function tapOrder(cmdID)
+	local fx, fy = cellCentre(cmdID)
+	if not fx then
+		log("FAIL no order menu cell for %d", cmdID)
+		return false
+	end
+	sim("tap", fx, fy, 0.6)
+	return true
+end
+
+local function measure()
+	local vsx, vsy = vs()
+	log("sizes at %dx%d, ui_scale %.2f, as mm on the phone", vsx, vsy, Spring.GetConfigFloat("ui_scale", 1))
+	local _, _, w, h = cellCentre(CMD.ATTACK)
+	if w then
+		log("size order menu cell %.0fx%.0f px = %.1f x %.1f mm", w, h, mm(w), mm(h))
+	end
+	if WG.ordermenu then
+		local x, y, ow, oh = WG.ordermenu.getPosition()
+		log("size order menu panel %.1f x %.1f mm", mm(ow * vsx), mm(oh * vsy))
+	end
+	if WG.info and WG.info.getPosition then
+		local iw, ih = WG.info.getPosition()
+		log("size unit info panel %.1f x %.1f mm", mm(iw * vsx), mm(ih * vsy))
+	end
+	if WG.minimap then
+		log("size minimap height %.1f mm", mm(WG.minimap.getHeight()))
+	end
+	if WG.topbar and WG.topbar.GetPosition then
+		local tb = WG.topbar.GetPosition()
+		if tb then
+			log("size top bar height %.1f mm", mm(tb[4] - tb[2]))
+		end
+	end
+	if WG.topbar and WG.topbar.GetButtonsPosition then
+		local bp = WG.topbar.GetButtonsPosition()
+		if bp then
+			log("size top bar buttons strip %.1f x %.1f mm", mm(bp[3] - bp[1]), mm(bp[4] - bp[2]))
+		end
+	end
+	if WG.idlebuilders then
+		local l, b, r, t = WG.idlebuilders.getPosition()
+		log("size idle builders panel %.1f x %.1f mm", mm(r - l * vsx), mm(t - b * vsy))
+	end
+	if WG.advplayerlist_api and WG.advplayerlist_api.GetPosition then
+		local p = WG.advplayerlist_api.GetPosition()
+		if p and p[1] then
+			log("size player list %.1f x %.1f mm", mm(math.abs(p[4] - p[2])), mm(math.abs(p[3] - p[1])))
+		end
+	end
+	return h and mm(h) or 0
+end
+
 local function run()
 	-- wait for the commander
 	local com
@@ -142,6 +216,8 @@ local function run()
 	local grunt = side == "cor" and "corak" or "armpw"
 	-- six units in a row below the commander, out of the centre of the view
 	Spring.SendCommands(string.format("give 6 %s @%d,%d,%d", grunt, cx + 220, cy, cz))
+	-- two idle constructors, so the idle builders panel shows
+	Spring.SendCommands(string.format("give 2 %s @%d,%d,%d", side == "cor" and "corck" or "armck", cx - 150, cy, cz + 350))
 	Spring.SendCommands("cheat 0")
 	wait(3)
 	local army = {}
@@ -322,6 +398,73 @@ local function run()
 	tapButton("Queue")
 	_, _, _, shift = Spring.GetModKeyState()
 	check("queue-off", shift == false, "shift %s", tostring(shift))
+
+	-- 14 order menu: sizes with the commander selected
+	Spring.SelectUnitArray({ com })
+	wait(1.0)
+	shot("ordermenu-com")
+	local cellMM = measure()
+	check("ordermenu-size", cellMM >= 7, "order menu cell %.1f mm tall", cellMM)
+	check("ordermenu-hidden", cellCentre(CMD.MOVE) == nil and cellCentre(CMD.FIGHT) == nil,
+		"Move and Fight not in the order menu (long press and the Fight button give them)")
+	check("keyboard-widgets-off", WG.keybinds == nil and WG.tooltip == nil,
+		"key list %s, tooltip %s", tostring(WG.keybinds ~= nil), tostring(WG.tooltip ~= nil))
+
+	-- 15 order menu: a state button (fire state) cycles the army's state
+	lookAt(cx + 220, cz)
+	wait(0.8)
+	Spring.SelectUnitArray(army)
+	wait(0.6)
+	shot("ordermenu-army")
+	local fs0 = Spring.GetUnitStates(army[1]).firestate
+	tapOrder(CMD.FIRE_STATE)
+	local fs1 = Spring.GetUnitStates(army[1]).firestate
+	check("order-firestate", fs1 ~= fs0, "fire state %s to %s", tostring(fs0), tostring(fs1))
+	tapOrder(CMD.FIRE_STATE)
+	tapOrder(CMD.FIRE_STATE)
+
+	-- 16 move state
+	local ms0 = Spring.GetUnitStates(army[1]).movestate
+	tapOrder(CMD.MOVE_STATE)
+	local ms1 = Spring.GetUnitStates(army[1]).movestate
+	check("order-movestate", ms1 ~= ms0, "move state %s to %s", tostring(ms0), tostring(ms1))
+
+	-- 17 Attack: the button arms it, a tap on the ground gives it
+	tapOrder(CMD.ATTACK)
+	_, activeID = Spring.GetActiveCommand()
+	check("order-attack-arm", activeID == CMD.ATTACK, "active command %s", tostring(activeID))
+	shot("ordermenu-attack-armed")
+	sim("tap", 0.35, 0.65, 0.6)
+	local na = 0
+	for _, u in ipairs(army) do
+		local uc = cmds(u)
+		if uc[1] and uc[1].id == CMD.ATTACK then na = na + 1 end
+	end
+	check("order-attack", na == #army, "%d of %d have attack", na, #army)
+	tapButton("Stop")
+
+	-- 18 Patrol
+	tapOrder(CMD.PATROL)
+	sim("tap", 0.35, 0.65, 0.6)
+	local np = 0
+	for _, u in ipairs(army) do
+		for _, uc in ipairs(cmds(u)) do
+			if uc.id == CMD.PATROL then np = np + 1 break end
+		end
+	end
+	check("order-patrol", np == #army, "%d of %d have patrol", np, #army)
+
+	-- 19 Wait goes in front of the patrol
+	tapOrder(CMD.WAIT)
+	wait(0.3)
+	local nw = 0
+	for _, u in ipairs(army) do
+		local uc = cmds(u)
+		if uc[1] and uc[1].id == CMD.WAIT then nw = nw + 1 end
+	end
+	check("order-wait", nw == #army, "%d of %d wait", nw, #army)
+	shot("ordermenu-after")
+	tapButton("Stop")
 
 	local pass, fail = 0, 0
 	for _, r in ipairs(results) do
