@@ -665,7 +665,8 @@ function widget:ViewResize()
 			posX = 0
 		end
 	else
-		posY = 0
+		-- BAR Mobile: level with the order menu, which sits above the phone's bottom inset
+		posY = Spring.GetConfigInt("TouchSafeArea", 1) == 1 and (omPosY - omHeight) or 0
 		posX = omPosX + omWidth + (widgetSpaceMargin / vsx)
 	end
 

@@ -121,6 +121,8 @@ local uiScale = Spring.GetConfigFloat("ui_scale", 1)
 -- TouchOrderMenu 0 gives BAR's own layout back.
 local touchLayout = Spring.GetConfigInt("TouchOrderMenu", 1) == 1
 local touchCols, touchRows = 8, 2
+-- BAR Mobile: the phone's safe area (docs/touch-controls.md, Phone layout)
+local mobileSafe = VFS.Include(LUAUI_DIRNAME .. "Include/mobile_safe.lua")
 
 ---@alias OrderMenuRect [number, number, number, number]
 
@@ -811,8 +813,10 @@ function widget:ViewResize()
 		minimapHeight = WG.minimap.getHeight()
 	end
 	if stickToBottom then
-		posY = height
-		posX = infoWidth + (widgetSpaceMargin / vsx)
+		-- BAR Mobile: right of the unit info panel, both moved in by the safe area insets
+		local safe = mobileSafe.get()
+		posY = height + (safe.bottom / vsy)
+		posX = (safe.left / vsx) + infoWidth + (widgetSpaceMargin / vsx)
 	else
 		if buildmenuBottomPosition then
 			posX = 0

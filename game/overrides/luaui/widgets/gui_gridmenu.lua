@@ -119,6 +119,20 @@ local startDefID
 
 -- Configurable values
 local stickToBottom = false
+-- BAR Mobile: the phone's safe area, and a drawer: with Mobile HUD running the menu
+-- stays down until its Build touch button opens it (WG.mobileHud), then slides up
+-- from the bottom edge (docs/touch-controls.md, Phone layout). Kept on the widget
+-- table: this file is at Lua's limit of 200 locals in one function.
+widget.barMobile = {
+	safe = VFS.Include(LUAUI_DIRNAME .. "Include/mobile_safe.lua"),
+	slideTime = 0.15,
+	t = 0,
+	lastClock = os.clock(),
+}
+function widget.barMobile.drawerClosed()
+	local hud = WG.mobileHud
+	return hud ~= nil and hud.buildMenuOpen ~= nil and not hud.buildMenuOpen()
+end
 local alwaysReturn = false
 local autoSelectFirst = true
 local alwaysShow = false
@@ -1800,9 +1814,11 @@ function widget:ViewResize()
 		width = width * ui_scale
 
 		-- 0.14 is the space required to put this above the bottom-left UI element
-		local posYEnd = math_floor(0.14 * ui_scale * vsy) + widgetSpaceMargin
+		-- BAR Mobile: above the unit info panel, both moved in by the phone's safe area
+		local safe = widget.barMobile.safe.get()
+		local posYEnd = math_floor(0.14 * ui_scale * vsy) + widgetSpaceMargin + safe.bottom
 		local posY = math_floor(posYEnd + ((0.74 * vsx) * width)) / vsy
-		local posX = 0
+		local posX = safe.left
 
 		if WG.ordermenu and not WG.ordermenu.getBottomPosition() then
 			local _, oposY, _, oheight = WG.ordermenu.getPosition()
@@ -1811,7 +1827,7 @@ function widget:ViewResize()
 			end
 		end
 
-		local posXEnd = math_floor(width * vsx)
+		local posXEnd = posX + math_floor(width * vsx) -- BAR Mobile: posX added
 
 		-- make pixel aligned
 		width = posXEnd - posX
@@ -1968,7 +1984,7 @@ function widget:Update(dt)
 	end
 
 	local prevBuildmenuShows = buildmenuShows
-	if not (isPregame or activeBuilder or alwaysShow) then
+	if not (isPregame or activeBuilder or alwaysShow) or (not isPregame and widget.barMobile.drawerClosed()) then -- BAR Mobile: drawer
 		buildmenuShows = false
 	else
 		buildmenuShows = true
@@ -2861,6 +2877,9 @@ function widget:MousePress(x, y, button)
 	if Spring.IsGUIHidden() then
 		return
 	end
+	if not isPregame and widget.barMobile.drawerClosed() then -- BAR Mobile: drawer down
+		return
+	end
 	if WG.topbar and WG.topbar.showingQuit() then
 		return
 	end
@@ -3058,9 +3077,9 @@ end
 --- DRAW EVENTS
 -------------------------------------------------------------------------------
 
-function widget:DrawScreen()
+function widget.barMobile.drawScreen()
 	gl.Blending(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
-	if not (activeBuilder or alwaysShow) then
+	if not (activeBuilder or alwaysShow) or not buildmenuShows then -- BAR Mobile: or the drawer is down
 		if WG.guishader and dlistGuishader then
 			if dlistGuishader then
 				WG.guishader.RemoveDlist("buildmenu")
@@ -3179,6 +3198,26 @@ function widget:DrawScreen()
 			gl.CallList(dlistProgress)
 		end
 	end
+end
+
+-- BAR Mobile: the drawer slides up from below the screen when it opens
+function widget:DrawScreen()
+	local now = os.clock()
+	local dt = math.min(now - widget.barMobile.lastClock, 0.1)
+	widget.barMobile.lastClock = now
+	if not buildmenuShows then
+		widget.barMobile.t = 0
+		return widget.barMobile.drawScreen()
+	end
+	widget.barMobile.t = math.min(1, widget.barMobile.t + dt / widget.barMobile.slideTime)
+	if widget.barMobile.t >= 1 then
+		return widget.barMobile.drawScreen()
+	end
+	local ease = 1 - (1 - widget.barMobile.t) * (1 - widget.barMobile.t)
+	gl.PushMatrix()
+	gl.Translate(0, -(1 - ease) * backgroundRect.yEnd, 0)
+	widget.barMobile.drawScreen()
+	gl.PopMatrix()
 end
 
 -------------------------------------------------------------------------------

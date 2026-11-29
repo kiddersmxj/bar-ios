@@ -26,6 +26,11 @@ local REPLACED = {
 	"CommandInsert", -- space+shift
 	"Build Split", -- shift+space
 	"Unit Groups", -- ctrl+number groups, and their panel at the bottom
+	-- stacked on the player list, which Mobile HUD folds into a button; the clock
+	-- line (Game Info) and the music bar come back with the list
+	"AdvPlayersList Mascot",
+	"AdvPlayersList Unit Totals",
+	"Ecostats", -- allies' income bars on the right edge, under the menu button
 }
 
 -- Order menu commands with a touch path of their own: a long press gives the

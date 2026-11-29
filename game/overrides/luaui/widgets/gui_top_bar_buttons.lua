@@ -86,6 +86,12 @@ local widgetScale = (0.80 + (vsx * vsy / 6000000))
 -- tall phone screen at ui_scale 1.33 (docs/touch-controls.md). TouchTopButtons 0 turns it off.
 local touchLayout = Spring.GetConfigInt("TouchTopButtons", 1) == 1
 local touchHeight = 0
+-- BAR Mobile: on the phone the strip folds into one Menu button at the right, inside
+-- the safe area; a tap opens the full row, any button in it closes the row again
+-- (docs/touch-controls.md, Phone layout). TouchMenuFold 0 keeps the full row.
+local mobileSafe = VFS.Include(LUAUI_DIRNAME .. "Include/mobile_safe.lua")
+local menuFold = touchLayout and Spring.GetConfigInt("TouchMenuFold", 1) == 1
+local menuOpen = false
 local xPos = mathFloor(vsx * cfg.relXpos)
 local mx, my = -1, -1
 local showButtons = true
@@ -224,42 +230,48 @@ local function updateButtons()
 		lastbutton = name
 	end
 
-	if not gameIsOver and chobbyLoaded then
-		addButton("quit", BAR.I18N("ui.topbar.button.lobby"))
-	else
-		addButton("quit", BAR.I18N("ui.topbar.button.quit"))
+	-- BAR Mobile: the fold button first, so it is the rightmost; the rest only while open
+	if menuFold then
+		addButton("menu", menuOpen and "Close" or "Menu")
 	end
-	if not gameIsOver and not spec and gameStarted and not isSinglePlayer then
-		addButton("resign", BAR.I18N("ui.topbar.button.resign"))
-	end
-
-	if WG.options then
-		addButton("options", BAR.I18N("ui.topbar.button.settings"))
-	end
-	if WG.keybinds then
-		addButton("keybinds", BAR.I18N("ui.topbar.button.keys"))
-	end
-	if WG.changelog and not isScenario then
-		addButton("changelog", BAR.I18N("ui.topbar.button.changes"))
-	end
-	if WG.teamstats and not isScenario then
-		addButton("stats", BAR.I18N("ui.topbar.button.stats"))
-	end
-	-- only shown when settings differ from their default, the amount of them is put in the badge
-	if WG.gameinfo and (not isSinglePlayer or BAR.Utilities.ShowDevUI()) then
-		local changedCount = WG.gameinfo.getChangedModoptionsCount and WG.gameinfo.getChangedModoptionsCount() or 0
-		if changedCount > 0 then
-			addButton("info", BAR.I18N("ui.topbar.button.info"), tostring(changedCount))
+	if not (menuFold and not menuOpen) then
+		if not gameIsOver and chobbyLoaded then
+			addButton("quit", BAR.I18N("ui.topbar.button.lobby"))
+		else
+			addButton("quit", BAR.I18N("ui.topbar.button.quit"))
 		end
-	end
-	if WG.scavengerinfo then
-		addButton("scavengers", BAR.I18N("ui.topbar.button.scavengers"))
-	end
-	if isScenario and WG.missioninfo then
-		addButton("mission", BAR.I18N("ui.topbar.button.mission"))
-	end
-	if isSinglePlayer and cfg.allowSavegame and WG.savegame then
-		addButton("save", BAR.I18N("ui.topbar.button.save"))
+		if not gameIsOver and not spec and gameStarted and not isSinglePlayer then
+			addButton("resign", BAR.I18N("ui.topbar.button.resign"))
+		end
+
+		if WG.options then
+			addButton("options", BAR.I18N("ui.topbar.button.settings"))
+		end
+		if WG.keybinds then
+			addButton("keybinds", BAR.I18N("ui.topbar.button.keys"))
+		end
+		if WG.changelog and not isScenario then
+			addButton("changelog", BAR.I18N("ui.topbar.button.changes"))
+		end
+		if WG.teamstats and not isScenario then
+			addButton("stats", BAR.I18N("ui.topbar.button.stats"))
+		end
+		-- only shown when settings differ from their default, the amount of them is put in the badge
+		if WG.gameinfo and (not isSinglePlayer or BAR.Utilities.ShowDevUI()) then
+			local changedCount = WG.gameinfo.getChangedModoptionsCount and WG.gameinfo.getChangedModoptionsCount() or 0
+			if changedCount > 0 then
+				addButton("info", BAR.I18N("ui.topbar.button.info"), tostring(changedCount))
+			end
+		end
+		if WG.scavengerinfo then
+			addButton("scavengers", BAR.I18N("ui.topbar.button.scavengers"))
+		end
+		if isScenario and WG.missioninfo then
+			addButton("mission", BAR.I18N("ui.topbar.button.mission"))
+		end
+		if isSinglePlayer and cfg.allowSavegame and WG.savegame then
+			addButton("save", BAR.I18N("ui.topbar.button.save"))
+		end
 	end
 
 	buttonsArea.buttons[lastbutton][1] = buttonsArea.buttons[lastbutton][1] - sidePadding
@@ -377,6 +389,8 @@ local function updateLayout()
 	local width = mathFloor((topbarArea[3] - topbarArea[1]) / 4)
 	buttonsArea = { topbarArea[3] - width, topbarArea[2] + smallVPad, topbarArea[3], topbarArea[4] }
 	if touchLayout then
+		-- BAR Mobile: the right end stays inside the phone's safe area
+		buttonsArea[3] = buttonsArea[3] - mobileSafe.get().right
 		touchHeight = mathFloor(0.082 * ui_scale * vsy)
 		buttonsArea[2] = mathMin(buttonsArea[2], vsy - touchHeight)
 	end
@@ -1000,6 +1014,15 @@ end
 local function applyButtonAction(button)
 	if playSounds then
 		Spring.PlaySoundFile(leftclick, 0.8, "ui")
+	end
+
+	-- BAR Mobile: the fold button opens and closes the row; any other button closes it
+	if button == "menu" or (menuFold and menuOpen) then
+		menuOpen = button == "menu" and not menuOpen
+		updateLayout()
+		if button == "menu" then
+			return
+		end
 	end
 
 	local isvisible = false
