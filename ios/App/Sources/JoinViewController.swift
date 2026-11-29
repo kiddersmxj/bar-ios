@@ -1,0 +1,114 @@
+import UIKit
+
+/// Screen 2: where the host is and who we are. Join writes the start script and
+/// starts the engine (Engine.swift).
+final class JoinViewController: LandscapeViewController, UITextFieldDelegate {
+    private let game: GameInfo
+    private let hostField = UITextField()
+    private let portField = UITextField()
+    private let nameField = UITextField()
+    private let joinButton = UIButton(type: .system)
+    private let errorLabel = UILabel()
+
+    init(game: GameInfo) {
+        self.game = game
+        super.init(nibName: nil, bundle: nil)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .black
+
+        let title = label("Join a game", size: 26, weight: .bold)
+        let info = label("\(game.game)\nHost map: \(game.map)", size: 14, color: .lightGray)
+        info.numberOfLines = 0
+
+        configure(hostField, placeholder: "Host", text: Settings.host, keyboard: .URL)
+        configure(portField, placeholder: "Port", text: String(Settings.port), keyboard: .numberPad)
+        configure(nameField, placeholder: "Player name", text: Settings.playerName, keyboard: .asciiCapable)
+        hostField.widthAnchor.constraint(equalToConstant: 320).isActive = true
+        portField.widthAnchor.constraint(equalToConstant: 90).isActive = true
+        nameField.widthAnchor.constraint(equalToConstant: 420).isActive = true
+        let hostRow = UIStackView(arrangedSubviews: [hostField, portField])
+        hostRow.spacing = 10
+
+        joinButton.setTitle("Join", for: .normal)
+        joinButton.titleLabel?.font = .systemFont(ofSize: 22, weight: .semibold)
+        joinButton.addTarget(self, action: #selector(join), for: .touchUpInside)
+
+        errorLabel.textColor = .systemRed
+        errorLabel.font = .systemFont(ofSize: 14)
+        let warning = label("Keep the app open while you play. Leaving it pauses the game for everyone, "
+                            + "and after about 30 seconds the host drops you.", size: 13, color: .systemOrange)
+        warning.numberOfLines = 0
+
+        let stack = UIStackView(arrangedSubviews: [title, info, hostRow, nameField, joinButton, errorLabel, warning])
+        stack.axis = .vertical
+        stack.alignment = .center
+        stack.spacing = 12
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            stack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 16),
+            stack.widthAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.widthAnchor, constant: -32),
+            warning.widthAnchor.constraint(lessThanOrEqualToConstant: 520),
+        ])
+        view.addGestureRecognizer(UITapGestureRecognizer(target: view, action: #selector(UIView.endEditing(_:))))
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if Settings.autoJoin { join() }
+    }
+
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+        textField.resignFirstResponder()
+        return true
+    }
+
+    @objc private func join() {
+        view.endEditing(true)
+        let host = hostField.text?.trimmingCharacters(in: .whitespaces) ?? ""
+        let name = nameField.text?.trimmingCharacters(in: .whitespaces) ?? ""
+        guard !host.isEmpty, host.allSatisfy({ $0.isLetter || $0.isNumber || ".-:".contains($0) }) else {
+            errorLabel.text = "Host must be a name or an address"; return
+        }
+        guard let port = Int(portField.text ?? ""), (1...65535).contains(port) else {
+            errorLabel.text = "Port must be a number from 1 to 65535"; return
+        }
+        // The name goes into the start script; keep to what a script value can hold.
+        guard !name.isEmpty, name.count <= 32,
+              name.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "_-[]".contains($0)) }) else {
+            errorLabel.text = "Name: letters, digits, _ - [ ], up to 32"; return
+        }
+        Settings.host = host
+        Settings.port = port
+        Settings.playerName = name
+        swap(to: GameViewController(launch: EngineLaunch(host: host, port: port, playerName: name)))
+    }
+
+    private func label(_ text: String, size: CGFloat, weight: UIFont.Weight = .regular,
+                       color: UIColor = .white) -> UILabel {
+        let l = UILabel()
+        l.text = text
+        l.font = .systemFont(ofSize: size, weight: weight)
+        l.textColor = color
+        l.textAlignment = .center
+        return l
+    }
+
+    private func configure(_ f: UITextField, placeholder: String, text: String, keyboard: UIKeyboardType) {
+        f.placeholder = placeholder
+        f.text = text
+        f.keyboardType = keyboard
+        f.autocapitalizationType = .none
+        f.autocorrectionType = .no
+        f.spellCheckingType = .no
+        f.borderStyle = .roundedRect
+        f.returnKeyType = .done
+        f.delegate = self
+        f.overrideUserInterfaceStyle = .dark
+    }
+}

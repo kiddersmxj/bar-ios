@@ -1,0 +1,29 @@
+// Settings shared by both variants. Values for signing are left to whoever builds: the
+// Apple team signs device builds later, and no team ID lives in this repo.
+
+PRODUCT_NAME = Bar
+// Proposed in docs/ios.md, not yet confirmed or registered. Change it here before
+// creating the App ID.
+BAR_BUNDLE_ID_BASE = com.example.bar
+SDKROOT = iphoneos
+SUPPORTED_PLATFORMS = iphoneos iphonesimulator
+TARGETED_DEVICE_FAMILY = 1
+IPHONEOS_DEPLOYMENT_TARGET = 17.0
+ARCHS = arm64
+EXCLUDED_ARCHS = x86_64
+SWIFT_VERSION = 5.0
+CODE_SIGN_STYLE = Manual
+CODE_SIGN_IDENTITY[sdk=iphonesimulator*] = -
+CODE_SIGN_ENTITLEMENTS = Resources/Bar.entitlements
+ENABLE_BITCODE = NO
+// The engine is one static link; keep the code in the main binary so the engine
+// finds itself (dladdr) next to the bundle's engine/ folder.
+ENABLE_DEBUG_DYLIB = NO
+// The engine resource copy phase reads outside the source tree.
+ENABLE_USER_SCRIPT_SANDBOXING = NO
+SWIFT_OBJC_BRIDGING_HEADER = Sources/Engine/BarEngine.h
+DEAD_CODE_STRIPPING = YES
+// The engine is C++ built with libc++.
+OTHER_LDFLAGS = $(inherited) $(BAR_ENGINE_LDFLAGS) -lc++
+// Written by scripts/build.sh from the engine build tree; see docs/ios-app.md.
+#include? "Engine.generated.xcconfig"
