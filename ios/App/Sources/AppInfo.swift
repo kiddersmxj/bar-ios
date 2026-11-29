@@ -53,7 +53,7 @@ enum AppPaths {
 /// Settings screen values, remembered between launches. Launch arguments override
 /// them (`-BarName armjoin`), which is how the simulator test drives the app.
 enum Settings {
-    static let defaultHost = "game-host.example.invalid"
+    static let defaultHost = "bar.example.invalid"
     static let defaultPort = 8452
     static let defaultContentURL = "https://bar.example.invalid/manifest.json"
 
