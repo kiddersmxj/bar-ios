@@ -1,7 +1,31 @@
 import Foundation
+import MachO
 import os
 
 enum AppInfo {
+    /// BarBuildStamp from the Info.plist: build time, source commit, engine (scripts/build.sh).
+    static var buildStamp: String {
+        Bundle.main.object(forInfoDictionaryKey: "BarBuildStamp") as? String ?? "unknown"
+    }
+
+    /// The LC_UUID of the app's executable, which changes with every link. Compare it
+    /// with `dwarfdump --uuid Bar.app/Bar` on the Mac to see which build a run used.
+    static func executableUUID() -> String {
+        for i in 0..<_dyld_image_count() {
+            guard let h = _dyld_get_image_header(i), h.pointee.filetype == UInt32(MH_EXECUTE) else { continue }
+            var p = UnsafeRawPointer(h).advanced(by: MemoryLayout<mach_header_64>.size)
+            for _ in 0..<h.pointee.ncmds {
+                let lc = p.assumingMemoryBound(to: load_command.self).pointee
+                if lc.cmd == UInt32(LC_UUID) {
+                    let u = p.assumingMemoryBound(to: uuid_command.self).pointee.uuid
+                    return UUID(uuid: u).uuidString
+                }
+                p = p.advanced(by: Int(lc.cmdsize))
+            }
+        }
+        return "unknown"
+    }
+
     /// The memory this process may still allocate before iOS kills it. With the
     /// increased memory limit entitlement this is the raised ceiling.
     static func availableMemoryMB() -> Int { Int(os_proc_available_memory() / 1_048_576) }

@@ -52,10 +52,17 @@ gen=$SRC/Config/Engine.generated.xcconfig
   done
 } > "$gen"
 
+# Build stamp: the time and the source commit (.source-commit, written by `make push`),
+# in the Info.plist as BarBuildStamp and CFBundleVersion. The app logs it at launch.
+NUM=$(date +%Y%m%d.%H%M%S)
+STAMP="$NUM $(cat "$SRC/.source-commit" 2>/dev/null || echo nocommit) $ENGINE"
+echo "[app] build $STAMP"
+
 cd "$SRC"
 xcodegen generate --quiet --spec project.yml
 lease xcodebuild -project Bar.xcodeproj -scheme Bar -configuration "$CONFIG" \
   -sdk $SDK -destination "$DEST" -derivedDataPath "$OUT" \
+  BAR_BUILD_NUMBER="$NUM" BAR_BUILD_STAMP="$STAMP" \
   CODE_SIGNING_ALLOWED=$([ "$PLAT" = sim ] && echo YES || echo NO) build > "$OUT-$CONFIG-$PLAT.log" 2>&1 \
   || { grep -E "error:|ld: |Undefined symbols" -A3 "$OUT-$CONFIG-$PLAT.log" | head -80; echo "[app] build failed, log $OUT-$CONFIG-$PLAT.log"; exit 1; }
 APP=$OUT/Build/Products/$CONFIG-$SDK/Bar.app

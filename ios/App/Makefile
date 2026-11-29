@@ -19,6 +19,8 @@ SIGN_ENV = BAR_TEAM_ID=$(BAR_TEAM_ID) $(if $(CREATE_APP_ID),CREATE_APP_ID=1) $(i
 
 .PHONY: push build sim seed run team profile device ipa publish
 push:
+	@# The commit the build comes from; an export without .git keeps the one written into it.
+	@c=$$(git -C $(ROOT) describe --always --dirty 2>/dev/null) && echo "$$c" > .source-commit || [ -s .source-commit ] || echo unknown > .source-commit
 	ssh $(MAC) 'mkdir -p $(REMOTE)/ios $(REMOTE)/config'
 	rsync -a --delete --exclude Bar.xcodeproj --exclude Config/Engine.generated.xcconfig --exclude signing.env ./ $(MAC):$(REMOTE)/ios/App/
 	rsync -a --delete --exclude .build $(ROOT)/ios/BarContent/ $(MAC):$(REMOTE)/ios/BarContent/

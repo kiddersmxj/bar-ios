@@ -2,3 +2,6 @@
 BAR_DISPLAY_NAME = BAR
 PRODUCT_BUNDLE_IDENTIFIER = $(BAR_BUNDLE_ID_BASE)
 ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
+// Defaults; scripts/build.sh passes the real ones (date and source commit).
+BAR_BUILD_NUMBER = 1
+BAR_BUILD_STAMP = unknown

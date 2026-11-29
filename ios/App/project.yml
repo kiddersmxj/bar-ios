@@ -35,7 +35,9 @@ targets:
       properties:
         CFBundleDisplayName: $(BAR_DISPLAY_NAME)
         CFBundleShortVersionString: "0.1"
-        CFBundleVersion: "1"
+        # build.sh sets both per build, so every run can show which build ran.
+        CFBundleVersion: $(BAR_BUILD_NUMBER)
+        BarBuildStamp: $(BAR_BUILD_STAMP)
         LSRequiresIPhoneOS: true
         UIRequiresFullScreen: true
         UIStatusBarHidden: true

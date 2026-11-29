@@ -22,6 +22,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
             guard raw == AVAudioSession.InterruptionType.ended.rawValue else { return }
             do { try audio.setActive(true) } catch { AppLog.write("audio session: \(error)") }
         }
+        AppLog.write("build \(AppInfo.buildStamp), executable \(AppInfo.executableUUID())")
         AppLog.write("launch, available memory \(AppInfo.availableMemoryMB()) MB")
         return true
     }
