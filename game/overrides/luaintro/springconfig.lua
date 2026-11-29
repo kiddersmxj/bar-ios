@@ -29,9 +29,10 @@ Spring.SetConfigFloat("unitSunMult", 1.0)
 Spring.SetConfigFloat("unitExposureMult", 1.0)
 Spring.SetConfigFloat("modelGamma", 1.0)
 
--- BAR Mobile: BAR forces an 8192 projectile atlas here. The phone profile sets 4096
--- (2048 fails to pack). 8192 cost 460 MB at full TextureDetail.
-if tonumber(Spring.GetConfigInt("MaxTextureAtlasSizeX", 0) or 0) <= 0 then
+-- BAR Mobile: BAR forces an 8192 projectile atlas here. Phones use 4096: 8192 cost
+-- 460 MB at full TextureDetail, and 2048 fails to pack (the load stops). Raised to 4096
+-- when lower, since installs made before 0.4 have 2048 in their settings file.
+if tonumber(Spring.GetConfigInt("MaxTextureAtlasSizeX", 0) or 0) < 4096 or tonumber(Spring.GetConfigInt("MaxTextureAtlasSizeY", 0) or 0) < 4096 then
 	Spring.SetConfigInt("MaxTextureAtlasSizeX", 4096)
 	Spring.SetConfigInt("MaxTextureAtlasSizeY", 4096)
 end
