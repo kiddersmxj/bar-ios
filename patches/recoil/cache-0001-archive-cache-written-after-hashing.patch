@@ -1,0 +1,13 @@
+--- a/rts/System/FileSystem/ArchiveScanner.cpp
++++ b/rts/System/FileSystem/ArchiveScanner.cpp
+@@ -1696,6 +1696,10 @@
+ 
+ 	checksum = archiveInfos[aiIter->second].checksum;
+ 	DumpArchiveChecksum(lcName, checksum);
++	// Write the per-file hashes now rather than only at shutdown: a process that is
++	// killed (iOS ends apps without exit) would otherwise hash every file of every
++	// archive again on each start. No-op when nothing changed.
++	WriteCache();
+ 	return checksum;
+ }
+ 
