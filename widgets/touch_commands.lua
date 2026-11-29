@@ -172,15 +172,20 @@ local function pxPerPoint()
 	return vsy / spGetConfigFloat("TouchScreenHeightPoints", 393)
 end
 
+-- 48 pt buttons (8 mm on an iPhone 15 at 460 ppi; Apple's minimum is 44 pt)
+-- with 6 pt gaps make a 264 pt column. Its bottom sits 84 pt up, clear of
+-- BAR's player list in the bottom right corner at ui_scale 1.4 with four
+-- players, and its top stays under BAR's top right menu bar.
 local function layout()
 	local ppp = pxPerPoint()
 	local inset = spGetConfigFloat("TouchSafeInsetRight", 59) * ppp
-	local size = 52 * ppp
-	local gap = 8 * ppp
+	local size = 48 * ppp
+	local gap = 6 * ppp
 	local total = #defs * size + (#defs - 1) * gap
 	local x1 = vsx - inset
 	local x0 = x1 - size
-	local top = math.min(vsy - 60 * ppp, (vsy + total) * 0.5)
+	local bottom = spGetConfigFloat("TouchButtonsBottom", 84) * ppp
+	local top = math.min(bottom + total, vsy - 28 * ppp)
 	buttons = {}
 	for i, def in ipairs(defs) do
 		local y1 = top - (i - 1) * (size + gap)

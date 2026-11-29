@@ -167,7 +167,7 @@ local function run()
 	shot("tap-after")
 
 	-- 2 tap on empty ground deselects
-	sim("tap", 0.15, 0.5)
+	sim("tap", 0.45, 0.8)
 	check("tap-ground", #Spring.GetSelectedUnits() == 0, "selected %d", #Spring.GetSelectedUnits())
 
 	-- 3 box select around the commander
