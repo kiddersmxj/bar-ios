@@ -1,0 +1,18 @@
+#!/bin/bash
+# bench-present.sh NAME WIDTH HEIGHT [VAR=VALUE...]: one 90 s spectated game on zink at
+# WIDTH x HEIGHT window points, leased as render-test. The VAR=VALUE pairs go to the
+# environment (SDLEGL_PRESENT=copy, SDLEGL_SCALE=2, VK_DRIVER_FILES=...).
+# Prints the FPS samples and the mean of the settled ones (t >= 50 s).
+set -e
+B=~/build/bar
+name=$1 w=$2 h=$3; shift 3
+cfg=$B/run/$name.cfg
+sed -E -e "s/^(XResolution|XResolutionWindowed) = .*/\1 = $w/" \
+       -e "s/^(YResolution|YResolutionWindowed) = .*/\1 = $h/" $B/data/springsettings.cfg > $cfg
+cd $B/run
+env "$@" wrap render-test $B/scripts/tlimit 150 $B/scripts/spring-zink \
+  --write-dir $B/data -config $cfg aivsai.txt > $B/run/$name.out 2>&1 || true
+cp $B/data/infolog.txt $B/run/$name.log
+grep -E "\[sdlegl\]|ZINK|zink:|Error" $B/run/$name.log | sort | uniq -c | sort -rn | head -8
+grep "\[spike\] t=" $B/run/$name.log | sed -E 's/.*t=([0-9]+) fps=([0-9]+).*/\1 \2/' |
+  awk -v n="$name" '{s=s" "$2} $1>=50{t+=$2;c++} END{printf "%s settled mean %.1f over %d samples:%s\n", n, c?t/c:0, c, s}'

@@ -2,11 +2,19 @@
 //
 // Loaded into the engine with DYLD_INSERT_LIBRARIES. It replaces the SDL_GL_*
 // functions the engine uses: the context is a Mesa EGL context on the
-// surfaceless platform, rendering into a pbuffer the size of the window. On
-// swap the pbuffer is read back and blitted into a CAMetalLayer on the SDL
-// window. The readback costs a copy per frame; it is a spike, not the iOS path.
+// surfaceless platform. Two ways to show a frame:
+//
+//   direct (default): an EGL window surface on a CAMetalLayer. Zink's kopper
+//     presents into the layer through VK_EXT_metal_surface (Mesa patch
+//     present-0001). No copy.
+//   copy: render into a pbuffer the size of the window; on swap read it back
+//     and blit it into the layer. One CPU copy per frame. Falls back to this
+//     if the window surface cannot be made.
 //
 // Env: SDLEGL_DEBUG=1 logs each step to stderr.
+//      SDLEGL_PRESENT=copy picks the copy path.
+//      SDLEGL_SCALE=2 (direct only) renders at that many pixels per window
+//      point, as on a Retina phone; the engine sees the larger drawable size.
 
 #import <Cocoa/Cocoa.h>
 #import <Metal/Metal.h>
@@ -35,6 +43,23 @@ static int pbW, pbH;
 static Ctx* cur = NULL;
 static SDL_Window* curWin = NULL;
 static int swapInterval = 0;
+static int direct = -1;          // 1 direct present, 0 copy
+static EGLSurface winSurf = EGL_NO_SURFACE;
+static double drawScale = 1.0;
+
+static void setupLayer(SDL_Window* w);
+
+static int wantDirect(void) {
+	if (direct < 0) {
+		const char* p = getenv("SDLEGL_PRESENT");
+		direct = !(p && !strcmp(p, "copy"));
+		const char* sc = getenv("SDLEGL_SCALE");
+		if (sc && atof(sc) > 0) drawScale = atof(sc);
+	}
+	return direct;
+}
+
+static EGLSurface drawSurf(void) { return direct == 1 ? winSurf : pbuf; }
 
 static int attrMajor = 2, attrMinor = 1, attrProfile = 0, attrFlags = 0;
 static int attrDepth = 24, attrStencil = 8, attrMS = 0, attrMSBufs = 0;
@@ -63,11 +88,18 @@ static int initDisplay(void) {
 		return 0;
 	}
 	const EGLint ca[] = {
-		EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT,
+		EGL_SURFACE_TYPE, wantDirect() ? (EGL_PBUFFER_BIT | EGL_WINDOW_BIT) : EGL_PBUFFER_BIT,
+		EGL_RENDERABLE_TYPE, EGL_OPENGL_BIT,
 		EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8,
 		EGL_DEPTH_SIZE, attrDepth, EGL_STENCIL_SIZE, attrStencil, EGL_NONE };
 	EGLint n = 0;
 	if (!eglChooseConfig(dpy, ca, &cfg, 1, &n) || n < 1) {
+		if (direct == 1) {
+			fprintf(stderr, "[sdlegl] no window config, using the copy path\n");
+			direct = 0;
+			dpy = EGL_NO_DISPLAY;
+			return initDisplay();
+		}
 		fprintf(stderr, "[sdlegl] no EGL config (0x%x)\n", eglGetError());
 		return 0;
 	}
@@ -75,6 +107,8 @@ static int initDisplay(void) {
 }
 
 static void ensurePbuffer(SDL_Window* w) {
+	if (direct == 1)
+		return;
 	int ww = 0, hh = 0;
 	SDL_GetWindowSize(w, &ww, &hh);
 	if (ww <= 0) ww = 1;
@@ -151,8 +185,21 @@ static SDL_GLContext my_CreateContext(SDL_Window* w) {
 	Ctx* x = calloc(1, sizeof(Ctx));
 	x->ctx = c;
 	curWin = w;
+	if (direct == 1 && winSurf == EGL_NO_SURFACE) {
+		setupLayer(w);
+		if (mtlLayer)
+			winSurf = eglCreateWindowSurface(dpy, cfg, (EGLNativeWindowType)(__bridge void*)mtlLayer, NULL);
+		LOG("window surface %p (0x%x)", winSurf, winSurf ? 0 : eglGetError());
+		if (winSurf == EGL_NO_SURFACE) {
+			fprintf(stderr, "[sdlegl] no window surface, using the copy path\n");
+			direct = 0;
+			if (mtlLayer) mtlLayer.affineTransform = CGAffineTransformMakeScale(1, -1);
+		}
+	}
 	ensurePbuffer(w);
-	eglMakeCurrent(dpy, pbuf, pbuf, c);
+	eglMakeCurrent(dpy, drawSurf(), drawSurf(), c);
+	if (direct == 1)
+		eglSwapInterval(dpy, swapInterval);
 	cur = x;
 	return x;
 }
@@ -168,7 +215,7 @@ static int my_MakeCurrent(SDL_Window* w, SDL_GLContext c) {
 	if (w) curWin = w;
 	if (curWin) ensurePbuffer(curWin);
 	cur = x;
-	return eglMakeCurrent(dpy, pbuf, pbuf, x->ctx) ? 0 : -1;
+	return eglMakeCurrent(dpy, drawSurf(), drawSurf(), x->ctx) ? 0 : -1;
 }
 DYLD_INTERPOSE(my_MakeCurrent, SDL_GL_MakeCurrent)
 
@@ -190,13 +237,24 @@ DYLD_INTERPOSE(my_GetCurrentWindow, SDL_GL_GetCurrentWindow)
 static void* my_GetProcAddress(const char* name) { return (void*)eglGetProcAddress(name); }
 DYLD_INTERPOSE(my_GetProcAddress, SDL_GL_GetProcAddress)
 
-static int my_SetSwapInterval(int i) { swapInterval = i; return 0; }
+static int my_SetSwapInterval(int i) {
+	swapInterval = i;
+	if (direct == 1 && winSurf != EGL_NO_SURFACE)
+		eglSwapInterval(dpy, i < 0 ? 0 : i);
+	return 0;
+}
 DYLD_INTERPOSE(my_SetSwapInterval, SDL_GL_SetSwapInterval)
 
 static int my_GetSwapInterval(void) { return swapInterval; }
 DYLD_INTERPOSE(my_GetSwapInterval, SDL_GL_GetSwapInterval)
 
-static void my_GetDrawableSize(SDL_Window* w, int* ww, int* hh) { SDL_GetWindowSize(w, ww, hh); }
+static void my_GetDrawableSize(SDL_Window* w, int* ww, int* hh) {
+	SDL_GetWindowSize(w, ww, hh);
+	if (direct == 1) {
+		*ww = (int)(*ww * drawScale + 0.5);
+		*hh = (int)(*hh * drawScale + 0.5);
+	}
+}
 DYLD_INTERPOSE(my_GetDrawableSize, SDL_GL_GetDrawableSize)
 
 static int my_LoadLibrary(const char* p) { (void)p; return 0; }
@@ -219,8 +277,13 @@ static void setupLayer(SDL_Window* w) {
 	mtlLayer.pixelFormat = MTLPixelFormatBGRA8Unorm;
 	mtlLayer.framebufferOnly = NO;
 	mtlLayer.displaySyncEnabled = NO;
-	// GL rows are bottom-up; flip the layer instead of the pixels.
-	mtlLayer.affineTransform = CGAffineTransformMakeScale(1, -1);
+	if (direct == 1) {
+		// Kopper presents the right way up and sizes from bounds * contentsScale.
+		mtlLayer.contentsScale = drawScale;
+	} else {
+		// GL rows are bottom-up; flip the layer instead of the pixels.
+		mtlLayer.affineTransform = CGAffineTransformMakeScale(1, -1);
+	}
 	[v setWantsLayer:YES];
 	[v setLayer:mtlLayer];
 	LOG("metal layer on %s", [[mtlDev name] UTF8String]);
@@ -245,6 +308,11 @@ static PFNGETINTV pGetIntegerv;
 
 static void my_SwapWindow(SDL_Window* w) {
 	if (!cur) return;
+	if (direct == 1) {
+		if (!eglSwapBuffers(dpy, winSurf))
+			LOG("eglSwapBuffers failed 0x%x", eglGetError());
+		return;
+	}
 	if (getenv("SDLEGL_NOPRESENT") != NULL) {
 		// Measures rendering without the readback. glFinish stands in for the
 		// flush the readback otherwise forces; without either the engine hung
