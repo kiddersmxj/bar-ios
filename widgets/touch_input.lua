@@ -1,14 +1,15 @@
 -- Touch input for BAR on iPhone.
 --
 -- Takes finger events from the engine's touch call-ins (TouchDown, TouchMove,
--- TouchUp: added by our engine patch, see docs/touch-controls.md), runs them
+-- TouchUp: added by our engine patch patches/recoil/touch-callins.patch, see
+-- docs/touch-controls.md), runs them
 -- through the gesture recogniser, and turns the result into:
 --   * emulated mouse input (debug.emulateMouse*), so taps, drags and long
 --     presses reach the engine and every BAR widget exactly as clicks would;
 --   * camera moves through WG.touchCamera (touch_camera.lua) for two fingers.
 --
--- The iOS build turns SDL's own touch-to-mouse emulation off, so nothing but
--- this widget presses mouse buttons. On an engine without the touch call-ins
+-- The iOS build turns SDL's own touch-to-mouse emulation off (config
+-- TouchMouseEmulation 0), so nothing but this widget presses mouse buttons. On an engine without the touch call-ins
 -- the widget only offers the /touchsim test action.
 --
 -- Ships inside the game archive (luaui/Widgets), not as a user widget: user
@@ -175,7 +176,10 @@ local function emit(kind, ...)
 end
 
 --------------------------------------------------------------------------------
--- engine touch call-ins (registered as globals, see Initialize)
+-- engine touch call-ins (registered as globals, see Initialize). x, y are
+-- screen pixels in the MousePress convention; the engine also passes nx, ny
+-- (0..1 of the touch device) last, unused here. Returning nothing lets other
+-- handlers see the event too.
 
 local function touchDown(id, x, y, pressure)
 	gestures:down(id, x, y, now())
