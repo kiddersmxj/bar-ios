@@ -112,12 +112,20 @@ def shot_stats(path):
     except ImportError:
         return None
     im = Image.open(path).convert("RGB")
-    im.thumbnail((320, 320))
-    px = list(im.getdata())
+    small = im.resize((160, 90))
+    px = list(small.getdata())
     n = len(px)
     mag = sum(1 for r, g, b in px if r > 180 and g < 80 and b > 180) / n
     dark = sum(1 for r, g, b in px if r + g + b < 30) / n
-    return mag, dark, px
+    # The world area, clear of the minimap, top bar, build buttons and the overlay.
+    w, h = im.size
+    world = list(im.convert("L").crop((int(w * .25), int(h * .2), int(w * .8), int(h * .75)))
+                 .resize((64, 40)).getdata())
+    return mag, dark, world
+
+
+def wdiff(a, b):
+    return sum(abs(x - y) for x, y in zip(a, b)) / len(a)
 
 
 shots = {}
@@ -125,6 +133,15 @@ for f in sorted(os.listdir(R)):
     m = re.match(r"shot-(.+)-(\d+)\.png$", f)
     if m:
         shots.setdefault(m.group(1), []).append(os.path.join(R, f))
+stats = {seg: [x for x in (shot_stats(f) for f in fs) if x] for seg, fs in shots.items()}
+# A segment is FROZEN when its world area matches a shot from another segment: a
+# different game time and camera must give a different picture (the iOS Simulator
+# keeps showing the first seconds of the game while frames are still presented).
+frozen = set()
+for seg, st in stats.items():
+    for other, ot in stats.items():
+        if other != seg and any(wdiff(x[2], y[2]) < 2.0 for x in st for y in ot):
+            frozen.add(seg)
 
 verdict_ok = True
 reasons = []
@@ -156,18 +173,15 @@ for s in plan:
     if name not in shots:
         verdict_ok = False
         reasons.append(f"{name}: no screenshot, so no proof the world drew")
-    if name in shots:
-        st = [shot_stats(x) for x in shots[name]]
-        st = [x for x in st if x]
-        if st:
-            mag = max(x[0] for x in st)
-            dark = max(x[1] for x in st)
-            moved = len(st) < 2 or st[0][2] != st[-1][2]
-            state = "MAGENTA" if mag > 0.05 else "BLACK" if dark > 0.9 else "drawn"
-            world = state + ("" if moved else ", FROZEN") + f" ({mag:.0%} magenta, {len(st)} shots)"
-            if state != "drawn" or not moved:
-                verdict_ok = False
-                reasons.append(f"{name}: world {world}")
+    if stats.get(name):
+        st = stats[name]
+        mag = max(x[0] for x in st)
+        dark = max(x[1] for x in st)
+        state = "MAGENTA" if mag > 0.05 else "BLACK" if dark > 0.9 else "drawn"
+        world = state + (", FROZEN" if name in frozen else "") + f" ({mag:.0%} magenta, {len(st)} shots)"
+        if state != "drawn" or name in frozen:
+            verdict_ok = False
+            reasons.append(f"{name}: world {world}")
     govs = ",".join(str(g) for g in gov)
     gpus = f"{gpu[0]:.1f}" if gpu and gpu[0] is not None else "-"
     print(f"{name:<10}{len(rs):>5}{med:>9.1f}{p10:>6.1f}{min(fps):>6.1f}"
@@ -206,7 +220,8 @@ pipe_errs = console.count("vkCreateGraphicsPipelines failed")
 print(f"console: {mvk_errs} refused command buffers or device loss, {pipe_errs} failed pipelines"
       + ("" if mvk else ", no MoltenVK timing lines (MVKPERF off or not logged)"))
 if mvk_errs:
-    reasons.append(f"{mvk_errs} refused command buffers or device loss")
+    verdict_ok = False
+    reasons.append(f"{mvk_errs} refused command buffers or device loss: frames' work was dropped")
 if not done:
     verdict_ok = False
     last = rows[-1] if rows else {}
@@ -217,7 +232,7 @@ if "engine exit" not in app and not done:
 
 print()
 word = "GO" if verdict_ok else "NO-GO"
-print(f"VERDICT: {word} (median drawn FPS of {a.min_fps:.0f} or more in every segment, world drawn, run finished)")
+print(f"VERDICT: {word} (GO needs a median of {a.min_fps:.0f} drawn FPS or more in every segment at 1x, the world drawn and moving, no refused command buffers, the run finished)")
 for r in reasons:
     print(f"  - {r}")
 sys.exit(0 if verdict_ok else 1)

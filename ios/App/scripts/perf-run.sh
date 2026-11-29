@@ -45,8 +45,9 @@ ENVJSON="{\"MVK_CONFIG_LOG_LEVEL\":\"$([ "$MVKPERF" = 1 ] && echo 3 || echo 1)\"
 [ "$MVKPERF" = 1 ] && ENVJSON="$ENVJSON,\"MVK_CONFIG_PERFORMANCE_TRACKING\":\"1\",\"MVK_CONFIG_PERFORMANCE_LOGGING_FRAME_COUNT\":\"120\""
 [ "$HUD" = 1 ] && ENVJSON="$ENVJSON,\"MTL_HUD_ENABLED\":\"1\""
 ENVJSON="$ENVJSON}"
-ARGS=(-BarAutoJoin YES -BarAskNotifications NO)
-if [ "$MODE" = demo ]; then ARGS+=(-BarDemo $DEMO); else ARGS+=(-BarHost $IP -BarPort "$PORT" -BarName armjoin); fi
+# Auto join needs a valid name even for a demo.
+ARGS=(-BarAutoJoin YES -BarAskNotifications NO -BarName armjoin)
+if [ "$MODE" = demo ]; then ARGS+=(-BarDemo $DEMO); else ARGS+=(-BarHost $IP -BarPort "$PORT"); fi
 # Lines from the app's stdout and stderr, each led by the Mac's time (for the GPU figures).
 stamp() { perl -MTime::HiRes=time -ne 'BEGIN{$|=1} printf "%.2f %s", time, $_'; }
 
@@ -103,7 +104,7 @@ while :; do
   pull
   el=$(( $(date +%s) - t0 ))
   last=$(grep "^t=" "$OUT/bar-perf.log" 2>/dev/null | tail -1)
-  [ -n "$last" ] && echo "$el s: $(echo "$last" | grep -oE '(seg|phase|f|fps|mem|avail)=[^ ]*' | tr '\n' ' ')"
+  [ -n "$last" ] && echo "$el s: $(echo "$last" | grep -oE ' (seg|phase|f|fps|mem|avail)=[^ ]*' | tr '\n' ' ')"
   # Two screenshots per segment while it is measured, 25 s apart.
   seg=$(grep "^event phase=measure" "$OUT/bar-perf.log" 2>/dev/null | tail -1 | sed -nE 's/.*seg=([^ ]+).*/\1/p')
   if [ -n "$seg" ] && ! grep -qx "$seg" <<< "$seen"; then
