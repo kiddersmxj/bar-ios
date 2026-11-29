@@ -1,0 +1,17 @@
+#!/bin/bash
+# Stand-in for spring-headless that runs the iOS Simulator build instead, so
+# sync/replay works unchanged. Put it in a directory as "spring-headless" and pass
+# that directory as ENGINE_DIR.
+#   SIM_ENGINE  dir holding the iOS Simulator spring-headless (default ~/build/bar/ios/engine-sim)
+#   SIM_DEVICE  simulator name or UDID, booted (default bar-headless)
+# The engine's environment is passed in with the SIMCTL_CHILD_ prefix simctl wants.
+SIM_ENGINE=${SIM_ENGINE:-$HOME/build/bar/ios/engine-sim}
+SIM_DEVICE=${SIM_DEVICE:-bar-headless}
+BIN=$SIM_ENGINE/spring-headless
+for v in SPRING_DATADIR SPRING_WRITEDIR SPRING_ISOLATED; do
+  [ -n "${!v:-}" ] && export "SIMCTL_CHILD_$v=${!v}"
+done
+# simctl spawn does not pass a kill on to the engine; do it by path.
+trap 'pkill -TERM -f "^$BIN" ; exit 143' TERM INT
+xcrun simctl spawn "$SIM_DEVICE" "$BIN" "$@" &
+wait $!
