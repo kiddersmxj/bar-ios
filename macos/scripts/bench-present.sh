@@ -10,9 +10,11 @@ cfg=$B/run/$name.cfg
 sed -E -e "s/^(XResolution|XResolutionWindowed) = .*/\1 = $w/" \
        -e "s/^(YResolution|YResolutionWindowed) = .*/\1 = $h/" $B/data/springsettings.cfg > $cfg
 cd $B/run
+# MoltenVK logs the reason a pipeline fails to compile at level 2 (errors).
+export MVK_CONFIG_LOG_LEVEL=${MVK_CONFIG_LOG_LEVEL:-2}
 env "$@" wrap render-test $B/scripts/tlimit 150 $B/scripts/spring-zink \
   --write-dir $B/data -config $cfg aivsai.txt > $B/run/$name.out 2>&1 || true
 cp $B/data/infolog.txt $B/run/$name.log
-grep -E "\[sdlegl\]|ZINK|zink:|Error" $B/run/$name.log | sort | uniq -c | sort -rn | head -8
+grep -hE "\[sdlegl\]|ZINK|zink:|Error|mvk-error" $B/run/$name.log $B/run/$name.out | sort | uniq -c | sort -rn | head -8
 grep "\[spike\] t=" $B/run/$name.log | sed -E 's/.*t=([0-9]+) fps=([0-9]+).*/\1 \2/' |
   awk -v n="$name" '{s=s" "$2} $1>=50{t+=$2;c++} END{printf "%s settled mean %.1f over %d samples:%s\n", n, c?t/c:0, c, s}'
