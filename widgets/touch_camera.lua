@@ -25,6 +25,8 @@ local spGetCameraState = Spring.GetCameraState
 local spSetCameraState = Spring.SetCameraState
 local spTraceScreenRay = Spring.TraceScreenRay
 local spGetGroundHeight = Spring.GetGroundHeight
+local spGetCameraPosition = Spring.GetCameraPosition
+local spGetPixelDir = Spring.GetPixelDir
 local spSendCommands = Spring.SendCommands
 local spGetConfigInt = Spring.GetConfigInt
 
@@ -35,10 +37,19 @@ local panFrom, panTo        -- {x, y} screen points
 local zoomScale, zoomX, zoomY
 local twist = 0
 
+-- the ground point under a screen point. Off the map edge the ray hits
+-- nothing, so fall back to the plane at height 0; without it a pinch or pan
+-- that starts past the edge would not move about the fingers.
 local function groundAt(x, y)
 	local kind, pos = spTraceScreenRay(x, y, true)
 	if kind == "ground" and pos then
 		return pos[1], pos[3]
+	end
+	local cx, cy, cz = spGetCameraPosition()
+	local dx, dy, dz = spGetPixelDir(x, y)
+	if cy and dy and dy < -1e-4 then
+		local t = -cy / dy
+		return cx + dx * t, cz + dz * t
 	end
 	return nil
 end

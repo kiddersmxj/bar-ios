@@ -54,9 +54,16 @@ local gestures
 local engineHasTouch = false
 local armX, armY, armT -- long press feedback ring
 
--- screen density: the iPhone 15 is 460 ppi, 3 px per point
+-- Lua pixels per iOS point. The view is the screen at RenderScale (0.5 on the
+-- phone: 1278 x 590 px on an iPhone 15, whose screen is 393 pt tall in
+-- landscape), so it comes from the view height. TouchPixelsPerPoint overrides.
 local function pxPerPoint()
-	return Spring.GetConfigFloat("TouchPixelsPerPoint", 3)
+	local set = Spring.GetConfigFloat("TouchPixelsPerPoint", 0)
+	if set > 0 then
+		return set
+	end
+	local _, vsy = Spring.GetViewGeometry()
+	return vsy / Spring.GetConfigFloat("TouchScreenHeightPoints", 393)
 end
 
 --------------------------------------------------------------------------------
@@ -263,7 +270,13 @@ local function runSim(_, _, words)
 		spEcho("touchsim: one of " .. table.concat(names, ", "))
 		return true
 	end
-	sim = { steps = steps, i = 1, nextT = now() + steps[1][1] }
+	-- "/touchsim tap 0.9 0.5": move the whole script so it starts at fx, fy
+	local fx, fy = tonumber(words[2]), tonumber(words[3])
+	local ox, oy = 0, 0
+	if fx and fy then
+		ox, oy = fx - steps[1][4], fy - steps[1][5]
+	end
+	sim = { steps = steps, i = 1, nextT = now() + steps[1][1], ox = ox, oy = oy }
 	return true
 end
 
@@ -275,7 +288,7 @@ local function stepSim()
 	local t = now()
 	while sim and t >= sim.nextT do
 		local s = sim.steps[sim.i]
-		local x, y = s[4] * vsx, s[5] * vsy
+		local x, y = (s[4] + sim.ox) * vsx, (s[5] + sim.oy) * vsy
 		if s[2] == "down" then
 			gestures:down(s[3], x, y, t)
 		elseif s[2] == "move" then

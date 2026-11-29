@@ -40,6 +40,10 @@ local spPlaySoundFile = Spring.PlaySoundFile
 local emulateKeyPress = debug.emulateKeyPress
 local emulateKeyRelease = debug.emulateKeyRelease
 
+-- debug.emulateKey* take SDL 1.2 keysyms, as BAR's keysym.h.lua lists them.
+-- KEYSYMS is not a global in BAR's widget environment.
+local KEY_LSHIFT = 304
+
 local CMD_STOP = CMD.STOP
 local CMD_FIGHT = CMD.FIGHT
 
@@ -131,9 +135,9 @@ local function setQueue(on)
 		return
 	end
 	if on and not queueHeld then
-		emulateKeyPress(KEYSYMS.LSHIFT)
+		emulateKeyPress(KEY_LSHIFT)
 	elseif not on and queueHeld then
-		emulateKeyRelease(KEYSYMS.LSHIFT)
+		emulateKeyRelease(KEY_LSHIFT)
 	end
 	queueHeld = on
 end
@@ -156,10 +160,20 @@ local defs = {
 }
 
 --------------------------------------------------------------------------------
--- layout, in points scaled to pixels (iPhone 15: 3 px per point)
+-- layout, in iOS points scaled to Lua pixels. Same rule as touch_input.lua:
+-- the view height is the screen's 393 pt (iPhone 15 landscape), whatever the
+-- RenderScale; TouchPixelsPerPoint overrides.
+
+local function pxPerPoint()
+	local set = spGetConfigFloat("TouchPixelsPerPoint", 0)
+	if set > 0 then
+		return set
+	end
+	return vsy / spGetConfigFloat("TouchScreenHeightPoints", 393)
+end
 
 local function layout()
-	local ppp = spGetConfigFloat("TouchPixelsPerPoint", 3)
+	local ppp = pxPerPoint()
 	local inset = spGetConfigFloat("TouchSafeInsetRight", 59) * ppp
 	local size = 52 * ppp
 	local gap = 8 * ppp
@@ -195,7 +209,17 @@ function widget:Initialize()
 	if WG.fonts then
 		font = WG.fonts.getFont()
 	end
-	WG.touchCommands = { setQueue = setQueue }
+	WG.touchCommands = {
+		setQueue = setQueue,
+		-- centre of a button as fractions of the view, for scripted tests
+		button = function(label)
+			for _, b in ipairs(buttons) do
+				if b.def.label == label then
+					return (b.x0 + b.x1) * 0.5 / vsx, (b.y0 + b.y1) * 0.5 / vsy
+				end
+			end
+		end,
+	}
 end
 
 function widget:Shutdown()
@@ -232,7 +256,7 @@ function widget:MouseRelease(x, y, button)
 end
 
 function widget:DrawScreen()
-	local ppp = spGetConfigFloat("TouchPixelsPerPoint", 3)
+	local ppp = pxPerPoint()
 	for _, b in ipairs(buttons) do
 		local lit = b.def.lit and b.def.lit()
 		if lit then
