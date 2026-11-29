@@ -1,0 +1,41 @@
+# Build output
+build/
+build-*/
+out/
+*.o
+*.a
+*.dylib
+*.so
+*.app/
+*.ipa
+*.dSYM/
+DerivedData/
+
+# Downloaded third-party source and tarballs
+third_party/
+vendor/
+downloads/
+*.tar.gz
+*.tar.xz
+*.zip
+
+# Game data and replays (small test fixtures go under fixtures/ and are allowed)
+*.sdfz
+!fixtures/**/*.sdfz
+*.sd7
+*.sdz
+cache/
+
+# Secrets and local config
+*.env
+.env*
+*.mobileprovision
+*.p12
+*.cer
+
+# Editor and OS noise
+.DS_Store
+*.swp
+*~
+.vscode/
+.idea/
