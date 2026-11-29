@@ -9,6 +9,7 @@ name=$1 w=$2 h=$3; shift 3
 cfg=$B/run/$name.cfg
 sed -E -e "s/^(XResolution|XResolutionWindowed) = .*/\1 = $w/" \
        -e "s/^(YResolution|YResolutionWindowed) = .*/\1 = $h/" $B/data/springsettings.cfg > $cfg
+[ -n "$SPIKE_SHOTS" ] && echo "SpikeShots = $SPIKE_SHOTS" >> $cfg
 cd $B/run
 # MoltenVK logs the reason a pipeline fails to compile at level 2 (errors).
 export MVK_CONFIG_LOG_LEVEL=${MVK_CONFIG_LOG_LEVEL:-2}

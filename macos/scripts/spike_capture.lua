@@ -5,7 +5,8 @@ function widget:GetInfo()
 end
 
 local t0 = nil
-local shots = { 40, 70 }
+-- SpikeShots = 0 in the config skips the screenshots.
+local shots = (Spring.GetConfigInt("SpikeShots", 1) ~= 0) and { 40, 70 } or {}
 local quitAt = 90
 local nextLog = 0
 local samples = {}
