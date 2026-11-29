@@ -8,8 +8,20 @@ import UIKit
 final class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        // Ambient: a phone call or another app's audio interrupts us cleanly.
-        try? AVAudioSession.sharedInstance().setCategory(.ambient)
+        // Ambient: game sound mixes with the player's own music and obeys the silent
+        // switch, and a phone call interrupts us cleanly. Active before the engine opens
+        // its OpenAL device (CoreAudio), and again when an interruption ends.
+        let audio = AVAudioSession.sharedInstance()
+        do {
+            try audio.setCategory(.ambient)
+            try audio.setActive(true)
+        } catch { AppLog.write("audio session: \(error)") }
+        NotificationCenter.default.addObserver(forName: AVAudioSession.interruptionNotification,
+                                               object: audio, queue: .main) { note in
+            let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+            guard raw == AVAudioSession.InterruptionType.ended.rawValue else { return }
+            do { try audio.setActive(true) } catch { AppLog.write("audio session: \(error)") }
+        }
         AppLog.write("launch, available memory \(AppInfo.availableMemoryMB()) MB")
         return true
     }
