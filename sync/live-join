@@ -8,8 +8,10 @@
 set -u
 ENGINE=$1 DATA=$2 OUT=$3 IP=$4 PORT=$5
 HERE=$(cd "$(dirname "$0")" && pwd)
+# On game-host the whole join runs in the test slot (host-caps).
+. "$HERE/host-caps"; slot_whole live-join $(( ${TIMEOUT:-820} + 60 )) "$0" "$@"
 mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd)
-printf 'LogFlushLevel = 0\nDumpGameStateOnDesync = 1\n' > "$OUT/springsettings.cfg"
+printf 'LogFlushLevel = 0\nDumpGameStateOnDesync = 1\nSound = 0\n' > "$OUT/springsettings.cfg"
 python3 "$HERE/live-script" join --host-ip "$IP" --port "$PORT" > "$OUT/script.txt"
 SPRING_DATADIR=$DATA SPRING_WRITEDIR=$OUT "$ENGINE/spring-headless" \
     --write-dir "$OUT" "$OUT/script.txt" > "$OUT/run.log" 2>&1 &

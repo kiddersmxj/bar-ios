@@ -94,6 +94,7 @@ if [ "$MODE" = live ]; then
   echo "host: $GAME at 1x on port $PORT"
   ssh $HOST "cd ~; TIMEOUT=$TIMEOUT nohup bar-tests/bin/live-host /opt/bar/engine/recoil_2026.09.03 /opt/bar/data $RUN $IP $PORT --speed 1 --game \"$GAME\" > $RUN.out 2>&1 < /dev/null &"
   sleep 3
+  ssh $HOST "grep -h 'test-slot: busy' $RUN/run.log 2>/dev/null" && { echo "host not started: the game-host test slot is busy" >&2; exit 3; }
 fi
 
 launch

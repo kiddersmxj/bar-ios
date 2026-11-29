@@ -7,7 +7,8 @@
 # ENGINE_DIR holds spring-headless; DATA_DIR holds games/, maps/, packages/,
 # pool/ (the same content the demo was recorded with). OUT_DIR is a fresh
 # write dir. PORT (default 18460) is the local UDP port for the demo server;
-# PORT+1 is the autohost port. Both bind 127.0.0.1 only.
+# PORT+1 is the autohost port. Both bind 127.0.0.1 only. REPLAY_EXTRA=FILE
+# appends that file to the engine settings.
 #
 # Exit 0: ran to the end, no desync warning. 1: desync. 2: did not finish.
 # Runs on Linux and macOS (bash 3.2).
@@ -15,6 +16,8 @@ set -u
 ENGINE=$1 DATA=$2 DEMO=$3 OUT=$4 PORT=${5:-18460}
 HERE=$(cd "$(dirname "$0")" && pwd)
 TIMEOUT=${TIMEOUT:-7200}
+# On game-host the whole replay runs in the test slot (host-caps).
+. "$HERE/host-caps"; slot_whole replay $((TIMEOUT + 300)) "$0" "$@"
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
 case $DEMO in /*) ;; *) DEMO=$PWD/$DEMO ;; esac
@@ -25,7 +28,10 @@ HostPortDefault = $PORT
 AutohostIP = 127.0.0.1
 AutohostPort = $((PORT + 1))
 DumpGameStateOnDesync = 1
+Sound = 0
 CFG
+# REPLAY_EXTRA=FILE adds engine settings, e.g. memory options under test.
+[ -n "${REPLAY_EXTRA:-}" ] && cat "$REPLAY_EXTRA" >> "$OUT/springsettings.cfg"
 python3 "$HERE/autohost-speed" $((PORT + 1)) "$OUT/autohost.log" &
 AH=$!
 start=$(date +%s)

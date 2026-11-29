@@ -7,13 +7,42 @@
 # live-script). Start live-join on the ARM machine within about 20 s.
 # Prints the sync verdict when the game ends or after TIMEOUT seconds
 # (default 800, under the Mac's 15 minute step cap).
+# On game-host the engine runs through a test slot (host-caps): capped, one
+# test at a time; a busy slot ends this at once with "test-slot: busy".
+# The host also stops once the remote client has left (a phone that died) or
+# when no remote client has connected after JOIN_WAIT seconds (default 240).
 set -u
 ENGINE=$1 DATA=$2 OUT=$3 IP=$4 PORT=$5; shift 5
 HERE=$(cd "$(dirname "$0")" && pwd)
+. "$HERE/host-caps"
 mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd)
-printf 'LogFlushLevel = 0\nDumpGameStateOnDesync = 1\n' > "$OUT/springsettings.cfg"
+printf 'LogFlushLevel = 0\nDumpGameStateOnDesync = 1\nSound = 0\n' > "$OUT/springsettings.cfg"
 python3 "$HERE/live-script" host --host-ip "$IP" --port "$PORT" "$@" > "$OUT/script.txt"
-SPRING_DATADIR=$DATA SPRING_WRITEDIR=$OUT timeout "${TIMEOUT:-800}" nice \
+
+# Joins and leaves of anyone but the local reference client x86ref.
+ENG="^[^ ]*spring-headless --write-dir $OUT "   # the engine, not the wrappers
+watch() {
+  local log=$OUT/infolog.txt t0 j l
+  t0=$(date +%s)
+  while sleep 5; do
+    pgrep -f "$ENG" > /dev/null || { [ $(( $(date +%s) - t0 )) -gt 60 ] && return; continue; }
+    j=$(grep -E "Connection attempt from " "$log" 2>/dev/null | grep -vc "from x86ref")
+    l=$(grep -E "(Player|Spectator) [^ ]+ left the game" "$log" 2>/dev/null | grep -vc " x86ref left")
+    if [ "$j" -gt 0 ] && [ "$l" -ge "$j" ]; then
+      echo "live-host: remote client left, stopping the host"; break
+    elif [ "$j" = 0 ] && [ $(( $(date +%s) - t0 )) -gt "${JOIN_WAIT:-240}" ]; then
+      echo "live-host: nobody joined in ${JOIN_WAIT:-240} s, stopping the host"; break
+    fi
+  done
+  sleep 10   # the demo and the last checksums
+  pkill -TERM -f "$ENG"; sleep 20; pkill -KILL -f "$ENG"
+}
+watch &
+WP=$!
+SPRING_DATADIR=$DATA SPRING_WRITEDIR=$OUT slot "live-$(basename "$OUT")" "${TIMEOUT:-800}" \
     "$ENGINE/spring-headless" --write-dir "$OUT" "$OUT/script.txt" > "$OUT/run.log" 2>&1
-echo "engine exit $?"
+rc=$?
+kill $WP 2>/dev/null
+echo "engine exit $rc"
+[ $rc = 75 ] && { cat "$OUT/run.log"; exit 75; }
 exec "$HERE/live-verdict" "$OUT/infolog.txt"

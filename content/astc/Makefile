@@ -8,6 +8,8 @@ MAPS ?= red_comet_remake_1.8 quicksilver_remake_1.24 fallendell_v4
 LOCALSRC ?= /tmp/bar-mapsrc
 ASTCENC_TAG ?= 5.7.1
 BCDEC_COMMIT ?= 80859ed3b7afb1c527a2a99d70c61457bea72d0c
+# The heavy steps run in the test slot on the host: capped, one at a time.
+SLOT ?= $(BAR_DEPLOY_SLOT)
 
 .PHONY: tools textures deploy maps deploy-maps
 
@@ -27,7 +29,7 @@ tools:
 textures:
 	scp build-textures $(HOST):$(WORK)/repo/content/astc/
 	scp ../../game/mobile.conf $(HOST):$(WORK)/repo/game/
-	ssh $(HOST) 'cd $(WORK) && python3 -I repo/content/astc/build-textures'
+	ssh $(HOST) 'cd $(WORK) && $(SLOT) astc-textures -- python3 -I repo/content/astc/build-textures'
 
 # The manifest lists every archive in games/, so phones fetch it on next launch.
 deploy: textures
@@ -41,7 +43,7 @@ maps:
 	ssh $(HOST) 'rm -rf $(WORK)/mapsrc && mkdir -p $(WORK)/mapsrc'
 	rsync -a $(LOCALSRC)/x/ $(HOST):$(WORK)/mapsrc/
 	scp build-maps $(HOST):$(WORK)/repo/content/astc/
-	ssh $(HOST) 'python3 -I $(WORK)/repo/content/astc/build-maps --src $(WORK)/mapsrc'
+	ssh $(HOST) '$(SLOT) astc-maps -- python3 -I $(WORK)/repo/content/astc/build-maps --src $(WORK)/mapsrc'
 	rm -rf $(LOCALSRC)
 
 # The manifest lists every archive in maps/, so phones and PCs fetch them on next launch.
