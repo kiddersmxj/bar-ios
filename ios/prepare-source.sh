@@ -1,0 +1,22 @@
+#!/bin/bash
+# Make the iOS engine source tree ~/build/bar/ios/recoil: a clean export of the
+# shared checkout's HEAD and submodules (never its working tree, which other work
+# patches), as a local git repo, with patches/recoil/0*.patch applied and committed, ios-*.patch applied on top.
+#   prepare-source.sh PATCH_DIR
+set -eu
+PATCHES=$(cd "$1" && pwd)
+SRC=$HOME/build/bar/recoil
+DST=$HOME/build/bar/ios/recoil
+rm -rf "$DST"; mkdir -p "$DST"
+git -C "$SRC" archive HEAD | tar -x -C "$DST"
+git -C "$SRC" submodule foreach --quiet 'echo $sm_path' | while read -r sm; do
+  case $sm in AI/Skirmish/*) continue ;; esac   # no AI on the phone
+  mkdir -p "$DST/$sm"
+  git -C "$SRC/$sm" archive HEAD | tar -x -C "$DST/$sm"
+done
+cd "$DST"
+git init -q && git add -A && git -c user.name=ios -c user.email=ios@localhost commit -qm "Recoil $(git -C "$SRC" rev-parse --short HEAD) export"
+for p in "$PATCHES"/0*.patch; do git apply "$p"; echo "applied $(basename "$p")"; done
+git add -A && git -c user.name=ios -c user.email=ios@localhost commit -qm "shared patches"
+# iOS patches stay uncommitted, so `git diff` in the tree is the iOS change set.
+for p in "$PATCHES"/ios-*.patch; do [ -e "$p" ] || continue; git apply "$p"; echo "applied $(basename "$p")"; done

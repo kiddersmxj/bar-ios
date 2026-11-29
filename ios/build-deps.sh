@@ -1,0 +1,34 @@
+#!/bin/bash
+# Cross-build the headless engine's libraries for iOS into ~/build/bar/ios/prefix-$PLAT.
+#   PLAT=sim|dev build-deps.sh [lib...]     (default: all)
+# Runs on mac-host under one Mac build lease per library.
+set -eu
+. "$(dirname "$0")/env.sh"
+SRC=$IOS/src B=$IOS/deps-build-$PLAT
+mkdir -p "$B" "$PREFIX"
+if [ "${1:-}" = __step ]; then  # inside the lease: __step name srcdir cmake-args...
+  n=$2 s=$3; shift 3
+  cmake -S "$s" -B "$B/$n" "${IOS_CMAKE[@]}" "$@" > "$B/$n.log" 2>&1
+  exec ninja -C "$B/$n" install >> "$B/$n.log" 2>&1
+fi
+one() {  # name srcdir cmake-args...
+  rm -rf "$B/$1"
+  lease "$0" __step "$@" || { echo "[deps] $1 failed, see $B/$1.log"; tail -30 "$B/$1.log"; exit 1; }
+  echo "[deps] $1 ok"
+}
+libs=${*:-sdl2 png jpeg curl devil}
+for l in $libs; do case $l in
+  sdl2) one sdl2 "$SRC/SDL2-2.30.12" -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TEST=OFF ;;
+  png) one png "$SRC/libpng-1.6.44" -DPNG_SHARED=OFF -DPNG_STATIC=ON -DPNG_TESTS=OFF -DPNG_TOOLS=OFF -DPNG_FRAMEWORK=OFF ;;
+  jpeg) one jpeg "$SRC/libjpeg-turbo-3.0.4" -DENABLE_SHARED=OFF -DENABLE_STATIC=ON -DWITH_SIMD=OFF -DWITH_TURBOJPEG=OFF ;;
+  curl) one curl "$SRC/curl-8.11.1" -DBUILD_CURL_EXE=OFF -DBUILD_TESTING=OFF -DBUILD_LIBCURL_DOCS=OFF -DBUILD_MISC_DOCS=OFF -DENABLE_CURL_MANUAL=OFF \
+          -DCURL_ENABLE_SSL=OFF -DCURL_USE_LIBPSL=OFF -DCURL_USE_LIBSSH2=OFF -DUSE_LIBIDN2=OFF -DUSE_NGHTTP2=OFF \
+          -DCURL_BROTLI=OFF -DCURL_ZSTD=OFF -DCURL_DISABLE_LDAP=ON -DENABLE_UNIX_SOCKETS=OFF ;;
+  devil)  # ILU is hard coded SHARED and ILUT needs desktop GL: make ILU static, skip ILUT
+    d=$SRC/DevIL-1.8.0/DevIL
+    sed -i '' 's/add_library(ILU SHARED/add_library(ILU STATIC/' "$d/src-ILU/CMakeLists.txt"
+    sed -i '' 's/^add_subdirectory(src-ILUT)/# &/' "$d/CMakeLists.txt"
+    rm -f "$PREFIX"/lib/libILU*.dylib
+    one devil "$SRC/DevIL-1.8.0/DevIL" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DIL_NO_TIF=1 -DIL_NO_EXR=1 -DIL_NO_JP2=1 -DIL_NO_MNG=1 -DIL_NO_LCMS=1 -DIL_USE_DXTC_NVIDIA=0 -DIL_USE_DXTC_SQUISH=0 ;;
+  *) echo "unknown lib $l"; exit 2 ;;
+esac; done
