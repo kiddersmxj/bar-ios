@@ -1,0 +1,122 @@
+diff --git a/rts/Rendering/Textures/Bitmap.cpp b/rts/Rendering/Textures/Bitmap.cpp
+index db5a706..72831f9 100644
+--- a/rts/Rendering/Textures/Bitmap.cpp
++++ b/rts/Rendering/Textures/Bitmap.cpp
+@@ -20,6 +20,7 @@
+ #include "System/ContainerUtil.h"
+ #include "System/SafeUtil.h"
+ #include "System/Log/ILog.h"
++#include "System/Config/ConfigHandler.h"
+ #include "System/MemoryOverride.hpp"
+ #include "System/SpringMath.h"
+ #include "System/StringUtil.h"
+@@ -1218,6 +1219,18 @@ bool CBitmap::CondReinterpret(int w, int h, int c, uint32_t dt)
+ #endif
+ }
+ 
++CONFIG(int, TextureDetail).defaultValue(2).minimumValue(0).maximumValue(2).description("Resolution of textures loaded from files: 2 full, 1 half, 0 quarter. Images whose smaller side is under 512 pixels keep their size. For low memory devices.");
++
++// how many times to halve a w x h image loaded from a file (TextureDetail)
++static int TextureDetailHalvings(int w, int h)
++{
++	static const int detail = (configHandler != nullptr) ? configHandler->GetInt("TextureDetail") : 2;
++	int n = 0;
++	for (int s = std::min(w, h); n < 2 - detail && s >= 512; s >>= 1)
++		n++;
++	return n;
++}
++
+ bool CBitmap::Load(std::string const& filename, float defaultAlpha, uint32_t reqChannel, uint32_t reqDataType, bool forceReplaceAlpha)
+ {
+ 	RECOIL_DETAILED_TRACY_ZONE;
+@@ -1252,6 +1265,9 @@ bool CBitmap::Load(std::string const& filename, float defaultAlpha, uint32_t req
+ 		if (!ddsimage.load(filename, flipDDS))
+ 			return false;
+ 
++		if (const int n = TextureDetailHalvings(ddsimage.get_width(), ddsimage.get_height()); n > 0)
++			ddsimage.drop_top_levels(n);
++
+ 		xsize = ddsimage.get_width();
+ 		ysize = ddsimage.get_height();
+ 		channels = ddsimage.get_components();
+@@ -1420,6 +1436,9 @@ bool CBitmap::Load(std::string const& filename, float defaultAlpha, uint32_t req
+ 	if (!hasAlpha || forceReplaceAlpha)
+ 		ReplaceAlpha(defaultAlpha);
+ 
++	if (const int n = TextureDetailHalvings(xsize, ysize); n > 0 && channels <= 4)
++		*this = CreateRescaled(xsize >> n, ysize >> n);
++
+ 	return true;
+ }
+ 
+@@ -1760,8 +1779,22 @@ static void HandleDDSMipmap(GLenum target, int32_t numEmbeddedLevels, uint32_t m
+ 	RECOIL_DETAILED_TRACY_ZONE;
+ 	glTexParameteri(target, GL_TEXTURE_MIN_FILTER, minFilter);
+ 
+-	if (numEmbeddedLevels == 0 && minFilter != GL_LINEAR && minFilter != GL_NEAREST)
+-		glGenerateMipmap(target);
++	if (numEmbeddedLevels == 0 && minFilter != GL_LINEAR && minFilter != GL_NEAREST) {
++		// GL drivers that cannot render to the compressed format (Zink on Metal) make
++		// the mipmaps in software: a full RGBA copy of the image in CPU and GPU memory,
++		// about 260 MB at once for an 8192x4096 map texture. Below full TextureDetail
++		// use the base level alone instead.
++		static const bool skipGen = (configHandler != nullptr) && configHandler->GetInt("TextureDetail") < 2;
++		GLint compressed = GL_FALSE;
++		if (skipGen)
++			glGetTexLevelParameteriv((target == GL_TEXTURE_CUBE_MAP) ? GL_TEXTURE_CUBE_MAP_POSITIVE_X : target, 0, GL_TEXTURE_COMPRESSED, &compressed);
++		if (compressed) {
++			glTexParameteri(target, GL_TEXTURE_MAX_LEVEL, 0);
++			glTexParameteri(target, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
++		} else {
++			glGenerateMipmap(target);
++		}
++	}
+ }
+ 
+ uint32_t CBitmap::CreateDDSTexture(const GL::TextureCreationParams& tcp) const
+diff --git a/rts/Rendering/Textures/nv_dds.cpp b/rts/Rendering/Textures/nv_dds.cpp
+index d055e0c..ba6c452 100644
+--- a/rts/Rendering/Textures/nv_dds.cpp
++++ b/rts/Rendering/Textures/nv_dds.cpp
+@@ -887,6 +887,27 @@ bool CDDSImage::upload_texture1D() const
+ //              the 2D texture such as a specific face of a cubemap
+ //
+ //              default: GL_TEXTURE_2D
++bool CDDSImage::drop_top_levels(unsigned int n)
++{
++    if (n == 0 || !m_valid || m_type != TextureFlat || m_images.size() != 1)
++        return false;
++
++    CTexture &image = m_images[0];
++    if (image.get_num_mipmaps() < n)
++        return false;
++
++    const CSurface &base = image.get_mipmap(n - 1);
++    CTexture smaller(base.get_width(), base.get_height(), base.get_depth(), base.get_size(), base);
++
++    for (unsigned int i = n; i < image.get_num_mipmaps(); i++) {
++        smaller.add_mipmap();
++        smaller.get_mipmap(smaller.get_num_mipmaps() - 1) = image.get_mipmap(i);
++    }
++
++    image = std::move(smaller);
++    return true;
++}
++
+ bool CDDSImage::upload_texture2D(unsigned int imageIndex, int target) const
+ {
+ 	RECOIL_DETAILED_TRACY_ZONE;
+diff --git a/rts/Rendering/Textures/nv_dds.h b/rts/Rendering/Textures/nv_dds.h
+index fb80331..b745295 100644
+--- a/rts/Rendering/Textures/nv_dds.h
++++ b/rts/Rendering/Textures/nv_dds.h
+@@ -249,6 +249,9 @@ namespace nv_dds
+             bool load(std::string filename, bool flipImage = true);
+             bool save(std::string filename, bool flipImage = true) const;
+ 
++            // drop the n largest levels of a flat texture with enough mipmaps; false if it has too few
++            bool drop_top_levels(unsigned int n);
++
+             bool upload_texture1D() const;
+             bool upload_texture2D(unsigned int imageIndex, int target) const;
+             bool upload_texture3D() const;
