@@ -104,8 +104,12 @@ check("up after the doubled hold", level(), 2)
 memText = "2200 350\n"
 run(2, 50)
 check("memory short steps down even at good fps", level(), 3)
-run(30, 50)
+check("a memory step sets a sound cap", config.SoundBufferMemoryMB, 64)
+run(5, 50)
+check("memory steps wait 10 s for the footprint to answer", level(), 3)
+run(40, 50)
 check("memory short keeps stepping, to the floor", level(), 6)
+check("each memory step halves the sound cap, to 16 MB", config.SoundBufferMemoryMB, 16)
 memText = "2000 650\n"
 run(120, 50)
 check("no step up while memory is under the safe line", level(), 6)

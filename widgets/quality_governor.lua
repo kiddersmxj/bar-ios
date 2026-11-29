@@ -43,7 +43,10 @@ local MEM_LOW = spGetConfigInt("BarGovMemLowMB", 400)     -- available MB: step 
 local MEM_SAFE = spGetConfigInt("BarGovMemSafeMB", 700)   -- available MB needed to step up
 local WINDOW = 5          -- seconds of FPS samples averaged
 local DOWN_COOLDOWN = 6   -- seconds after any step before another step down
-local MEM_COOLDOWN = 3    -- the same when memory is short
+local MEM_COOLDOWN = 10   -- seconds between memory steps, so the footprint shows what the last one freed
+local MEM_FLOOR_EVERY = 30 -- at the last level, how often memory is released again
+local SOUND_START_MB = 64 -- first sound cap when the tier had none (Recoil mem-snd-0001)
+local SOUND_FLOOR_MB = 16 -- the cap is halved on each memory step, down to this
 local UP_HOLD_BASE = 30   -- seconds of good frame rate before a step up
 local UP_HOLD_MAX = 240
 local BOUNCE = 60         -- a step down this soon after a step up doubles UP_HOLD
@@ -160,6 +163,7 @@ local samples = {}      -- FPS, one per second
 local frames, elapsed = 0, 0
 local mem = { footprint = -1, available = -1 }
 local lastStepAt = -math.huge
+local lastMemAt = -math.huge
 local lastUpAt = -math.huge
 local goodSince = nil
 local upHold = UP_HOLD_BASE
@@ -186,6 +190,26 @@ local function log(fmt, ...)
 	spEcho("Quality governor: " .. string.format(fmt, ...))
 end
 
+-- What a memory step frees: none of the drawing cuts give memory back by themselves, so
+-- each one also runs a full LuaUI collection and halves the decoded sound the engine may
+-- keep (SoundBufferMemoryMB, Recoil mem-snd-0001; the least recently played sounds are
+-- dropped and decoded again when played). The cap is set as an overlay, not saved.
+local soundCap = nil
+
+local function releaseMemory()
+	local before = collectgarbage("count")
+	collectgarbage("collect")
+	local out = { string.format("LuaUI collected %.1f MB", (before - collectgarbage("count")) / 1024) }
+	local cap = soundCap or spGetConfigInt("SoundBufferMemoryMB", 0)
+	local new = cap > 0 and math.max(SOUND_FLOOR_MB, math.floor(cap / 2)) or SOUND_START_MB
+	if new ~= cap then
+		spSetConfigInt("SoundBufferMemoryMB", new, true)
+		soundCap = new
+		out[#out + 1] = string.format("sound cap %d MB", new)
+	end
+	return table.concat(out, ", ")
+end
+
 local function setLevel(new, why)
 	new = math.max(0, math.min(MAX_LEVEL, new))
 	if new == level then
@@ -208,14 +232,16 @@ local function setLevel(new, why)
 end
 
 local function stepDown(why)
-	if setLevel(level + 1, why) then
-		if clock - lastUpAt < BOUNCE then
-			upHold = math.min(UP_HOLD_MAX, upHold * 2)
-			log("stepped down %d s after a step up; next step up needs %d s of good frames", clock - lastUpAt, upHold)
-		end
-		lastStepAt = clock
-		goodSince = nil
+	if not setLevel(level + 1, why) then
+		return false
 	end
+	if clock - lastUpAt < BOUNCE then
+		upHold = math.min(UP_HOLD_MAX, upHold * 2)
+		log("stepped down %d s after a step up; next step up needs %d s of good frames", clock - lastUpAt, upHold)
+	end
+	lastStepAt = clock
+	goodSince = nil
+	return true
 end
 
 local function stepUp(why)
@@ -235,9 +261,17 @@ local function evaluate()
 	local fps = meanFPS()
 	local memKnown = mem.available >= 0
 	if memKnown and mem.available < MEM_LOW then
-		if clock - lastStepAt >= MEM_COOLDOWN then
-			stepDown(string.format("memory, %d MB left", mem.available))
+		-- never up on memory; down one level and release what can be released
+		local atFloor = level >= MAX_LEVEL
+		if clock - lastMemAt >= (atFloor and MEM_FLOOR_EVERY or MEM_COOLDOWN) then
+			lastMemAt = clock
+			local freed = releaseMemory()
+			local why = string.format("memory, %d MB left; %s", mem.available, freed)
+			if not stepDown(why) then
+				log("at the last level (%s): footprint %d MB, frame %d", why, mem.footprint, spGetGameFrame())
+			end
 		end
+		goodSince = nil
 		return
 	end
 	if not fps then
