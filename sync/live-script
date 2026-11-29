@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Start scripts for the live cross-architecture sync test.
+
+  live-script host --host-ip IP --port N [--speed S] [--join-ai] [--game G] [--map M]
+  live-script join --host-ip IP --port N
+
+host: for spring-headless on the x86 server. Its local client, "x86ref",
+      is a spectator that runs BARb for both teams (or only team 0 with
+      --join-ai) and is the sync reference: with a local client the server
+      takes its checksum as correct and names any other client that differs.
+      A second spectator, "armjoin", is the ARM client. With --join-ai it
+      runs BARb for team 1, so ARM-side AI orders go through the game too.
+join: the client script for armjoin.
+"""
+import argparse
+
+p = argparse.ArgumentParser()
+p.add_argument("kind", choices=["host", "join"])
+p.add_argument("--host-ip", required=True)
+p.add_argument("--port", type=int, required=True)
+p.add_argument("--speed", type=float, default=10)
+p.add_argument("--join-ai", action="store_true")
+p.add_argument("--game", default="Beyond All Reason test-32096-66fbac2")
+p.add_argument("--map", default="Red Comet Remake 1.8")
+a = p.parse_args()
+
+if a.kind == "join":
+    print(f"""[GAME]
+{{
+\tHostIP={a.host_ip};
+\tHostPort={a.port};
+\tIsHost=0;
+\tMyPlayerName=armjoin;
+}}""")
+    raise SystemExit
+
+ai1_host = 1 if a.join_ai else 0
+print(f"""[GAME]
+{{
+\tGameType={a.game};
+\tMapName={a.map};
+\tHostIP={a.host_ip};
+\tHostPort={a.port};
+\tIsHost=1;
+\tStartPosType=2;
+\tRecordDemo=1;
+\tMyPlayerName=x86ref;
+\t[ModOptions]
+\t{{
+\t\tmaxunits=500;
+\t\tdeathmode=com;
+\t\tMinSpeed={a.speed};
+\t\tMaxSpeed={a.speed};
+\t}}
+\tNumPlayers=2;
+\t[PLAYER0]
+\t{{
+\t\tName=x86ref;
+\t\tTeam=0;
+\t\tSpectator=1;
+\t}}
+\t[PLAYER1]
+\t{{
+\t\tName=armjoin;
+\t\tTeam=0;
+\t\tSpectator=1;
+\t}}
+\t[TEAM0]
+\t{{
+\t\tTeamLeader=0;
+\t\tAllyTeam=0;
+\t\tSide=Armada;
+\t\tRGBColor=0.10 0.45 1.00;
+\t\tHandicap=0;
+\t}}
+\t[TEAM1]
+\t{{
+\t\tTeamLeader={ai1_host};
+\t\tAllyTeam=1;
+\t\tSide=Cortex;
+\t\tRGBColor=1.00 0.20 0.15;
+\t\tHandicap=0;
+\t}}
+\t[AI0]
+\t{{
+\t\tName=BARb1;
+\t\tShortName=BARb;
+\t\tVersion=stable;
+\t\tTeam=0;
+\t\tHost=0;
+\t\t[Options]
+\t\t{{
+\t\t\tprofile=hard;
+\t\t}}
+\t}}
+\t[AI1]
+\t{{
+\t\tName=BARb2;
+\t\tShortName=BARb;
+\t\tVersion=stable;
+\t\tTeam=1;
+\t\tHost={ai1_host};
+\t\t[Options]
+\t\t{{
+\t\t\tprofile=hard;
+\t\t}}
+\t}}
+\t[ALLYTEAM0]
+\t{{
+\t\tNumAllies=0;
+\t\tStartRectLeft=0.0;
+\t\tStartRectTop=0.0;
+\t\tStartRectRight=0.2;
+\t\tStartRectBottom=1.0;
+\t}}
+\t[ALLYTEAM1]
+\t{{
+\t\tNumAllies=0;
+\t\tStartRectLeft=0.8;
+\t\tStartRectTop=0.0;
+\t\tStartRectRight=1.0;
+\t\tStartRectBottom=1.0;
+\t}}
+}}""")

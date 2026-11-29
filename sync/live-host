@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Host the live cross-architecture sync test on the x86 server.
+#
+#   live-host ENGINE_DIR DATA_DIR OUT_DIR HOST_IP PORT [--join-ai] [--speed S]
+#
+# Runs spring-headless as host with a local reference client (see
+# live-script). Start live-join on the ARM machine within about 20 s.
+# Prints the sync verdict when the game ends or after TIMEOUT seconds
+# (default 800, under the Mac's 15 minute step cap).
+set -u
+ENGINE=$1 DATA=$2 OUT=$3 IP=$4 PORT=$5; shift 5
+HERE=$(cd "$(dirname "$0")" && pwd)
+mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd)
+printf 'LogFlushLevel = 0\nDumpGameStateOnDesync = 1\n' > "$OUT/springsettings.cfg"
+python3 "$HERE/live-script" host --host-ip "$IP" --port "$PORT" "$@" > "$OUT/script.txt"
+SPRING_DATADIR=$DATA SPRING_WRITEDIR=$OUT timeout "${TIMEOUT:-800}" nice \
+    "$ENGINE/spring-headless" --write-dir "$OUT" "$OUT/script.txt" > "$OUT/run.log" 2>&1
+echo "engine exit $?"
+exec "$HERE/live-verdict" "$OUT/infolog.txt"

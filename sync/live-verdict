@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Summarise a live game's infolog for sync: last frame reached, sync errors,
+# missing checksums. Exit 0 clean, 1 desync.
+LOG=$1
+last=$(grep -o "\[f=[0-9-]*\]" "$LOG" | tail -1 | tr -dc 0-9)
+errs=$(grep -c "Sync error for" "$LOG")
+miss=$(grep -c "did not send sync checksum" "$LOG")
+echo "last frame ${last:-?} ($(( 10#${last:-0} / 1800 )) min game time), sync errors $errs, missing checksums $miss"
+grep -m3 "Sync error for\|did not send sync checksum" "$LOG"
+ls "$(dirname "$LOG")"/*gamestate* 2>/dev/null
+[ "$errs" -eq 0 ]
