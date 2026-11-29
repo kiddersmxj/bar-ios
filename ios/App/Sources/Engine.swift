@@ -39,7 +39,10 @@ final class GraphicalEngine: GameEngine {
         setenv("MESA_GLSL_VERSION_OVERRIDE", "460", 0)
         setenv("MESA_LOADER_DRIVER_OVERRIDE", "zink", 0)
         setenv("ZINK_ALLOW_NO_NULL_DESCRIPTOR", "1", 0)
-        setenv("MESA_SHADER_CACHE_DIR", AppPaths.cacheDir.path, 0)
+        // Shader caches, docs/ios-graphics.md "Shader caches". One game writes about 6 MB;
+        // the cap stops it growing past that by much.
+        setenv("MESA_SHADER_CACHE_DIR", AppPaths.prepareShaderCache().path, 0)
+        setenv("MESA_SHADER_CACHE_MAX_SIZE", "64M", 0)
         #if targetEnvironment(simulator)
         // The Simulator's Metal has no base instance drawing: MoltenVK logs an error for
         // every such draw, hundreds of thousands a game, which stalls the engine.

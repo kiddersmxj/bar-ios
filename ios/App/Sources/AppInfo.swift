@@ -68,6 +68,21 @@ enum AppPaths {
     static var cacheDir: URL {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("mesa", isDirectory: true)
     }
+    /// Empties Mesa's shader cache when the executable changed. Zink keys every entry by
+    /// the build's LC_UUID, so a new build never reads the old build's entries and they
+    /// would only take space. Metal's own cache (Caches/<bundle id>/com.apple.metal) is
+    /// keyed by shader source and is left alone: it is the part that saves load time.
+    static func prepareShaderCache() -> URL {
+        let dir = cacheDir
+        let marker = dir.appendingPathComponent("build-uuid")
+        let uuid = AppInfo.executableUUID()
+        if (try? String(contentsOf: marker, encoding: .utf8)) != uuid {
+            try? FileManager.default.removeItem(at: dir)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try? uuid.write(to: marker, atomically: true, encoding: .utf8)
+        }
+        return dir
+    }
     /// The manifest BarContent caches after a sync.
     static var cachedManifest: URL { contentDir.appendingPathComponent(".bar-sync/manifest.json") }
 }
