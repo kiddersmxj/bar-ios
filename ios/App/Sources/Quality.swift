@@ -134,6 +134,11 @@ enum MemoryFile {
     static func start() {
         guard timer == nil else { return }
         let url = AppPaths.writeDir.appendingPathComponent("bar-memory.txt")
+        // A copy in LuaUI/Config, the only place BAR lets a user widget read
+        // (perf_bench.lua); the game's own widgets read the first.
+        let userDir = AppPaths.writeDir.appendingPathComponent("LuaUI/Config")
+        try? FileManager.default.createDirectory(at: userDir, withIntermediateDirectories: true)
+        let userURL = userDir.appendingPathComponent("bar-memory.txt")
         let t = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "bar.memfile"))
         t.schedule(deadline: .now(), repeating: .seconds(1))
         t.setEventHandler {
@@ -142,6 +147,7 @@ enum MemoryFile {
             let presents = Int(bar_display_frames())  // 0 in the headless build
             let line = "\(AppInfo.footprintMB()) \(AppInfo.availableMemoryMB()) \(presents)\n"
             try? Data(line.utf8).write(to: url, options: .atomic)
+            try? Data(line.utf8).write(to: userURL, options: .atomic)
         }
         t.resume()
         timer = t

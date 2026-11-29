@@ -54,7 +54,7 @@ if [ -n "${DEVICE:-}" ]; then
   dc() { xcrun devicectl device copy "$1" --device "$DEVICE" --domain-type appDataContainer \
            --domain-identifier "$BUNDLE" --source "$2" --destination "$3" > /dev/null 2>"$OUT/copy.err"; }
   put() { dc to "$1" "$W/$2" || { echo "copy to the phone failed for $2:"; cat "$OUT/copy.err"; return 1; }; }
-  get() { dc from "$W/$1" "$OUT/$1" || true; }
+  get() { dc from "$W/$1" "$OUT/$(basename "$1")" || true; }
   shot() { xcrun devicectl device capture screenshot --device "$DEVICE" --destination "$1" > /dev/null 2>&1 && echo "screenshot $(basename "$1")"; }
   launch() {
     xcrun devicectl device process launch --device "$DEVICE" --terminate-existing --console \
@@ -65,7 +65,7 @@ else
   SIMDEV=${SIM:-bar-headless}
   C=$(xcrun simctl get_app_container "$SIMDEV" "$BUNDLE" data) || exit 2
   put() { mkdir -p "$(dirname "$C/$W/$2")" && cp "$1" "$C/$W/$2"; }
-  get() { cp "$C/$W/$1" "$OUT/$1" 2>/dev/null || true; }
+  get() { cp "$C/$W/$1" "$OUT/$(basename "$1")" 2>/dev/null || true; }
   shot() { xcrun simctl io "$SIMDEV" screenshot "$1" > /dev/null 2>&1 && echo "screenshot $(basename "$1")"; }
   launch() {
     xcrun simctl terminate "$SIMDEV" "$BUNDLE" 2>/dev/null
@@ -77,12 +77,12 @@ else
 fi
 alive() { kill -0 $CONPID 2>/dev/null; }   # the console stream ends with the app
 
-pull() { for f in bar-perf.log app.log infolog.txt springsettings.cfg; do get $f; done; }
+pull() { for f in app.log infolog.txt springsettings.cfg; do get $f; done; get LuaUI/Config/bar-perf.log; }
 
 echo "perf run $NAME, mode $MODE, $([ -n "${DEVICE:-}" ] && echo "device $DEVICE" || echo "simulator $SIMDEV")"
 put "$ASSETS/perf_bench.lua" LuaUI/Widgets/perf_bench.lua || exit 1
-put "$OUT/plan.txt" bar-perf-plan.txt || exit 1
-put "$OUT/empty" bar-perf.log || exit 1
+put "$OUT/plan.txt" LuaUI/Config/bar-perf-plan.txt || exit 1
+put "$OUT/empty" LuaUI/Config/bar-perf.log || exit 1
 [ "$MODE" = demo ] && { put "$ASSETS/$DEMO" $DEMO || exit 1; }
 
 if [ "$MODE" = live ]; then
@@ -115,7 +115,7 @@ while :; do
   [ $el -gt "$TIMEOUT" ] && { echo "timeout after $el s"; break; }
 done
 sleep 8; pull
-put "$OUT/plan-off.txt" bar-perf-plan.txt > /dev/null   # the widget stays off in later games
+put "$OUT/plan-off.txt" LuaUI/Config/bar-perf-plan.txt > /dev/null   # the widget stays off in later games
 kill $CONPID 2>/dev/null
 [ -z "${DEVICE:-}" ] && xcrun simctl terminate "$SIMDEV" "$BUNDLE" 2>/dev/null
 if [ "$MODE" = live ]; then ssh $HOST "pkill -f '[w]rite-dir .*$RUN'"; fi

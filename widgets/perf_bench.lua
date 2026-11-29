@@ -2,8 +2,11 @@
 -- render figures once a second, for the go/no-go runs (docs/ios-app.md, Performance runs).
 --
 -- Not part of BAR Mobile. ios/App/scripts/perf-run.sh copies it into the write dir's
--- LuaUI/Widgets/ next to a plan file, bar-perf-plan.txt, and turns it off afterwards by
--- writing "enabled=0" there. Without an enabled plan it does nothing.
+-- LuaUI/Widgets/ and a plan file to LuaUI/Config/bar-perf-plan.txt, and turns it off
+-- afterwards by writing "enabled=0" there. Without an enabled plan it does nothing.
+-- It runs as a user widget, which BAR lets read only under LuaUI/ and write only under
+-- LuaUI/Config/ and LuaUI/Widgets/: so the plan, the log and the app's memory file
+-- (LuaUI/Config/bar-memory.txt, the copy the app writes for it) all live there.
 --
 -- Plan file, one key=value per line:
 --   enabled=1
@@ -13,7 +16,7 @@
 --   seg=NAME,FRAME,SECONDS,CAMERA   CAMERA is overview, base or fight; in frame order
 --   quit=1              end the engine when the last segment is done
 --
--- Output: bar-perf.log in the write dir (one line a second, key=value), and the
+-- Output: LuaUI/Config/bar-perf.log in the write dir (one line a second, key=value), and the
 -- same lines in infolog.txt with the prefix "[perf]" when the file cannot be written.
 
 function widget:GetInfo()
@@ -60,7 +63,7 @@ local function out(line)
 end
 
 local function readPlan()
-	local text = VFS.LoadFile("bar-perf-plan.txt", VFS.RAW)
+	local text = VFS.LoadFile("LuaUI/Config/bar-perf-plan.txt", VFS.RAW)
 	if not text then return nil end
 	local p = { segs = {}, settle = 8, mode = "demo", run = "perf", quit = false }
 	for line in text:gmatch("[^\r\n]+") do
@@ -81,7 +84,7 @@ local function readPlan()
 end
 
 local function readMemory()
-	local text = VFS.LoadFile("bar-memory.txt", VFS.RAW) or ""
+	local text = VFS.LoadFile("LuaUI/Config/bar-memory.txt", VFS.RAW) or ""
 	local fp, av, pr = text:match("^(%-?%d+)%s+(%-?%d+)%s*(%d*)")
 	return tonumber(fp) or -1, tonumber(av) or -1, tonumber(pr)
 end
@@ -231,10 +234,11 @@ end
 function widget:Initialize()
 	plan = readPlan()
 	if not plan then
+		Spring.Echo("[perf] no enabled plan in LuaUI/Config/bar-perf-plan.txt, bench off")
 		widgetHandler:RemoveWidget(self)
 		return
 	end
-	logFile = io and io.open and io.open("bar-perf.log", "a") or nil
+	logFile = io and io.open and io.open("LuaUI/Config/bar-perf.log", "a") or nil
 	wallStart = spGetTimer()
 	lastTick = wallStart
 	lastFrame = Spring.GetGameFrame()
