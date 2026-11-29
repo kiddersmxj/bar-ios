@@ -43,6 +43,10 @@ final class GraphicalEngine: GameEngine {
         // the cap stops it growing past that by much.
         setenv("MESA_SHADER_CACHE_DIR", AppPaths.prepareShaderCache().path, 0)
         setenv("MESA_SHADER_CACHE_MAX_SIZE", "64M", 0)
+        // MoltenVK without its command encoding pools: 110 to 140 MB less system malloc
+        // in a late 2v2 on the Mac, frame rate unchanged (docs/graphics.md, Phone memory
+        // budget, round three).
+        setenv("MVK_CONFIG_USE_COMMAND_POOLING", "0", 0)
         #if targetEnvironment(simulator)
         // The Simulator's Metal has no base instance drawing: MoltenVK logs an error for
         // every such draw, hundreds of thousands a game, which stalls the engine.
