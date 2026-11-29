@@ -11,6 +11,7 @@ final class ContentViewController: LandscapeViewController {
     private let retryButton = UIButton(type: .system)
     private var task: Task<Void, Never>?
     private var failed = false
+    private var spaceChecked = false
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
 
     override func viewDidLoad() {
@@ -55,6 +56,7 @@ final class ContentViewController: LandscapeViewController {
     private func start() {
         task?.cancel()
         failed = false
+        spaceChecked = false
         retryButton.isHidden = true
         statusLabel.text = "Checking game content"
         detailLabel.text = Settings.contentURL.host ?? ""
@@ -82,6 +84,16 @@ final class ContentViewController: LandscapeViewController {
 
     private func show(_ p: SyncProgress) {
         guard !failed else { return }
+        // Once the download size is known, stop at once if it cannot fit.
+        if p.phase == .downloading, p.bytesTotal > 0, !spaceChecked {
+            spaceChecked = true
+            let need = p.bytesTotal - p.bytesDone + ContentViewController.spareBytes
+            if let free = ContentViewController.freeBytes(), free < need {
+                task?.cancel()
+                noSpace(need: need, free: free)
+                return
+            }
+        }
         switch p.phase {
         case .manifest: statusLabel.text = "Fetching the file list"
         case .checking, .verifying: statusLabel.text = "Checking files on the phone"
@@ -108,7 +120,37 @@ final class ContentViewController: LandscapeViewController {
         swap(to: JoinViewController(game: GameInfo.load()))
     }
 
+    /// Room kept free beyond the download: the engine's cache, shaders and logs.
+    static let spareBytes: Int64 = 300_000_000
+
+    static func freeBytes() -> Int64? {
+        let v = try? AppPaths.writeDir.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+        return v?.volumeAvailableCapacityForImportantUsage
+    }
+
+    private func noSpace(need: Int64, free: Int64?) {
+        endBackgroundTask()
+        failed = true
+        let freeText = free.map { String(format: "%.1f GB", Double($0) / 1e9) } ?? "too little"
+        AppLog.write("content sync stopped: not enough space, need \(need) bytes, free \(free ?? -1)")
+        statusLabel.text = "Not enough space on the phone"
+        detailLabel.text = String(format: "The game needs %.1f GB more; %@ is free.\n", Double(need) / 1e9, freeText)
+            + "Free some space (Settings, General, iPhone Storage), then tap Retry."
+        retryButton.isHidden = false
+    }
+
+    private static func isOutOfSpace(_ error: Error) -> Bool {
+        let e = error as NSError
+        return (e.domain == NSCocoaErrorDomain && e.code == NSFileWriteOutOfSpaceError)
+            || (e.domain == NSPOSIXErrorDomain && e.code == Int(ENOSPC))
+            || (e.userInfo[NSUnderlyingErrorKey] as? Error).map(isOutOfSpace) ?? false
+    }
+
     private func failed(_ error: Error) {
+        if ContentViewController.isOutOfSpace(error) {
+            noSpace(need: ContentViewController.spareBytes, free: ContentViewController.freeBytes())
+            return
+        }
         endBackgroundTask()
         failed = true
         AppLog.write("content sync failed: \(error)")
