@@ -65,6 +65,17 @@ def widget_files(widgets):
     return out
 
 
+def override_files(root):
+    """(archive path, file path) for every file under game/overrides/: BAR files the
+    archive replaces, at BAR's own (lowercase) path."""
+    out = []
+    for d, _, names in os.walk(root):
+        for name in names:
+            full = os.path.join(d, name)
+            out.append((os.path.relpath(full, root).replace(os.sep, "/").lower(), full))
+    return sorted(out)
+
+
 def add(z, arcname, data):
     info = zipfile.ZipInfo(arcname, STAMP)
     info.compress_type = zipfile.ZIP_DEFLATED
@@ -88,6 +99,7 @@ def main():
     files = widget_files(args.widgets)
     if not files:
         sys.exit(f"build-archive: no widgets in {args.widgets}")
+    files = sorted(files + override_files(os.path.join(HERE, "overrides")))
     os.makedirs(args.out, exist_ok=True)
     path = os.path.join(args.out,
                         f"bar-mobile-{args.mobile_version}-{args.bar_version}.sdz")
