@@ -33,6 +33,7 @@ local env = setmetatable({
 		Echo = function(s) echoes[#echoes + 1] = s end,
 	},
 	VFS = { RAW = "r", LoadFile = function() return memText end },
+	Platform = { isHeadless = false, glVersionNum = 46 },
 	WG = {},
 	widgetHandler = {
 		FindWidget = function(_, n) return active[n] and { name = n } or nil end,
@@ -67,6 +68,7 @@ local function level() return env.WG.qualityGovernor and env.WG.qualityGovernor.
 w.widget:Initialize()
 check("level 0 applies the tier's particle budget", has("maxparticles 6000"), true)
 check("level 0 applies the tier's ground detail", has("grounddetail 200"), true)
+check("the legacy model drawer at start", has("unitdrawer 0"), true)
 
 run(15, 20) -- low fps, but inside the 20 s warm-up (game frames)
 check("no steps during warm-up", level(), 0)
@@ -109,6 +111,25 @@ check("no step up while memory is under the safe line", level(), 6)
 w.widget:Shutdown()
 check("shutdown restores the tier's icon distance in config", config.UnitIconFadeStart, 2700)
 check("shutdown restores shadows in config", config.Shadows, 1)
+
+-- a headless engine: the governor removes itself and sends nothing
+do
+	local hsent, removed = {}, false
+	local henv = setmetatable({
+		Spring = setmetatable({ SendCommands = function(c) hsent[#hsent + 1] = c end, Echo = function() end },
+			{ __index = env.Spring }),
+		Platform = { isHeadless = true, glVersionNum = 0 },
+		WG = {},
+		widgetHandler = setmetatable({ RemoveWidget = function() removed = true end }, { __index = env.widgetHandler }),
+	}, { __index = env })
+	local c = assert(loadfile("widgets/quality_governor.lua"))
+	henv.widget = henv
+	setfenv(c, henv)
+	c()
+	henv.widget:Initialize()
+	check("headless: removes itself", removed, true)
+	check("headless: sends no commands", #hsent, 0)
+end
 
 for _, e in ipairs(echoes) do
 	if e:find("down to level 1") then

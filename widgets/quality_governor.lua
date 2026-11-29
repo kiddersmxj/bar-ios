@@ -288,8 +288,16 @@ end
 -- deferred pass stays, the sensor range previews read its depth (graphics.md, GPU time
 -- on phones). Both are per player drawing choices, not synced. BarModelDrawer = 1 and
 -- BarDeferredModels = 1 give BAR's own choices back.
+local headless = false
+
 local function setDrawers()
 	local out = {}
+	-- the legacy path needs GLSL and the engine's standard shaders; GL 3.0 is what
+	-- Recoil asks for, so anything less keeps BAR's drawer
+	if (Platform.glVersionNum or 0) < 30 then
+		log("drawing: BAR's own (GL version %s)", tostring(Platform.glVersionNum))
+		return
+	end
 	if spGetConfigInt("BarModelDrawer", 0) == 0 then
 		spSendCommands("unitdrawer 0", "featuredrawer 0")
 		out[#out + 1] = "legacy unit and feature drawer"
@@ -302,6 +310,15 @@ local function setDrawers()
 end
 
 function widget:Initialize()
+	-- A headless engine (the host's AI client, the sync reference client) draws nothing:
+	-- every lever here is drawing, and the drawer switch crashed it (0.14, Recoil's
+	-- "Couldn't force-switch to GLSL" then SIGSEGV). So the governor does not run there.
+	if Platform.isHeadless or (Platform.glVersionNum or 0) == 0 then
+		spEcho("Quality governor: headless engine, not running")
+		headless = true
+		widgetHandler:RemoveWidget(widget)
+		return
+	end
 	readBase()
 	readMemory()
 	-- BAR raises MaxParticles to 15000 and GroundDetail to 200 at start, so the tier's
@@ -337,6 +354,9 @@ function widget:Update(dt)
 end
 
 function widget:Shutdown()
+	if headless then
+		return
+	end
 	widgetHandler.actionHandler:RemoveAction(widget, "qgov")
 	if #removed > 0 then
 		setWidgets(false)
