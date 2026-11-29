@@ -1,0 +1,123 @@
+-- Off-engine test for the quality governor's stepping and hysteresis.
+-- Run from the repo root with LuaJIT (Lua 5.1, as in Recoil):
+--   luajit widgets/tests/quality_governor_test.lua
+-- Spring, VFS and widgetHandler are stubs; frames are fed through widget:Update.
+
+local failures = 0
+local function check(name, got, want)
+	if got == want then
+		print("ok   " .. name)
+	else
+		failures = failures + 1
+		print("FAIL " .. name .. ": got " .. tostring(got) .. ", want " .. tostring(want))
+	end
+end
+
+local config = {
+	BarQualityTier = "medium", BarMaxParticles = 6000, BarMaxNanoParticles = 1200,
+	UnitIconFadeStart = 2700, UnitIconFadeVanish = 2700, FeatureDrawDistance = 3000,
+	FeatureFadeDistance = 2400, BarGroundDetail = 200, Shadows = 1, ShadowMapSize = 1024,
+}
+local sent, echoes = {}, {}
+local gameFrame = 0
+local memText = nil
+local active = { ["SSAO"] = true, ["Decals GL4"] = true }
+
+local env = setmetatable({
+	Spring = {
+		GetConfigInt = function(k, d) return tonumber(config[k]) or d end,
+		GetConfigString = function(k, d) return config[k] or d end,
+		SetConfigInt = function(k, v) config[k] = v end,
+		SendCommands = function(c) sent[#sent + 1] = c end,
+		GetGameFrame = function() return gameFrame end,
+		Echo = function(s) echoes[#echoes + 1] = s end,
+	},
+	VFS = { RAW = "r", LoadFile = function() return memText end },
+	WG = {},
+	widgetHandler = {
+		FindWidget = function(_, n) return active[n] and { name = n } or nil end,
+		RemoveWidget = function(_, w) active[w.name] = nil end,
+		EnableWidget = function(_, n) active[n] = true end,
+		actionHandler = { AddAction = function() end, RemoveAction = function() end },
+	},
+}, { __index = _G })
+
+local chunk = assert(loadfile("widgets/quality_governor.lua"))
+env.widget = env
+setfenv(chunk, env)
+chunk()
+local w = env
+
+local function has(cmd)
+	for _, c in ipairs(sent) do
+		if c == cmd then return true end
+	end
+	return false
+end
+
+-- run `secs` seconds at `fps`
+local function run(secs, fps)
+	for _ = 1, math.floor(secs * fps) do
+		w.widget:Update(1 / fps)
+		gameFrame = gameFrame + 30 / fps
+	end
+end
+local function level() return env.WG.qualityGovernor and env.WG.qualityGovernor.level end
+
+w.widget:Initialize()
+check("level 0 applies the tier's particle budget", has("maxparticles 6000"), true)
+check("level 0 applies the tier's ground detail", has("grounddetail 200"), true)
+
+run(15, 20) -- low fps, but inside the 20 s warm-up (game frames)
+check("no steps during warm-up", level(), 0)
+
+gameFrame = 30 * 60
+run(5.5, 20)
+check("steps down after 5 s under 25 fps", level(), 1)
+check("level 1 cuts particles", has("maxparticles 3600"), true)
+run(4, 20)
+check("cooldown holds the next step", level(), 1)
+run(3, 20)
+check("steps again after the cooldown", level(), 2)
+check("level 2 switches off costly widgets", active["SSAO"], nil)
+
+run(20, 32)
+check("between thresholds nothing changes", level(), 2)
+run(25, 50)
+check("not up before 30 s of good frames", level(), 2)
+run(10, 50)
+check("up after 30 s over 40 fps", level(), 1)
+check("widgets back on", active["SSAO"] and active["Decals GL4"], true)
+
+run(8, 15)
+check("a quick drop steps down again", level(), 2)
+run(40, 50)
+check("bounce doubled the hold: still down at 40 s", level(), 2)
+run(30, 50)
+check("up after the doubled hold", level(), 1)
+
+memText = "2200 350\n"
+run(3.5, 50)
+check("memory short steps down even at good fps", level(), 2)
+run(30, 50)
+check("memory short keeps stepping, to the floor", level(), 6)
+check("level 6 turns shadows off", has("shadows 0"), true)
+memText = "2000 650\n"
+run(120, 50)
+check("no step up while memory is under the safe line", level(), 6)
+
+w.widget:Shutdown()
+check("shutdown restores the tier's icon distance in config", config.UnitIconFadeStart, 2700)
+check("shutdown restores shadows in config", config.Shadows, 1)
+
+for _, e in ipairs(echoes) do
+	if e:find("down to level 1") then
+		print("log: " .. e)
+		break
+	end
+end
+if failures > 0 then
+	print(failures .. " failed")
+	os.exit(1)
+end
+print("all passed")

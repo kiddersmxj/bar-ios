@@ -1,0 +1,331 @@
+-- Quality governor for BAR on iPhone: steps graphics down when the frame rate or
+-- the memory left drops, and back up when there is room again (docs/quality.md).
+--
+-- Unsynced only. Every lever here is a per-player graphics setting that BAR players
+-- already set to different values in the same game: particle budgets, icon and
+-- feature distances, ground mesh detail, shadows and BAR's own effect widgets.
+-- Nothing goes through synced code, so the simulation and sync are unchanged.
+--
+-- Level 0 is the launch tier the app wrote (config/phone/tiers.cfg). Each level adds
+-- one cut, listed in STEPS. The memory figures come from bar-memory.txt, which the
+-- app writes in the write dir each second; without it (the Mac) only FPS counts.
+
+local widget = widget ---@type Widget
+
+function widget:GetInfo()
+	return {
+		name = "Quality Governor",
+		desc = "Lowers and restores graphics settings to keep the frame rate and memory in bounds",
+		author = "kiddersmxj",
+		date = "2026-11-29",
+		license = "GNU GPL, v2 or later",
+		layer = -1000000,
+		enabled = true,
+		handler = true, -- the real widgetHandler, to switch BAR's effect widgets
+	}
+end
+
+local spGetConfigInt = Spring.GetConfigInt
+local spGetConfigString = Spring.GetConfigString
+local spSetConfigInt = Spring.SetConfigInt
+local spSendCommands = Spring.SendCommands
+local spGetGameFrame = Spring.GetGameFrame
+local spEcho = Spring.Echo
+local spGetTimer = Spring.GetTimer
+local spDiffTimers = Spring.DiffTimers
+
+local tier = spGetConfigString("BarQualityTier", "medium")
+
+-- Thresholds. BarGov* config keys override them, for tests on a fast Mac.
+local FPS_LOW = spGetConfigInt("BarGovFpsLow", 25)        -- step down below this (5 s mean)
+local FPS_HIGH = spGetConfigInt("BarGovFpsHigh", 40)      -- step up above this, held UP_HOLD s
+local MEM_LOW = spGetConfigInt("BarGovMemLowMB", 400)     -- available MB: step down at once
+local MEM_SAFE = spGetConfigInt("BarGovMemSafeMB", 700)   -- available MB needed to step up
+local WINDOW = 5          -- seconds of FPS samples averaged
+local DOWN_COOLDOWN = 6   -- seconds after any step before another step down
+local MEM_COOLDOWN = 3    -- the same when memory is short
+local UP_HOLD_BASE = 30   -- seconds of good frame rate before a step up
+local UP_HOLD_MAX = 240
+local BOUNCE = 60         -- a step down this soon after a step up doubles UP_HOLD
+local WARMUP_FRAMES = 30 * 20 -- sim frames ignored at the start (loading hitches, the commander drop)
+
+-- Costly BAR widgets, switched off at level 2 when they are on. Names from BAR's
+-- options (luaui/Include/options/rows/gfx.lua in test-32096-66fbac2).
+local COSTLY_WIDGETS = {
+	"Deferred rendering GL4", "Bloom Shader Deferred", "SSAO", "Distortion GL4",
+	"Decals GL4", "Map Edge Extension", "Map Grass GL4", "Snow",
+	"Volumetric Clouds", "Depth of Field",
+}
+
+-- The cuts, in order. Level n has every cut up to STEPS[n].
+local STEPS = {
+	"particles to 60%",
+	"BAR effect widgets off",
+	"units turn to icons at 70% of the distance",
+	"features and ground mesh to 60%",
+	"particles to 30%, icons at 50%",
+	"shadows off",
+}
+local MAX_LEVEL = #STEPS
+
+-- the tier's values: level 0
+local base = {}
+
+local function readBase()
+	base.particles = spGetConfigInt("BarMaxParticles", 6000)
+	base.nano = spGetConfigInt("BarMaxNanoParticles", spGetConfigInt("MaxNanoParticles", 1200))
+	-- BAR's luaintro sets 3000 on a first start, so the tier's own key comes first
+	base.icon = spGetConfigInt("BarUnitIconDistance", spGetConfigInt("UnitIconFadeStart", 2700))
+	base.iconVanish = base.icon
+	base.featureDraw = spGetConfigInt("FeatureDrawDistance", 3000)
+	base.featureFade = spGetConfigInt("FeatureFadeDistance", 2400)
+	base.ground = spGetConfigInt("BarGroundDetail", 200)
+	base.shadows = spGetConfigInt("Shadows", 0) ~= 0
+	base.shadowSize = spGetConfigInt("ShadowMapSize", 1024)
+end
+
+-- what a level means, as settings
+local function target(level)
+	local p = level >= 5 and 0.3 or level >= 1 and 0.6 or 1
+	local i = level >= 5 and 0.5 or level >= 3 and 0.7 or 1
+	local f = level >= 4 and 0.6 or 1
+	return {
+		particles = math.floor(base.particles * p),
+		nano = math.floor(base.nano * p),
+		icon = math.floor(base.icon * i),
+		iconVanish = math.floor(base.iconVanish * i),
+		featureDraw = math.floor(base.featureDraw * f),
+		featureFade = math.floor(base.featureFade * f),
+		ground = math.max(60, math.floor(base.ground * f)),
+		widgetsOff = level >= 2,
+		shadows = base.shadows and level < 6,
+	}
+end
+
+local applied = {}      -- the settings last sent
+local removed = {}      -- widget names this widget switched off, to switch back on
+local level = 0
+
+local function setWidgets(off)
+	if off then
+		for _, name in ipairs(COSTLY_WIDGETS) do
+			local w = widgetHandler:FindWidget(name)
+			if w then
+				widgetHandler:RemoveWidget(w) -- off for this game; BAR's saved choice is untouched
+				removed[#removed + 1] = name
+			end
+		end
+		return #removed > 0 and table.concat(removed, ", ") or "none on"
+	end
+	local names = table.concat(removed, ", ")
+	for _, name in ipairs(removed) do
+		widgetHandler:EnableWidget(name)
+	end
+	removed = {}
+	return names ~= "" and names or "none"
+end
+
+-- Sends what differs from the settings last sent; returns a summary for the log.
+local function apply(t)
+	local out = {}
+	local function cmd(key, fmt, ...)
+		if applied[key] ~= t[key] then
+			spSendCommands(string.format(fmt, ...))
+			out[#out + 1] = key .. " " .. tostring(t[key])
+		end
+	end
+	cmd("particles", "maxparticles %d", t.particles)
+	cmd("nano", "maxnanoparticles %d", t.nano)
+	cmd("icon", "iconfadestart %d", t.icon)
+	cmd("iconVanish", "iconfadevanish %d", t.iconVanish)
+	cmd("featureDraw", "featuredrawdistance %d", t.featureDraw)
+	cmd("featureFade", "featurefadedistance %d", t.featureFade)
+	cmd("ground", "grounddetail %d", t.ground)
+	if applied.shadows ~= nil and applied.shadows ~= t.shadows then
+		spSendCommands(t.shadows and string.format("shadows 1 %d", base.shadowSize) or "shadows 0")
+		out[#out + 1] = "shadows " .. (t.shadows and "on" or "off")
+	end
+	if (applied.widgetsOff or false) ~= t.widgetsOff then
+		out[#out + 1] = "widgets " .. (t.widgetsOff and "off: " or "back on: ") .. setWidgets(t.widgetsOff)
+	end
+	applied = t
+	return table.concat(out, ", ")
+end
+
+-- measurements
+local samples = {}      -- FPS, one per second
+local frames, elapsed = 0, 0
+local mem = { footprint = -1, available = -1 }
+local lastStepAt = -math.huge
+local lastUpAt = -math.huge
+local goodSince = nil
+local upHold = UP_HOLD_BASE
+local clock = 0         -- seconds since Initialize
+
+local function meanFPS()
+	if #samples < WINDOW then
+		return nil
+	end
+	local s = 0
+	for i = #samples - WINDOW + 1, #samples do
+		s = s + samples[i]
+	end
+	return s / WINDOW
+end
+
+local function readMemory()
+	local text = VFS.LoadFile("bar-memory.txt", VFS.RAW)
+	local fp, av = (text or ""):match("^(%-?%d+)%s+(%-?%d+)")
+	mem.footprint, mem.available = tonumber(fp) or -1, tonumber(av) or -1
+end
+
+local function log(fmt, ...)
+	spEcho("Quality governor: " .. string.format(fmt, ...))
+end
+
+local function setLevel(new, why)
+	new = math.max(0, math.min(MAX_LEVEL, new))
+	if new == level then
+		return false
+	end
+	local fps = meanFPS()
+	local dir = new > level and "down" or "up"
+	local step = new > level and STEPS[new] or STEPS[level]
+	level = new
+	local changes = apply(target(level))
+	-- judge the next step on frames drawn at the new level only
+	samples = {}
+	log("%s to level %d (%s; %s): fps %s, footprint %d MB, available %d MB, frame %d. Sent: %s",
+		dir, level, step, why, fps and string.format("%.1f", fps) or "-", mem.footprint, mem.available,
+		spGetGameFrame(), changes ~= "" and changes or "nothing")
+	if WG.qualityGovernor then
+		WG.qualityGovernor.level = level
+	end
+	return true
+end
+
+local function stepDown(why)
+	if setLevel(level + 1, why) then
+		if clock - lastUpAt < BOUNCE then
+			upHold = math.min(UP_HOLD_MAX, upHold * 2)
+			log("stepped down %d s after a step up; next step up needs %d s of good frames", clock - lastUpAt, upHold)
+		end
+		lastStepAt = clock
+		goodSince = nil
+	end
+end
+
+local function stepUp(why)
+	if setLevel(level - 1, why) then
+		lastStepAt = clock
+		lastUpAt = clock
+		goodSince = nil
+	end
+end
+
+local manual = false    -- /qgov <level> holds a level until /qgov auto
+
+local function evaluate()
+	if manual or spGetGameFrame() < WARMUP_FRAMES then
+		return
+	end
+	local fps = meanFPS()
+	local memKnown = mem.available >= 0
+	if memKnown and mem.available < MEM_LOW then
+		if clock - lastStepAt >= MEM_COOLDOWN then
+			stepDown(string.format("memory, %d MB left", mem.available))
+		end
+		return
+	end
+	if not fps then
+		return
+	end
+	if fps < FPS_LOW then
+		goodSince = nil
+		if clock - lastStepAt >= DOWN_COOLDOWN then
+			stepDown(string.format("fps under %d", FPS_LOW))
+		end
+		return
+	end
+	if level > 0 and fps > FPS_HIGH and (not memKnown or mem.available > MEM_SAFE) then
+		goodSince = goodSince or clock
+		if clock - goodSince >= upHold and clock - lastStepAt >= upHold then
+			stepUp(string.format("fps over %d for %d s", FPS_HIGH, upHold))
+		end
+	else
+		goodSince = nil
+	end
+end
+
+local function qgovCmd(_, _, args)
+	local a = args and args[1]
+	if a == "auto" then
+		manual = false
+		log("automatic again at level %d", level)
+	elseif a == "down" then
+		manual = true
+		setLevel(level + 1, "command")
+	elseif a == "up" then
+		manual = true
+		setLevel(level - 1, "command")
+	elseif tonumber(a) then
+		manual = true
+		setLevel(math.floor(tonumber(a)), "command")
+	else
+		log("tier %s, level %d of %d%s, fps %s, footprint %d MB, available %d MB, step up after %d s",
+			tier, level, MAX_LEVEL, manual and " (held)" or "", tostring(meanFPS()), mem.footprint,
+			mem.available, upHold)
+	end
+	return true
+end
+
+function widget:Initialize()
+	readBase()
+	readMemory()
+	-- BAR raises MaxParticles to 15000 and GroundDetail to 200 at start, so the tier's
+	-- own values are applied here, as level 0.
+	local changes = apply(target(0))
+	log("tier %s, level 0. Sent: %s. Down under %d fps or %d MB left, up over %d fps.",
+		tier, changes, FPS_LOW, MEM_LOW, FPS_HIGH)
+	WG.qualityGovernor = { level = 0, tier = tier, steps = STEPS }
+	widgetHandler.actionHandler:AddAction(widget, "qgov", qgovCmd, nil, "t")
+end
+
+function widget:Update(dt)
+	if dt > 1 then
+		return -- a hitch or the app was in the background: not a frame rate
+	end
+	frames = frames + 1
+	elapsed = elapsed + dt
+	if elapsed < 1 then
+		return
+	end
+	clock = clock + elapsed
+	-- samples from the warm-up would make the first window look worse than it is
+	if spGetGameFrame() >= WARMUP_FRAMES then
+		samples[#samples + 1] = frames / elapsed
+	end
+	if #samples > 60 then
+		table.remove(samples, 1)
+	end
+	frames, elapsed = 0, 0
+	readMemory()
+	evaluate()
+end
+
+function widget:Shutdown()
+	widgetHandler.actionHandler:RemoveAction(widget, "qgov")
+	if #removed > 0 then
+		setWidgets(false)
+	end
+	-- The commands above saved some values to springsettings.cfg; put the tier's back.
+	-- The app writes them at every join anyway.
+	if base.icon then
+		spSetConfigInt("UnitIconFadeStart", base.icon)
+		spSetConfigInt("UnitIconFadeVanish", base.iconVanish)
+		spSetConfigInt("FeatureDrawDistance", base.featureDraw)
+		spSetConfigInt("FeatureFadeDistance", base.featureFade)
+		spSetConfigInt("Shadows", base.shadows and 1 or 0)
+	end
+	WG.qualityGovernor = nil
+end
