@@ -1,8 +1,19 @@
 diff --git a/rts/Rendering/Models/3DModelVAO.hpp b/rts/Rendering/Models/3DModelVAO.hpp
-index e64f3fb..73d2cb5 100644
+index e64f3fb..f2e72f6 100644
 --- a/rts/Rendering/Models/3DModelVAO.hpp
 +++ b/rts/Rendering/Models/3DModelVAO.hpp
-@@ -130,6 +130,10 @@ private:
+@@ -53,7 +53,9 @@ public:
+ 	void ProcessVertices(const S3DModel* model);
+ 	void ProcessIndicies(S3DModel* model);
+ 	void CreateVAO();
+-	void UploadVBOs();
++	// deferAppend: after the preload, only mark new models for UploadPending()
++	void UploadVBOs(bool deferAppend = false);
++	void UploadPending() { if (uploadPending) UploadVBOs(); }
+ 
+ 	void SetSafeToDeleteVectors() { safeToDeleteVectors = true; };
+ 
+@@ -130,6 +132,11 @@ private:
  	size_t indxUploadIndex = 0;
  	size_t vertUploadSize = 0;
  	size_t indxUploadSize = 0;
@@ -10,11 +21,12 @@ index e64f3fb..73d2cb5 100644
 +	// loaded after that are placed behind them (BAR Mobile, PreloadBuildableModelsOnly)
 +	size_t vertBase = 0;
 +	size_t indxBase = 0;
++	bool uploadPending = false;
  
  	std::vector<SVertexData> vertData;
  	std::vector<uint32_t   > indxData;
 diff --git a/rts/Rendering/Models/3DModelVAO.cpp b/rts/Rendering/Models/3DModelVAO.cpp
-index 5c8cc9e..1149f91 100644
+index 5c8cc9e..9379f70 100644
 --- a/rts/Rendering/Models/3DModelVAO.cpp
 +++ b/rts/Rendering/Models/3DModelVAO.cpp
 @@ -13,6 +13,7 @@
@@ -64,10 +76,11 @@ index 5c8cc9e..1149f91 100644
  
  	//add shatter indices to the end of indxData
  	for (const auto* modelPiece : model->pieceObjects) {
-@@ -166,6 +167,30 @@ void S3DModelVAO::CreateVAO()
+@@ -166,34 +167,69 @@ void S3DModelVAO::CreateVAO()
  	instVBO.Unbind();
  }
  
+-void S3DModelVAO::UploadVBOs()
 +// BAR Mobile: grow a model buffer that already holds models whose CPU copy is gone,
 +// keeping its GL name. VBO::Resize makes a new buffer, and Lua VAOs (BAR's GL4 unit
 +// shape drawing) keep the name they were given at start, which then points nowhere.
@@ -92,10 +105,15 @@ index 5c8cc9e..1149f91 100644
 +	glDeleteBuffers(1, &tmp);
 +}
 +
- void S3DModelVAO::UploadVBOs()
++void S3DModelVAO::UploadVBOs(bool deferAppend)
  {
  	RECOIL_DETAILED_TRACY_ZONE;
-@@ -173,27 +198,33 @@ void S3DModelVAO::UploadVBOs()
++	if (deferAppend && vertBase > 0 && vertData.size() > vertUploadIndex) {
++		uploadPending = true;
++		return;
++	}
++	uploadPending = false;
+ 	static constexpr size_t MEM_STEP = 8 * 1024 * 1024;
  	bool reinitVAO = (vao.GetIdRaw() == 0);
  
  	if (vertData.size() > vertUploadIndex) {
@@ -139,7 +157,7 @@ index 5c8cc9e..1149f91 100644
  	}
  
  	if (reinitVAO)
-@@ -203,6 +234,8 @@ void S3DModelVAO::UploadVBOs()
+@@ -203,6 +239,8 @@ void S3DModelVAO::UploadVBOs()
  		// all models have been uploaded in the calls above
  		// safe to clear CPU copy of the data
  		// clear() keeps the capacity, which is the size of the model buffers
@@ -148,8 +166,24 @@ index 5c8cc9e..1149f91 100644
  		decltype(vertData)().swap(vertData);
  		decltype(indxData)().swap(indxData);
  		vertUploadIndex = 0;
+diff --git a/rts/Rendering/Models/IModelParser.cpp b/rts/Rendering/Models/IModelParser.cpp
+index 985bcb7..6782a62 100644
+--- a/rts/Rendering/Models/IModelParser.cpp
++++ b/rts/Rendering/Models/IModelParser.cpp
+@@ -492,7 +492,10 @@ void CModelLoader::Upload(S3DModel* model) const {
+ 
+ 	{
+ 		auto lock = CLoadLock::GetUniqueLock(); //mostly needed to support calls from CFeatureHandler::LoadFeaturesFromMap()
+-		S3DModelVAO::GetInstance().UploadVBOs();
++		// BAR Mobile (PreloadBuildableModelsOnly): models loaded after the preload but
++		// still during the load (LuaRules reads hundreds of them) are uploaded together at
++		// the first world update, not one by one into a buffer the GPU may still read
++		S3DModelVAO::GetInstance().UploadVBOs(Threading::IsGameLoadThread());
+ 
+ 		// 3DO atlases are preloaded C3DOTextureHandler::Init()
+ 		if (model->type != MODELTYPE_3DO) {
 diff --git a/rts/Rendering/WorldDrawer.cpp b/rts/Rendering/WorldDrawer.cpp
-index 8a87920..87d3f99 100644
+index 8a87920..3b5faa8 100644
 --- a/rts/Rendering/WorldDrawer.cpp
 +++ b/rts/Rendering/WorldDrawer.cpp
 @@ -6,6 +6,9 @@
@@ -256,3 +290,13 @@ index 8a87920..87d3f99 100644
  		}
  	}
  }
+@@ -212,6 +273,9 @@ void CWorldDrawer::Update(bool newSimFrame)
+ {
+ 	SCOPED_TIMER("Update::WorldDrawer");
+ 
++	// models loaded during the load after the preload (PreloadBuildableModelsOnly)
++	S3DModelVAO::GetInstance().UploadPending();
++
+ 	LuaObjectDrawer::Update(numUpdates == 0);
+ 	readMap->UpdateDraw(numUpdates == 0);
+ 
