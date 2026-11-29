@@ -3,10 +3,11 @@
 # shared checkout's HEAD and submodules (never its working tree, which other work
 # patches), as a local git repo, with patches/recoil/0*.patch applied and committed, ios-*.patch applied on top.
 #   prepare-source.sh PATCH_DIR
+# DST picks another tree (the graphical build uses ~/build/bar/ios/recoil-gfx).
 set -eu
 PATCHES=$(cd "$1" && pwd)
 SRC=$HOME/build/bar/recoil
-DST=$HOME/build/bar/ios/recoil
+DST=${DST:-$HOME/build/bar/ios/recoil}
 rm -rf "$DST"; mkdir -p "$DST"
 git -C "$SRC" archive HEAD | tar -x -C "$DST"
 git -C "$SRC" submodule foreach --quiet --recursive 'echo $displaypath' | while read -r sm; do

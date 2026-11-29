@@ -1,0 +1,136 @@
+diff --git a/rts/Rendering/GlobalRendering.cpp b/rts/Rendering/GlobalRendering.cpp
+index c460866..5621d73 100644
+--- a/rts/Rendering/GlobalRendering.cpp
++++ b/rts/Rendering/GlobalRendering.cpp
+@@ -40,9 +40,15 @@
+ 
+ #include <SDL_syswm.h>
+ #include <SDL_rect.h>
++#include <SDL_hints.h>
++
++#ifdef __APPLE__
++#include <TargetConditionals.h>
++#endif
+ 
+ #include "System/Misc/TracyDefs.h"
+ 
++CONFIG(float, RenderScale).defaultValue(1.0f).minimumValue(0.25f).maximumValue(1.0f).description("iOS: fraction of the display's native pixels to render at. The viewport, UI layout and mouse positions are in these pixels.");
+ CONFIG(bool, DebugGL).defaultValue(false).description("Enables GL debug-context and output. (see GL_ARB_debug_output)");
+ CONFIG(bool, DebugGLStacktraces).defaultValue(false).description("Create a stacktrace when an OpenGL error occurs");
+ CONFIG(bool, DebugGLReportGroups).defaultValue(false).description("Show OpenGL PUSH/POP groups in the GL debug");
+@@ -158,6 +164,8 @@ CR_REG_METADATA(CGlobalRendering, (
+ 	CR_MEMBER(grTime),
+ 	CR_IGNORED(pixelX),
+ 	CR_IGNORED(pixelY),
++	CR_IGNORED(pixelsPerPointX),
++	CR_IGNORED(pixelsPerPointY),
+ 
+ 	CR_IGNORED(minViewRange),
+ 	CR_IGNORED(maxViewRange),
+@@ -425,6 +433,12 @@ SDL_Window* CGlobalRendering::CreateSDLWindow(const char* title) const
+ 	//   SDL_WINDOW_FULLSCREEN_DESKTOP for "fake" fullscreen that takes the size of the desktop;
+ 	//   and 0 for windowed mode.
+ 
++#if defined(__APPLE__) && TARGET_OS_IPHONE
++	// The GL provider (the app's EGL surface on a CAMetalLayer) sizes the
++	// drawable as the window's points times native scale times this.
++	SDL_SetHint("RECOIL_RENDER_SCALE", std::to_string(configHandler->GetFloat("RenderScale")).c_str());
++#endif
++
+ 	uint32_t sdlFlags  = (SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
+ 	         sdlFlags |= (borderless_ ? SDL_WINDOW_FULLSCREEN_DESKTOP : SDL_WINDOW_FULLSCREEN) * fullScreen_;
+ 	         sdlFlags |= (SDL_WINDOW_BORDERLESS * borderless_);
+@@ -1577,6 +1591,24 @@ void CGlobalRendering::ReadWindowPosAndSize()
+ 	SDL_GetWindowSize(sdlWindow, &winSizeX, &winSizeY);
+ 	SDL_GetWindowPosition(sdlWindow, &winPosX, &winPosY);
+ 
++#if defined(__APPLE__) && TARGET_OS_IPHONE
++	// SDL's window size is in points here. Everything downstream (viewport,
++	// UI layout, mouse) works in the drawable's pixels instead.
++	int pxX = 0, pxY = 0;
++	SDL_GL_GetDrawableSize(sdlWindow, &pxX, &pxY);
++	if (pxX > 0 && pxY > 0 && winSizeX > 0 && winSizeY > 0) {
++		pixelsPerPointX = float(pxX) / winSizeX;
++		pixelsPerPointY = float(pxY) / winSizeY;
++		screenSizeX = int(screenSizeX * pixelsPerPointX + 0.5f);
++		screenSizeY = int(screenSizeY * pixelsPerPointY + 0.5f);
++		winSizeX = pxX;
++		winSizeY = pxY;
++		winPosX = 0;
++		winPosY = 0;
++		LOG("[GR::%s] window %dx%d px, %.3fx%.3f px per point", __func__, winSizeX, winSizeY, pixelsPerPointX, pixelsPerPointY);
++	}
++#endif
++
+ 	//enforce >=0 https://github.com/beyond-all-reason/spring/issues/23
+ 	//winPosX = std::max(winPosX, 0);
+ 	//winPosY = std::max(winPosY, 0);
+diff --git a/rts/Rendering/GlobalRendering.h b/rts/Rendering/GlobalRendering.h
+index 0406b8b..6a6680d 100644
+--- a/rts/Rendering/GlobalRendering.h
++++ b/rts/Rendering/GlobalRendering.h
+@@ -206,6 +206,11 @@ public:
+ 	float pixelX;
+ 	float pixelY;
+ 
++	/// window pixels per SDL window unit; above 1 where SDL sizes windows in
++	/// points (iOS). Mouse positions from SDL are multiplied by it.
++	float pixelsPerPointX = 1.0f;
++	float pixelsPerPointY = 1.0f;
++
+ 	float minViewRange;
+ 	float maxViewRange;
+ 	/**
+diff --git a/rts/System/Input/MouseInput.cpp b/rts/System/Input/MouseInput.cpp
+index c76f45a..d0ef5b8 100644
+--- a/rts/System/Input/MouseInput.cpp
++++ b/rts/System/Input/MouseInput.cpp
+@@ -62,18 +62,26 @@ IMouseInput::~IMouseInput()
+ }
+ 
+ 
++// SDL mouse positions are in window units: points where those are not pixels (iOS).
++static int2 ToPixels(int x, int y)
++{
++	return int2(int(x * globalRendering->pixelsPerPointX), int(y * globalRendering->pixelsPerPointY));
++}
++
+ bool IMouseInput::HandleSDLMouseEvent(const SDL_Event& event)
+ {
+ 	switch (event.type) {
+ 		case SDL_MOUSEMOTION: {
+-			mousepos = int2(event.motion.x, event.motion.y);
++			mousepos = ToPixels(event.motion.x, event.motion.y);
+ 
+-			if (mouse != nullptr)
+-				mouse->MouseMove(mousepos.x, mousepos.y, event.motion.xrel, event.motion.yrel);
++			if (mouse != nullptr) {
++				const int2 rel = ToPixels(event.motion.xrel, event.motion.yrel);
++				mouse->MouseMove(mousepos.x, mousepos.y, rel.x, rel.y);
++			}
+ 
+ 		} break;
+ 		case SDL_MOUSEBUTTONDOWN: {
+-			mousepos = int2(event.button.x, event.button.y);
++			mousepos = ToPixels(event.button.x, event.button.y);
+ 
+ 			// suppress if the button is already held via input emulation
+ 			if (mouse != nullptr && !mouse->IsButtonEmulated(event.button.button))
+@@ -81,7 +89,7 @@ bool IMouseInput::HandleSDLMouseEvent(const SDL_Event& event)
+ 
+ 		} break;
+ 		case SDL_MOUSEBUTTONUP: {
+-			mousepos = int2(event.button.x, event.button.y);
++			mousepos = ToPixels(event.button.x, event.button.y);
+ 
+ 			if (mouse != nullptr && !mouse->IsButtonEmulated(event.button.button))
+ 				mouse->MouseRelease(mousepos.x, mousepos.y, event.button.button);
+@@ -218,7 +226,7 @@ bool IMouseInput::WarpPos(int2 pos)
+ 		SDL_ShowCursor(SDL_DISABLE);
+ 	#endif
+ 
+-	SDL_WarpMouseInWindow(globalRendering->GetWindow(), pos.x, pos.y);
++	SDL_WarpMouseInWindow(globalRendering->GetWindow(), int(pos.x / globalRendering->pixelsPerPointX), int(pos.y / globalRendering->pixelsPerPointY));
+ 
+ 	// SDL_WarpMouse generates SDL_MOUSEMOTION events
+ 	// in `middle click scrolling` those SDL generated ones would point into
