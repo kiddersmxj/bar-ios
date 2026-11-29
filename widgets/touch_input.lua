@@ -45,6 +45,13 @@ local clearEmulatedInput = debug.clearEmulatedInput
 
 local LEFT, RIGHT = 1, 3
 
+local spGetSelectedUnitsCount = Spring.GetSelectedUnitsCount
+local spTraceScreenRay = Spring.TraceScreenRay
+local spGetUnitTeam = Spring.GetUnitTeam
+local spGetMyTeamID = Spring.GetMyTeamID
+local spIsAboveMiniMap = Spring.IsAboveMiniMap
+local spSendCommands = Spring.SendCommands
+
 local timer0
 local function now()
 	return spDiffTimers(spGetTimer(), timer0)
@@ -53,6 +60,7 @@ end
 local gestures
 local engineHasTouch = false
 local armX, armY, armT -- long press feedback ring
+local holdX, holdY, holdT -- hold feedback ring (box select, line build)
 
 -- Lua pixels per iOS point. The view is the screen at RenderScale (0.5 on the
 -- phone: 1278 x 590 px on an iPhone 15, whose screen is 393 pt tall in
@@ -66,6 +74,89 @@ local function pxPerPoint()
 	return vsy / Spring.GetConfigFloat("TouchScreenHeightPoints", 393)
 end
 
+-- iOS haptics need an app hook (docs/touch-controls.md, Haptics). Until the
+-- engine has Spring.TouchHaptic this does nothing.
+-- TouchDebug 1 logs each gesture event and its mode, for the Mac tests
+local debugLog = Spring.GetConfigInt("TouchDebug", 0) == 1
+
+local function haptic(kind)
+	if Spring.TouchHaptic then
+		Spring.TouchHaptic(kind)
+	end
+end
+
+--------------------------------------------------------------------------------
+-- what a touch means, decided at touch-down
+
+-- commands a drag turns into a formation line (BAR's customformations2 takes
+-- them on a right drag); every other armed command gets a left drag, which is
+-- the area form (area attack, area reclaim, area repair)
+local FORMATION = { [CMD.MOVE] = true, [CMD.FIGHT] = true, [CMD.PATROL] = true }
+
+local PROFILES = {
+	buttons = { drag = "hover", long = true },
+	ui = { drag = "left", long = true },
+	map = { drag = "pan", hold = "left", long = true },
+	boxmode = { drag = "left", long = true },
+	ghost = { drag = "hover", hold = "left", long = false },
+	armedLeft = { drag = "left", long = true },
+	armedRight = { drag = "right", long = true },
+}
+
+local mode = "map" -- the profile name of the touch in progress
+local ghostX, ghostY -- where the build ghost is parked (the cursor)
+
+local function commands()
+	return WG.touchCommands
+end
+
+local function activeCmd()
+	local _, id = spGetActiveCommand()
+	return id
+end
+
+local function overUI(x, y)
+	if spIsAboveMiniMap(x, y) then
+		return true
+	end
+	local tc = commands()
+	return tc and tc.isAboveUI and tc.isAboveUI(x, y) or false
+end
+
+local function classify(x, y)
+	local tc = commands()
+	if tc and tc.hit and tc.hit(x, y) then
+		mode = "buttons"
+		tc.press(x, y)
+	elseif overUI(x, y) then
+		mode = "ui"
+	else
+		local id = activeCmd()
+		if id and id < 0 then
+			mode = "ghost"
+		elseif id then
+			mode = FORMATION[id] and "armedRight" or "armedLeft"
+		elseif tc and tc.boxMode and tc.boxMode() then
+			mode = "boxmode"
+		else
+			mode = "map"
+		end
+	end
+	return PROFILES[mode]
+end
+
+-- the build ghost sits this far above the finger, so the finger does not hide it
+local function ghostOffset()
+	return Spring.GetConfigFloat("TouchGhostOffset", 44) * pxPerPoint()
+end
+
+local function place(x, y)
+	if mode == "ghost" then
+		return x, y + ghostOffset()
+	end
+	return x, y
+end
+
 --------------------------------------------------------------------------------
 -- gesture output
 
@@ -77,52 +168,270 @@ local function cursorTo(x, y)
 	emulateMouseMove(math.floor(x + 0.5), math.floor(y + 0.5))
 end
 
-local handlers = {}
-
-function handlers.hover(x, y)
-	cursorTo(x, y)
+local function click(button)
+	emulateMousePress(button)
+	emulateMouseRelease(button)
 end
 
-function handlers.tap(x, y)
+-- a finger is wide: look for one of my units under the tap and a little around it
+local function pickMyUnit(x, y)
+	local r = 9 * pxPerPoint()
+	local myTeam = spGetMyTeamID()
+	local probes = { { 0, 0 }, { r, 0 }, { -r, 0 }, { 0, r }, { 0, -r } }
+	for _, o in ipairs(probes) do
+		local kind, id = spTraceScreenRay(x + o[1], y + o[2])
+		if kind == "unit" and spGetUnitTeam(id) == myTeam then
+			return id, x + o[1], y + o[2]
+		end
+	end
+end
+
+local handlers = {}
+local lastTapX, lastTapY, lastTapT = 0, 0, nil
+
+function handlers.hover(x, y)
+	if mode == "buttons" then
+		return -- the cursor (and a parked build ghost) stays where it was
+	end
+	x, y = place(x, y)
 	cursorTo(x, y)
-	emulateMousePress(LEFT)
-	emulateMouseRelease(LEFT)
+	if mode == "ghost" then
+		ghostX, ghostY = x, y
+	end
+end
+
+-- A tap means, in order:
+--   on a touch button or chip: that button
+--   with a building armed: on the parked ghost, build it; elsewhere, move the ghost there
+--   on BAR's interface, with any other command armed, or with nothing selected:
+--     a left click (select, press, give the armed order)
+--   on one of my units: select it (a double tap selects all of its type on screen)
+--   anywhere else on the map with units selected: the context order (move,
+--     attack, reclaim), as a right click
+function handlers.tap(x, y)
+	if mode == "buttons" then
+		local tc = commands()
+		if tc then
+			tc.tap(x, y)
+			haptic("light")
+		end
+		return
+	end
+	if mode == "ghost" then
+		local near = 22 * pxPerPoint()
+		if ghostX and math.abs(x - ghostX) <= near and math.abs(y - ghostY) <= near then
+			cursorTo(ghostX, ghostY)
+			click(LEFT)
+			haptic("success")
+		else
+			ghostX, ghostY = place(x, y)
+			cursorTo(ghostX, ghostY)
+		end
+		return
+	end
+	if mode == "ui" or activeCmd() then
+		cursorTo(x, y)
+		click(LEFT)
+		return
+	end
+	-- a second tap where the last one selected a single kind of unit selects
+	-- every one of mine of that kind on screen
+	local t = now()
+	if lastTapT and t - lastTapT < 0.4 and math.abs(x - lastTapX) < 20 * pxPerPoint()
+		and math.abs(y - lastTapY) < 20 * pxPerPoint() then
+		lastTapT = nil
+		local sel = Spring.GetSelectedUnits()
+		local udid = sel[1] and Spring.GetUnitDefID(sel[1])
+		if udid and #sel == 1 then
+			local same = {}
+			for _, u in ipairs(Spring.GetVisibleUnits(spGetMyTeamID()) or {}) do
+				if Spring.GetUnitDefID(u) == udid then
+					same[#same + 1] = u
+				end
+			end
+			spSelectUnitArray(same)
+			return
+		end
+	end
+	local uid, ux, uy = pickMyUnit(x, y)
+	if uid or spGetSelectedUnitsCount() == 0 then
+		lastTapX, lastTapY, lastTapT = x, y, t
+	end
+	if uid then
+		cursorTo(ux, uy)
+		click(LEFT)
+	elseif spGetSelectedUnitsCount() > 0 then
+		cursorTo(x, y)
+		click(RIGHT)
+		haptic("light")
+	else
+		cursorTo(x, y)
+		click(LEFT)
+	end
+end
+
+function handlers.holdarm(x, y)
+	holdX, holdY, holdT = x, y, now()
+	haptic("medium")
+end
+
+-- A row of buildings, laid by Touch Input itself: the engine's own build drag
+-- drops the armed building without ordering anything when driven by emulated
+-- input (Mac test, 2026-11-29). Positions are snapped with Pos2BuildPos, one
+-- footprint apart along the longer axis of the drag, as the engine's line does.
+local row -- {udid, x0, z0, x1, z1, points}
+
+local function queueHeld()
+	local tc = commands()
+	return tc and tc.queueHeld and tc.queueHeld()
+end
+
+local function groundPoint(x, y)
+	local kind, pos = spTraceScreenRay(x, y, true)
+	if kind == "ground" and pos then
+		return pos[1], pos[2], pos[3]
+	end
+end
+
+local function rowPoints(udid, x0, z0, x1, z1)
+	local ud = UnitDefs[udid]
+	local facing = Spring.GetBuildFacing() or 0
+	local sx, sz = ud.xsize * 8, ud.zsize * 8
+	if facing % 2 == 1 then
+		sx, sz = sz, sx
+	end
+	local dx, dz = x1 - x0, z1 - z0
+	local n, stepX, stepZ
+	if math.abs(dx) / sx >= math.abs(dz) / sz then
+		n = math.floor(math.abs(dx) / sx + 0.5)
+	else
+		n = math.floor(math.abs(dz) / sz + 0.5)
+	end
+	n = math.min(n, 30)
+	stepX, stepZ = (n > 0) and dx / n or 0, (n > 0) and dz / n or 0
+	local pts, seen = {}, {}
+	for i = 0, n do
+		local px, pz = x0 + stepX * i, z0 + stepZ * i
+		local bx, by, bz = Spring.Pos2BuildPos(udid, px, Spring.GetGroundHeight(px, pz), pz, facing)
+		local key = bx .. ":" .. bz
+		if bx and not seen[key] then
+			seen[key] = true
+			pts[#pts + 1] = { bx, by, bz, facing }
+		end
+	end
+	return pts
+end
+
+local function rowStart(x, y)
+	local id = activeCmd()
+	local wx, _, wz = groundPoint(x, y)
+	if id and id < 0 and wx then
+		row = { udid = -id, x0 = wx, z0 = wz, x1 = wx, z1 = wz }
+		row.points = rowPoints(row.udid, wx, wz, wx, wz)
+	end
+end
+
+local function rowMove(x, y)
+	local wx, _, wz = groundPoint(x, y)
+	if row and wx then
+		row.x1, row.z1 = wx, wz
+		row.points = rowPoints(row.udid, row.x0, row.z0, wx, wz)
+	end
+end
+
+local function rowFinish()
+	if debugLog then
+		spEcho(string.format("[touch] row %s points %d", tostring(row and row.udid), row and #row.points or -1))
+	end
+	if not row then
+		return
+	end
+	local sel = Spring.GetSelectedUnits()
+	local queue = queueHeld()
+	for i, p in ipairs(row.points) do
+		local opts = (queue or i > 1) and { "shift" } or {}
+		Spring.GiveOrderToUnitArray(sel, -row.udid, p, opts)
+	end
+	row = nil
+	if not queue then
+		spSetActiveCommand(nil)
+	end
 end
 
 function handlers.lpress(x, y)
+	holdX = nil
+	x, y = place(x, y)
 	cursorTo(x, y)
+	if mode == "ghost" then
+		ghostX, ghostY = x, y
+		rowStart(x, y)
+		return
+	end
 	emulateMousePress(LEFT)
 end
 
 function handlers.ldrag(x, y)
+	x, y = place(x, y)
 	cursorTo(x, y)
+	if mode == "ghost" then
+		ghostX, ghostY = x, y
+		rowMove(x, y)
+	end
 end
 
 function handlers.lrelease(x, y)
+	x, y = place(x, y)
 	cursorTo(x, y)
+	if mode == "ghost" then
+		ghostX, ghostY = x, y
+		rowMove(x, y)
+		rowFinish()
+		haptic("success")
+		return
+	end
 	emulateMouseRelease(LEFT)
 end
 
 function handlers.rarm(x, y)
+	holdX = nil
+	if mode == "buttons" then
+		return
+	end
 	armX, armY, armT = x, y, now()
+	haptic("medium")
 end
 
 function handlers.rpress(x, y)
+	if mode == "buttons" then
+		local tc = commands()
+		if tc and tc.longPress then
+			tc.longPress(x, y)
+			haptic("medium")
+		end
+		return
+	end
 	cursorTo(x, y)
 	emulateMousePress(RIGHT)
 end
 
 function handlers.rdrag(x, y)
+	if mode == "buttons" then
+		return
+	end
 	cursorTo(x, y)
 end
 
 function handlers.rrelease(x, y)
+	armX = nil
+	if mode == "buttons" then
+		return
+	end
 	cursorTo(x, y)
 	emulateMouseRelease(RIGHT)
-	armX = nil
 end
 
 function handlers.camstart(cx, cy)
+	holdX = nil
 	local cam = camera()
 	if cam then
 		cam.begin(cx, cy)
@@ -143,7 +452,25 @@ function handlers.pinch(scale, cx, cy)
 	end
 end
 
+-- with a building armed a twist turns the building a quarter at a time
+-- instead of the camera
+local twistAcc = 0
 function handlers.twist(radians, cx, cy)
+	local id = activeCmd()
+	if id and id < 0 then
+		twistAcc = twistAcc + radians
+		while twistAcc > math.pi / 4 do
+			spSendCommands("buildfacing inc")
+			twistAcc = twistAcc - math.pi / 2
+			haptic("light")
+		end
+		while twistAcc < -math.pi / 4 do
+			spSendCommands("buildfacing dec")
+			twistAcc = twistAcc + math.pi / 2
+			haptic("light")
+		end
+		return
+	end
 	local cam = camera()
 	if cam then
 		cam.rotate(radians)
@@ -151,9 +478,14 @@ function handlers.twist(radians, cx, cy)
 end
 
 function handlers.camend()
+	twistAcc = 0
 	local cam = camera()
 	if cam then
 		cam.finish()
+	end
+	-- the ghost stays where it was parked
+	if ghostX and activeCmd() and activeCmd() < 0 then
+		cursorTo(ghostX, ghostY)
 	end
 end
 
@@ -165,6 +497,7 @@ function handlers.twotap(cx, cy)
 	else
 		spSelectUnitArray({})
 	end
+	haptic("light")
 end
 
 -- TouchCameraOnly 1: drop one finger output, keep two finger camera moves.
@@ -175,6 +508,9 @@ local cameraOnly = false
 local function emit(kind, ...)
 	if cameraOnly and not cameraKinds[kind] then
 		return
+	end
+	if debugLog and kind ~= "hover" and kind ~= "pan" and kind ~= "ldrag" and kind ~= "rdrag" then
+		spEcho(string.format("[touch] %s mode %s active %s", kind, mode, tostring(activeCmd())))
 	end
 	local h = handlers[kind]
 	if h then
@@ -209,6 +545,38 @@ local scripts = {
 	tap = {
 		{ 0.00, "down", 1, 0.50, 0.50 },
 		{ 0.08, "up", 1, 0.50, 0.50 },
+	},
+	-- one finger drag: pans the map; with a command or a building armed, a
+	-- formation line, an area or the ghost following the finger
+	drag = {
+		{ 0.00, "down", 1, 0.40, 0.40 },
+		{ 0.05, "move", 1, 0.45, 0.45 },
+		{ 0.10, "move", 1, 0.55, 0.50 },
+		{ 0.10, "move", 1, 0.60, 0.50 },
+		{ 0.10, "up", 1, 0.60, 0.50 },
+	},
+	-- hold, then drag: box select on the map, a line of buildings with a ghost
+	holdbox = {
+		{ 0.00, "down", 1, 0.40, 0.40 },
+		{ 0.40, "move", 1, 0.45, 0.45 },
+		{ 0.10, "move", 1, 0.55, 0.55 },
+		{ 0.10, "move", 1, 0.60, 0.60 },
+		{ 0.10, "up", 1, 0.60, 0.60 },
+	},
+	doubletap = {
+		{ 0.00, "down", 1, 0.50, 0.50 },
+		{ 0.06, "up", 1, 0.50, 0.50 },
+		{ 0.10, "down", 1, 0.50, 0.50 },
+		{ 0.06, "up", 1, 0.50, 0.50 },
+	},
+	twist = {
+		{ 0.00, "down", 1, 0.45, 0.50 },
+		{ 0.02, "down", 2, 0.55, 0.50 },
+		{ 0.05, "move", 2, 0.55, 0.58 },
+		{ 0.05, "move", 2, 0.53, 0.65 },
+		{ 0.05, "move", 2, 0.50, 0.70 },
+		{ 0.05, "up", 1, 0.45, 0.50 },
+		{ 0.00, "up", 2, 0.50, 0.70 },
 	},
 	box = {
 		{ 0.00, "down", 1, 0.40, 0.40 },
@@ -318,7 +686,7 @@ function widget:Initialize()
 	timer0 = spGetTimer()
 	cameraOnly = Spring.GetConfigInt("TouchCameraOnly", 0) == 1
 	local ppp = pxPerPoint()
-	gestures = Gestures.new(emit, { slop = 10 * ppp })
+	gestures = Gestures.new(emit, { slop = 10 * ppp }, classify)
 
 	local callins = Script.GetCallInList and Script.GetCallInList() or {}
 	engineHasTouch = callins.TouchDown ~= nil and callins.TouchMove ~= nil and callins.TouchUp ~= nil
@@ -334,7 +702,12 @@ function widget:Initialize()
 	end
 
 	widgetHandler:AddAction("touchsim", runSim, nil, "t")
-	WG.touchInput = { engineHasTouch = engineHasTouch }
+	WG.touchInput = {
+		engineHasTouch = engineHasTouch,
+		-- where a parked build ghost is, for the confirm button
+		ghost = function() return ghostX, ghostY end,
+		haptic = haptic,
+	}
 end
 
 function widget:Shutdown()
@@ -354,29 +727,66 @@ function widget:Shutdown()
 	WG.touchInput = nil
 end
 
+-- a building picked in the build menu leaves the cursor on the menu, so park
+-- its ghost in the middle of the view where it can be seen and dragged
+local lastBuild
+local function watchBuild()
+	local id = activeCmd()
+	local building = id and id < 0 and id or nil
+	if building and building ~= lastBuild then
+		local vsx, vsy = Spring.GetViewGeometry()
+		ghostX, ghostY = vsx * 0.5, vsy * 0.5
+		cursorTo(ghostX, ghostY)
+	elseif not building then
+		ghostX, ghostY = nil, nil
+	end
+	lastBuild = building
+end
+
 function widget:Update()
+	watchBuild()
 	stepSim()
 	if gestures then
 		gestures:update(now())
 	end
 end
 
--- long press feedback: a ring that closes over the first quarter second
-function widget:DrawScreen()
-	if not armX then
-		return
-	end
-	local age = now() - armT
+local function ring(x, y, t, r, g, b)
+	local age = now() - t
 	local ppp = pxPerPoint()
-	local r = (28 - math.min(age / 0.25, 1) * 10) * ppp
-	gl.Color(1, 0.85, 0.3, 0.9)
+	local rad = (28 - math.min(age / 0.25, 1) * 10) * ppp
+	gl.Color(r, g, b, 0.9)
 	gl.LineWidth(2 * ppp)
 	gl.BeginEnd(GL.LINE_LOOP, function()
 		for i = 0, 31 do
 			local a = i / 32 * 2 * math.pi
-			gl.Vertex(armX + math.cos(a) * r, armY + math.sin(a) * r)
+			gl.Vertex(x + math.cos(a) * rad, y + math.sin(a) * rad)
 		end
 	end)
 	gl.LineWidth(1)
+end
+
+-- feedback rings that close over the first quarter second: blue when a hold
+-- is ready to box select (or draw a line of buildings), gold when a long press
+-- gave the context order
+function widget:DrawScreen()
+	if holdX and gestures and gestures.state == "held" then
+		ring(holdX, holdY, holdT, 0.35, 0.75, 1)
+	elseif holdX and gestures and gestures.state ~= "ldrag" then
+		holdX = nil
+	end
+	if armX then
+		ring(armX, armY, armT, 1, 0.85, 0.3)
+	end
+	-- a row of buildings being laid: a square per footprint
+	if row and row.points then
+		local ppp = pxPerPoint()
+		local h = 5 * ppp
+		gl.Color(0.4, 1, 0.45, 0.9)
+		for _, p in ipairs(row.points) do
+			local sx, sy = Spring.WorldToScreenCoords(p[1], p[2], p[3])
+			gl.Rect(sx - h, sy - h, sx + h, sy + h)
+		end
+	end
 	gl.Color(1, 1, 1, 1)
 end

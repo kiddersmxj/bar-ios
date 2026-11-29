@@ -230,174 +230,300 @@ local function run()
 	-- stop the new units so the checks see only our orders
 	Spring.SelectUnitArray({})
 
-	-- 1 tap selects
+	local function hasCmd(u, id)
+		for _, uc in ipairs(cmds(u)) do
+			if uc.id == id then
+				return true
+			end
+		end
+		return false
+	end
+	local function count(list, pred)
+		local n = 0
+		for _, u in ipairs(list) do
+			if pred(u) then n = n + 1 end
+		end
+		return n
+	end
+	local function shown()
+		local tc = WG.touchCommands
+		local list = tc and tc.shown and tc.shown() or {}
+		local set = {}
+		for _, n in ipairs(list) do set[n] = true end
+		return set, table.concat(list, " ")
+	end
+
+	-- BAR saves the camera between games, and the twist test turns it
+	local csr = Spring.GetCameraState()
+	if csr.ry then
+		csr.ry = 0
+		Spring.SetCameraState(csr, 0)
+	end
+
+	-- 1 nothing selected: only the essentials
+	Spring.SelectUnitArray({})
 	lookAt(cx, cz)
 	wait(1)
+	local set0, names0 = shown()
+	check("buttons-none", set0.Army and set0.Builder and not set0.Fight and not set0.Stop, "shown: %s", names0)
+	shot("controls-none")
+
+	-- 2 tap selects
 	local vsx, vsy = vs()
 	local kind, id = Spring.TraceScreenRay(vsx * 0.5, vsy * 0.5)
 	log("centre ray: %s %s", tostring(kind), tostring(id))
-	shot("tap-before")
 	sim("tap")
 	local _, set = selected()
 	check("tap", set[com] == true, "selected %d units, commander %s", #Spring.GetSelectedUnits(), tostring(set[com]))
-	shot("tap-after")
 
-	-- 2 tap on empty ground deselects
-	sim("tap", 0.45, 0.8)
-	check("tap-ground", #Spring.GetSelectedUnits() == 0, "selected %d", #Spring.GetSelectedUnits())
-
-	-- 3 box select around the commander
-	Spring.SelectUnitArray({})
-	shot("box-before")
-	sim("box", 0.40, 0.40, 0.4)
-	shot("box-during")
+	-- 3 the commander's buttons: builder and fighter
 	wait(0.4)
-	_, set = selected()
-	check("box", set[com] == true, "selected %d, commander %s", #Spring.GetSelectedUnits(), tostring(set[com]))
-	shot("box-after")
+	local setC, namesC = shown()
+	check("buttons-commander", setC.Repair and setC.Reclaim and setC.Stop and setC.Deselect and not setC.Army,
+		"shown: %s", namesC)
+	shot("controls-commander")
 
-	-- 4 long press gives the context order (move)
-	Spring.SelectUnitArray({ com })
-	wait(0.3)
-	shot("long-before")
-	sim("long", 0.62, 0.5, 0.52)
-	shot("long-during")
-	wait(0.6)
+	-- 4 with a selection, a tap on the ground is the context order (move)
+	sim("tap", 0.62, 0.45, 0.6)
 	local c = cmds(com)
-	check("long", #c > 0 and c[1].id == CMD.MOVE, "commander has %d commands, first %s", #c, tostring(c[1] and c[1].id))
-	shot("long-after")
+	check("tap-move", #c > 0 and c[1].id == CMD.MOVE and #Spring.GetSelectedUnits() == 1,
+		"commander has %d commands, first %s, still selected %d", #c, tostring(c[1] and c[1].id), #Spring.GetSelectedUnits())
 	Spring.GiveOrderToUnit(com, CMD.STOP, {}, 0)
 
-	-- 5 long press then drag: formation line for the army. The commander
-	-- starts near the west edge, so look further east: BAR's formation widget
-	-- drops a line that starts off the map.
+	-- 5 Deselect button
+	tapButton("Deselect")
+	check("deselect", #Spring.GetSelectedUnits() == 0, "selected %d", #Spring.GetSelectedUnits())
+
+	-- 6 one finger drag pans and selects nothing
+	lookAt(cx, cz)
+	wait(1)
+	local cs0 = Spring.GetCameraState()
+	shot("pan1-before")
+	sim("drag", 0.40, 0.40, 0.8)
+	local cs1 = Spring.GetCameraState()
+	local moved1 = math.sqrt((cs1.px - cs0.px) ^ 2 + (cs1.pz - cs0.pz) ^ 2)
+	check("pan1", moved1 > 20 and #Spring.GetSelectedUnits() == 0, "camera moved %.0f, selected %d",
+		moved1, #Spring.GetSelectedUnits())
+	shot("pan1-after")
+
+	-- 7 hold then drag: box select around the commander
+	lookAt(cx, cz)
+	wait(1)
+	Spring.SelectUnitArray({})
+	sim("holdbox", 0.40, 0.40, 0.55)
+	shot("controls-box-during")
+	wait(0.4)
+	_, set = selected()
+	check("holdbox", set[com] == true, "selected %d, commander %s", #Spring.GetSelectedUnits(), tostring(set[com]))
+
+	-- 8 Box mode: a plain drag boxes instead of panning
+	Spring.SelectUnitArray({})
+	lookAt(cx, cz)
+	wait(0.8)
+	tapButton("Box")
+	cs0 = Spring.GetCameraState()
+	sim("drag", 0.40, 0.40, 0.8)
+	_, set = selected()
+	cs1 = Spring.GetCameraState()
+	check("boxmode", set[com] == true and math.abs(cs1.px - cs0.px) < 1, "selected %d, commander %s",
+		#Spring.GetSelectedUnits(), tostring(set[com]))
+	if WG.touchCommands.boxMode() then
+		WG.touchCommands.setBoxMode(false)
+	end
+
+	-- 9 long press gives the context order (move)
+	Spring.SelectUnitArray({ com })
+	wait(0.3)
+	sim("long", 0.62, 0.5, 0.65)
+	shot("long-during")
+	wait(0.5)
+	c = cmds(com)
+	check("long", #c > 0 and c[1].id == CMD.MOVE, "commander has %d commands, first %s", #c, tostring(c[1] and c[1].id))
+	Spring.GiveOrderToUnit(com, CMD.STOP, {}, 0)
+
+	-- 10 the army's buttons, then Fight armed and dragged: a formation line
 	lookAt(cx + 900, cz)
 	wait(0.8)
 	Spring.SelectUnitArray(army)
-	wait(0.3)
-	logCommands = true
-	sim("line", 0.42, 0.45, 1.2)
-	logCommands = false
-	local targets, distinct = 0, {}
-	for _, u in ipairs(army) do
+	wait(0.4)
+	local setA, namesA = shown()
+	check("buttons-army", setA.Fight and setA.Move and setA.Patrol and setA.Stop and not setA.Repair,
+		"shown: %s", namesA)
+	shot("controls-army")
+	tapButton("Fight")
+	local _, activeID = Spring.GetActiveCommand()
+	check("fight-arm", activeID == CMD.FIGHT, "active command %s", tostring(activeID))
+	local setF, namesF = shown()
+	check("buttons-armed", setF.Cancel and setF.Fight and not setF.Stop, "shown: %s", namesF)
+	shot("controls-fight-armed")
+	sim("drag", 0.42, 0.45, 1.0)
+	local distinct = {}
+	local nf = count(army, function(u)
 		local uc = cmds(u)
-		if uc[1] and uc[1].id == CMD.MOVE then
-			targets = targets + 1
+		if uc[1] and uc[1].id == CMD.FIGHT then
 			distinct[string.format("%.0f,%.0f", uc[1].params[1], uc[1].params[3])] = true
+			return true
 		end
-	end
+	end)
 	local nd = 0
 	for _ in pairs(distinct) do nd = nd + 1 end
-	local c1 = cmds(army[1])
-	check("line", targets == #army and nd > 1, "%d of %d have a move, %d distinct targets, first unit's first command %s",
-		targets, #army, nd, tostring(c1[1] and c1[1].id))
-	shot("line-after")
+	check("fight-line", nf == #army and nd > 1, "%d of %d fight, %d distinct targets", nf, #army, nd)
+	shot("controls-fight-line")
 
-	-- 6 two finger pan: the ground under the start point follows the fingers
+	-- 11 Stop
+	tapButton("Stop")
+	wait(0.3)
+	check("stop", count(army, function(u) return #cmds(u) > 0 end) == 0, "orders cleared")
+
+	-- 12 double tap on a Pawn selects every Pawn on screen
+	Spring.SelectUnitArray({})
+	local ax, _, az = Spring.GetUnitPosition(army[3])
+	lookAt(ax, az)
+	wait(1)
+	local sx, sy = Spring.WorldToScreenCoords(ax, Spring.GetGroundHeight(ax, az) + 8, az)
+	sim("doubletap", sx / vsx, sy / vsy, 0.8)
+	local nsel = #Spring.GetSelectedUnits()
+	check("doubletap", nsel >= #army - 1, "selected %d (army %d)", nsel, #army)
+
+	-- 13 two finger pan
 	Spring.SelectUnitArray({})
 	lookAt(cx, cz)
 	wait(1)
 	local gx0, gz0 = groundAt(0.5, 0.5)
-	local cs0 = Spring.GetCameraState()
-	shot("pan-before")
+	cs0 = Spring.GetCameraState()
 	sim("pan")
 	local gx1, gz1 = groundAt(0.4, 0.5)
-	local cs1 = Spring.GetCameraState()
+	cs1 = Spring.GetCameraState()
 	local drift = (gx0 and gx1) and math.sqrt((gx1 - gx0) ^ 2 + (gz1 - gz0) ^ 2) or -1
 	local moved = math.sqrt((cs1.px - cs0.px) ^ 2 + (cs1.pz - cs0.pz) ^ 2)
-	check("pan", moved > 20 and drift >= 0 and drift < moved * 0.25,
-		"camera moved %.0f, start point drift %.0f", moved, drift)
-	check("pan-no-select", #Spring.GetSelectedUnits() == 0, "selected %d", #Spring.GetSelectedUnits())
-	shot("pan-after")
+	check("pan", moved > 20 and drift >= 0 and drift < moved * 0.25, "camera moved %.0f, start point drift %.0f", moved, drift)
 
-	-- 7 pinch about a point left of centre: that point stays put
+	-- 14 pinch about a point: that point stays put
 	lookAt(cx, cz)
 	wait(1)
 	local px, py = 0.65, 0.5
 	gx0, gz0 = groundAt(px, py)
 	cs0 = Spring.GetCameraState()
-	shot("pinch-before")
 	sim("pinch", px - 0.05, py)
 	cs1 = Spring.GetCameraState()
 	gx1, gz1 = groundAt(px, py)
 	drift = (gx0 and gx1) and math.sqrt((gx1 - gx0) ^ 2 + (gz1 - gz0) ^ 2) or -1
 	local d0 = cs0.dist or cs0.height or 0
 	local d1 = cs1.dist or cs1.height or 0
-	check("pinch", d1 < d0 * 0.8 and drift >= 0 and drift < 60,
-		"camera %s %.0f to %.0f, pinch point drift %.0f", cs0.name, d0, d1, drift)
-	shot("pinch-after")
+	check("pinch", d1 < d0 * 0.8 and drift >= 0 and drift < 60, "camera %s %.0f to %.0f, pinch point drift %.0f", cs0.name, d0, d1, drift)
 
-	-- 8 two finger tap deselects
+	-- 15 twist turns the camera
 	lookAt(cx, cz)
-	wait(0.8)
+	wait(1)
+	cs0 = Spring.GetCameraState()
+	sim("twist", 0.45, 0.5)
+	cs1 = Spring.GetCameraState()
+	check("twist", cs0.ry and cs1.ry and math.abs(cs1.ry - cs0.ry) > 0.2, "ry %.2f to %.2f", cs0.ry or -1, cs1.ry or -1)
+	cs1.ry = cs0.ry
+	Spring.SetCameraState(cs1, 0)
+
+	-- 16 two finger tap deselects
 	Spring.SelectUnitArray({ com })
 	wait(0.3)
 	sim("twotap")
 	check("twotap", #Spring.GetSelectedUnits() == 0, "selected %d", #Spring.GetSelectedUnits())
 
-	-- 9 Fight button arms attack move, the next tap gives it
-	lookAt(cx + 220, cz)
-	wait(0.8)
-	Spring.SelectUnitArray(army)
+	-- 17 build placement: arm a solar, drag the ghost, rotate, confirm
+	lookAt(cx + 300, cz - 200)
+	wait(1)
+	Spring.SelectUnitArray({ com })
+	wait(0.5)
+	local solar = UnitDefNames[side == "cor" and "corsolar" or "armsolar"]
+	local idx = Spring.GetCmdDescIndex(-solar.id)
+	Spring.SetActiveCommand(idx)
+	wait(0.4)
+	local setB, namesB = shown()
+	check("buttons-build", setB.Place and setB.Rotate and setB.Cancel, "shown: %s", namesB)
+	log("ghost: widget at start %s", tostring(WG.touchCommands.widgetAt(0.40 * vsx, 0.35 * vsy)))
+	local cam0 = Spring.GetCameraState()
+	sim("drag", 0.40, 0.35, 0.8)
+	local cam1 = Spring.GetCameraState()
+	local ghostX = WG.touchInput.ghost()
+	check("ghost-drag", ghostX and math.abs(cam1.px - cam0.px) < 1 and not hasCmd(com, -solar.id),
+		"ghost %s, camera moved %.0f, building ordered %s", tostring(ghostX), math.abs(cam1.px - cam0.px), tostring(hasCmd(com, -solar.id)))
+	local f0 = Spring.GetBuildFacing()
+	tapButton("Rotate")
+	local f1 = Spring.GetBuildFacing()
+	check("rotate", f1 ~= f0, "facing %s to %s", tostring(f0), tostring(f1))
+	shot("controls-build-ghost")
+	tapButton("Place")
 	wait(0.3)
-	shot("fight-before")
-	tapButton("Fight")
-	local _, activeID = Spring.GetActiveCommand()
-	check("fight-arm", activeID == CMD.FIGHT, "active command %s", tostring(activeID))
-	shot("fight-armed")
-	sim("tap", 0.3, 0.7, 0.6)
-	local nf = 0
-	for _, u in ipairs(army) do
-		local uc = cmds(u)
-		if uc[1] and uc[1].id == CMD.FIGHT then nf = nf + 1 end
+	check("place", hasCmd(com, -solar.id), "commander has %d commands", #cmds(com))
+	shot("controls-build-placed")
+	Spring.GiveOrderToUnit(com, CMD.STOP, {}, 0)
+	Spring.SetActiveCommand(nil)
+
+	-- 18 line of buildings: hold then drag with the ghost
+	Spring.SelectUnitArray({ com })
+	wait(0.3)
+	local wind = solar -- BAR disables wind turbines on low wind maps such as Red Comet
+	Spring.SetActiveCommand(Spring.GetCmdDescIndex(-wind.id))
+	wait(0.3)
+	local _, windArmed = Spring.GetActiveCommand()
+	log("line: armed %s (wind %d), widget at start %s", tostring(windArmed), -wind.id,
+		tostring(WG.touchCommands.widgetAt(0.35 * vsx, 0.45 * vsy)))
+	logCommands = true
+	sim("line", 0.35, 0.45, 1.2)
+	logCommands = false
+	local nb = 0
+	for _, uc in ipairs(cmds(com)) do
+		if uc.id == -wind.id then nb = nb + 1 end
 	end
-	check("fight", nf == #army, "%d of %d have fight", nf, #army)
-	shot("fight-after")
+	check("line-build", nb >= 2, "%d solar collectors ordered", nb)
+	shot("controls-build-line")
+	Spring.GiveOrderToUnit(com, CMD.STOP, {}, 0)
+	Spring.SetActiveCommand(nil)
 
-	-- 10 Stop button
-	tapButton("Stop")
-	wait(0.3)
-	local busy = 0
-	for _, u in ipairs(army) do
-		if #cmds(u) > 0 then busy = busy + 1 end
-	end
-	check("stop", busy == 0, "%d of %d still have orders", busy, #army)
-
-	-- 11 Build button selects the commander
-	Spring.SelectUnitArray({})
-	wait(0.3)
-	tapButton("Build")
-	_, set = selected()
-	check("build", set[com] == true and #Spring.GetSelectedUnits() == 1, "selected %d, commander %s",
-		#Spring.GetSelectedUnits(), tostring(set[com]))
-	shot("build-after")
-
-	-- 12 Army button selects the armed units
-	Spring.SelectUnitArray({})
-	wait(0.3)
-	tapButton("Army")
-	local sel = Spring.GetSelectedUnits()
-	check("army", #sel >= #army, "selected %d (army %d)", #sel, #army)
-	_, set = selected()
-	check("army-no-commander", not set[com], "commander %s", tostring(set[com]))
-	shot("army-after")
-
-	-- 13 Queue button holds shift, two long presses queue two moves
+	-- 19 Queue holds shift; two taps on the ground queue two moves
 	Spring.SelectUnitArray({ com })
 	lookAt(cx, cz)
 	wait(0.8)
 	tapButton("Queue")
 	local _, _, _, shift = Spring.GetModKeyState()
 	check("queue-on", shift == true, "shift %s", tostring(shift))
-	shot("queue-on")
-	sim("long", 0.62, 0.5, 1.0)
-	sim("long", 0.66, 0.6, 1.0)
+	sim("tap", 0.62, 0.45, 0.6)
+	sim("tap", 0.66, 0.6, 0.6)
 	c = cmds(com)
 	check("queue", #c >= 2, "commander has %d commands", #c)
-	shot("queue-after")
 	tapButton("Queue")
 	_, _, _, shift = Spring.GetModKeyState()
 	check("queue-off", shift == false, "shift %s", tostring(shift))
+	Spring.GiveOrderToUnit(com, CMD.STOP, {}, 0)
+
+	-- 20 control groups: "+" stores the army as group 1, the chip selects it
+	Spring.SelectUnitArray(army)
+	wait(0.4)
+	local px1, py1 = WG.touchCommands.chip("+")
+	if px1 then
+		sim("tap", px1, py1, 0.6)
+	end
+	local g1 = Spring.GetGroupUnits(1) or {}
+	check("group-make", #g1 == #army, "group 1 has %d", #g1)
+	Spring.SelectUnitArray({})
+	wait(0.4)
+	shot("controls-groups")
+	local gx, gy = WG.touchCommands.chip(1)
+	if gx then
+		sim("tap", gx, gy, 0.6)
+	end
+	check("group-select", #Spring.GetSelectedUnits() == #army, "selected %d", #Spring.GetSelectedUnits())
+
+	-- 21 Army and Builder buttons
+	Spring.SelectUnitArray({})
+	wait(0.4)
+	tapButton("Army")
+	_, set = selected()
+	check("army", #Spring.GetSelectedUnits() >= #army and not set[com], "selected %d, commander %s",
+		#Spring.GetSelectedUnits(), tostring(set[com]))
+	Spring.SelectUnitArray({})
+	wait(0.4)
+	tapButton("Builder")
+	check("builder", #Spring.GetSelectedUnits() == 1, "selected %d", #Spring.GetSelectedUnits())
 
 	-- 14 order menu: sizes with the commander selected
 	Spring.SelectUnitArray({ com })

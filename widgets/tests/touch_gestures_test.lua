@@ -81,9 +81,9 @@ do -- long press is a right click; moving afterwards drags it
 	local g = Gestures.new(emit)
 	g:down(1, 100, 100, 0)
 	g:update(0.2)
-	g:update(0.5)
-	g:move(1, 180, 100, 0.6)
-	g:up(1, 180, 100, 0.7)
+	g:update(0.6)
+	g:move(1, 180, 100, 0.7)
+	g:up(1, 180, 100, 0.8)
 	check("long press", kinds(log), "rarm rpress rdrag rrelease")
 end
 
@@ -92,8 +92,8 @@ do -- small wobble during a long press does not cancel it
 	local g = Gestures.new(emit)
 	g:down(1, 100, 100, 0)
 	g:move(1, 110, 104, 0.2)
-	g:update(0.5)
-	g:up(1, 110, 104, 0.6)
+	g:update(0.6)
+	g:up(1, 110, 104, 0.7)
 	check("long press with wobble", kinds(log), "rarm rpress rrelease")
 end
 
@@ -205,9 +205,103 @@ do -- cancel releases a held button
 	local log, emit = recorder()
 	local g = Gestures.new(emit)
 	g:down(1, 100, 100, 0)
-	g:update(0.5)
+	g:update(0.6)
 	g:cancel()
 	check("cancel during long press", kinds(log), "rarm rpress rrelease")
+end
+
+-- profiles from classify (touch_input.lua picks one per touch)
+local MAP = { drag = "pan", hold = "left", long = true }
+local GHOST = { drag = "hover", hold = "left", long = false }
+local ARMED = { drag = "right", long = true }
+
+local function withProfile(p)
+	local log, emit = recorder()
+	return log, Gestures.new(emit, nil, function() return p end)
+end
+
+do -- map: one finger drag pans
+	local log, g = withProfile(MAP)
+	g:down(1, 100, 100, 0)
+	g:move(1, 200, 100, 0.03)
+	g:move(1, 260, 100, 0.06)
+	g:up(1, 260, 100, 0.1)
+	check("map drag pans", kinds(log), "camstart pan pan camend")
+	local e = find(log, "pan")
+	check("pan starts at touch-down", e.args[1] .. "," .. e.args[3], "100,200")
+end
+
+do -- map: hold then drag is a box (left drag from the touch-down point)
+	local log, g = withProfile(MAP)
+	g:down(1, 100, 100, 0)
+	g:update(0.35)
+	g:move(1, 200, 160, 0.4)
+	g:move(1, 220, 180, 0.45)
+	g:up(1, 220, 180, 0.5)
+	check("hold then drag boxes", kinds(log), "holdarm lpress ldrag ldrag lrelease")
+	check("box starts at touch-down", find(log, "lpress").args[1] .. "," .. find(log, "lpress").args[2], "100,100")
+end
+
+do -- map: hold still past the long press gives the right press
+	local log, g = withProfile(MAP)
+	g:down(1, 100, 100, 0)
+	g:update(0.35)
+	g:update(0.6)
+	g:up(1, 100, 100, 0.7)
+	check("map long press", kinds(log), "holdarm rarm rpress rrelease")
+end
+
+do -- map: a short hold then lift is still a tap
+	local log, g = withProfile(MAP)
+	g:down(1, 100, 100, 0)
+	g:update(0.35)
+	g:up(1, 100, 100, 0.4)
+	check("held tap", kinds(log), "holdarm tap")
+end
+
+do -- map: a second finger during a one finger pan becomes a two finger gesture
+	local log, g = withProfile(MAP)
+	g:down(1, 100, 100, 0)
+	g:move(1, 200, 100, 0.05)
+	g:down(2, 400, 100, 0.1)
+	g:move(2, 500, 100, 0.15)
+	g:update(0.15)
+	g:up(2, 500, 100, 0.2)
+	g:up(1, 200, 100, 0.2)
+	check("pan then second finger", kinds(log), "camstart pan camend camstart pan pinch camend")
+end
+
+do -- build ghost: drag moves the cursor only, no press
+	local log, g = withProfile(GHOST)
+	g:down(1, 100, 100, 0)
+	g:move(1, 200, 100, 0.03)
+	g:update(0.5)
+	g:move(1, 240, 100, 0.6)
+	g:up(1, 240, 100, 0.7)
+	check("ghost drag", kinds(log), "")
+	local last
+	for _, e in ipairs(log) do last = e end
+	check("ghost follows", last.kind .. " " .. last.args[1], "hover 240")
+end
+
+do -- build ghost: hold then drag is a left drag (a line of buildings)
+	local log, g = withProfile(GHOST)
+	g:down(1, 100, 100, 0)
+	g:update(0.35)
+	g:update(0.9) -- no long press with a ghost
+	g:move(1, 300, 100, 1.0)
+	g:up(1, 300, 100, 1.1)
+	check("ghost line", kinds(log), "holdarm lpress ldrag lrelease")
+end
+
+do -- armed formation command: drag is a right drag after the grace
+	local log, g = withProfile(ARMED)
+	g:down(1, 100, 100, 0)
+	g:move(1, 200, 100, 0.03)
+	g:update(0.1)
+	g:move(1, 260, 100, 0.12)
+	g:up(1, 260, 100, 0.2)
+	check("armed right drag", kinds(log), "rpress rdrag rdrag rrelease")
 end
 
 if failures > 0 then

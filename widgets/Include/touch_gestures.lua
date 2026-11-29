@@ -7,18 +7,33 @@
 --
 -- Coordinates are Lua screen pixels (origin bottom left), times are seconds.
 --
+-- What a one finger touch does depends on where it lands and what is armed, so
+-- at touch-down the recogniser asks classify(x, y) for a profile:
+--   drag   what moving the finger does at once:
+--            "pan"    move the camera (the map, nothing armed)
+--            "left"   left drag after the grace period (menus, sliders, the
+--                     minimap, area commands)
+--            "right"  right drag after the grace period (formation lines for
+--                     an armed move, fight or patrol)
+--            "hover"  move the cursor only (a build ghost follows the finger)
+--   hold   what moving after a still hold of holdTime does: "left" (box
+--          select on the map, a line of buildings with a build armed) or nil
+--   long   true: still for longPress gives a right press (the context order)
+-- With no classify every touch gets { drag = "left", long = true }.
+--
 -- Emitted events, as emit(kind, ...):
 --   "hover", x, y            move the cursor without pressing
---   "tap", x, y              left click (press and release)
+--   "tap", x, y              a touch that ended without moving
+--   "holdarm", x, y          still for holdTime: the next move is a hold drag
 --   "lpress", x, y           left button down (start of a drag)
 --   "ldrag", x, y            left button held, moved
 --   "lrelease", x, y         left button up
 --   "rarm", x, y             long press threshold reached (draw feedback)
---   "rpress", x, y           right button down (long press)
+--   "rpress", x, y           right button down (long press, or a right drag)
 --   "rdrag", x, y            right button held, moved (formation line)
 --   "rrelease", x, y         right button up
---   "camstart", cx, cy       two finger camera gesture begins
---   "pan", x0, y0, x1, y1    two finger centroid moved from x0,y0 to x1,y1
+--   "camstart", cx, cy       camera gesture begins (one finger pan or two fingers)
+--   "pan", x0, y0, x1, y1    the finger, or the two finger centroid, moved
 --   "pinch", scale, cx, cy   finger spread changed by factor scale (>1 = apart)
 --   "twist", radians, cx, cy finger pair rotated (counter clockwise positive)
 --   "camend"                 camera gesture over
@@ -31,16 +46,20 @@ local sqrt, atan2, pi = math.sqrt, math.atan2, math.pi
 
 local DEFAULTS = {
 	slop = 18 * 3,          -- px a finger may wander and still count as still (18 pt at 3x)
-	longPress = 0.45,       -- s held still before it becomes a right press
+	holdTime = 0.30,        -- s held still before a drag becomes the hold drag (box select)
+	longPress = 0.55,       -- s held still before it becomes a right press
 	twoFingerGrace = 0.09,  -- s to wait for a second finger before a one finger drag starts
 	twoTapMaxTime = 0.30,   -- s both fingers may be down for a two finger tap
 	twistDeadzone = 0.12,   -- rad of rotation before twist starts reporting
 	pinchDeadzone = 0.06,   -- fraction of spread change before pinch starts reporting
 }
 
-function Gestures.new(emit, config)
+local LEGACY = { drag = "left", long = true }
+
+function Gestures.new(emit, config, classify)
 	local self = setmetatable({}, Gestures)
 	self.emit = emit
+	self.classify = classify
 	self.cfg = {}
 	for k, v in pairs(DEFAULTS) do
 		self.cfg[k] = (config and config[k] ~= nil) and config[k] or v
@@ -103,23 +122,45 @@ function Gestures:down(id, x, y, t)
 	self.fingers[id] = { x = x, y = y, x0 = x, y0 = y, t0 = t }
 	self.count = self.count + 1
 
-	if self.state == "idle" then
+	local st = self.state
+	if st == "idle" then
 		self.state = "pending"
 		self.primary = id
 		self.moved = false
+		self.held = false
+		self.profile = (self.classify and self.classify(x, y)) or LEGACY
 		self.emit("hover", x, y)
-	elseif self.state == "pending" and self.count == 2 then
+	elseif self.count == 2 and (st == "pending" or st == "held") then
 		self:startCamera(t)
+	elseif self.count == 2 and st == "pan1" then
+		-- a one finger pan turns into a two finger camera gesture
+		self.emit("camend")
+		self:startCamera(t)
+		self.camMoved = true -- not a two finger tap
 	end
 	-- a finger landing during a drag, a right hold, a camera gesture or the
 	-- wait-for-lift state changes nothing
 end
 
-function Gestures:startLeftDrag()
+function Gestures:startDrag(button)
 	local f = self.fingers[self.primary]
-	self.state = "ldrag"
-	self.emit("lpress", f.x0, f.y0)
-	self.emit("ldrag", f.x, f.y)
+	if button == "right" then
+		self.state = "rhold"
+		self.emit("rpress", f.x0, f.y0)
+		self.emit("rdrag", f.x, f.y)
+	else
+		self.state = "ldrag"
+		self.emit("lpress", f.x0, f.y0)
+		self.emit("ldrag", f.x, f.y)
+	end
+end
+
+function Gestures:startPan()
+	local f = self.fingers[self.primary]
+	self.state = "pan1"
+	self.emit("camstart", f.x0, f.y0)
+	self.emit("pan", f.x0, f.y0, f.x, f.y)
+	self.panX, self.panY = f.x, f.y
 end
 
 function Gestures:move(id, x, y, t)
@@ -129,16 +170,28 @@ function Gestures:move(id, x, y, t)
 	end
 	f.x, f.y = x, y
 	local st = self.state
+	local p = self.profile
 
-	if st == "pending" and id == self.primary then
+	if (st == "pending" or st == "held") and id == self.primary then
 		if not self.moved and dist(f.x0, f.y0, x, y) > self.cfg.slop then
 			self.moved = true
 		end
-		if self.moved and t - f.t0 >= self.cfg.twoFingerGrace then
-			self:startLeftDrag()
+		if not self.moved then
+			self.emit("hover", x, y)
+		elseif st == "held" then
+			self:startDrag(p.hold)
+		elseif p.drag == "pan" then
+			self:startPan()
+		elseif p.drag == "hover" then
+			self.emit("hover", x, y)
+		elseif t - f.t0 >= self.cfg.twoFingerGrace then
+			self:startDrag(p.drag)
 		else
 			self.emit("hover", x, y)
 		end
+	elseif st == "pan1" and id == self.primary then
+		self.emit("pan", self.panX, self.panY, x, y)
+		self.panX, self.panY = x, y
 	elseif st == "ldrag" and id == self.primary then
 		self.emit("ldrag", x, y)
 	elseif st == "rhold" and id == self.primary then
@@ -197,8 +250,27 @@ function Gestures:up(id, x, y, t)
 	end
 	local st = self.state
 
-	if st == "pending" and id == self.primary then
-		self.emit("tap", f.x0, f.y0)
+	if (st == "pending" or st == "held") and id == self.primary then
+		if not self.moved then
+			self.emit("tap", f.x0, f.y0)
+		elseif st == "held" then
+			self:startDrag(self.profile.hold)
+			self.emit(self.state == "ldrag" and "lrelease" or "rrelease", f.x, f.y)
+		elseif self.profile.drag == "pan" then
+			self:startPan()
+			self.emit("camend")
+		elseif self.profile.drag ~= "hover" then
+			-- moved past slop and lifted inside the grace: a flick, still a drag
+			self:startDrag(self.profile.drag)
+			if self.state == "ldrag" then
+				self.emit("lrelease", f.x, f.y)
+			else
+				self.emit("rrelease", f.x, f.y)
+			end
+		end
+		self.state = "lift"
+	elseif st == "pan1" and id == self.primary then
+		self.emit("camend")
 		self.state = "lift"
 	elseif st == "ldrag" and id == self.primary then
 		self.emit("lrelease", f.x, f.y)
@@ -229,29 +301,36 @@ function Gestures:up(id, x, y, t)
 	end
 end
 
--- call every frame: long press, the deferred drag start and the camera pair
--- are all handled here
+-- call every frame: hold, long press, the deferred drag start and the camera
+-- pair are all handled here
 function Gestures:update(t)
-	if self.state == "camera" and self.camDirty then
+	local st = self.state
+	if st == "camera" and self.camDirty then
 		self.camDirty = false
 		self:cameraMove()
 		return
 	end
-	if self.state ~= "pending" then
+	if st ~= "pending" and st ~= "held" then
 		return
 	end
 	local f = self.fingers[self.primary]
 	if not f then
 		return
 	end
+	local p = self.profile
 	if self.moved then
-		if t - f.t0 >= self.cfg.twoFingerGrace then
-			self:startLeftDrag()
+		if st == "pending" and (p.drag == "left" or p.drag == "right") and t - f.t0 >= self.cfg.twoFingerGrace then
+			self:startDrag(p.drag)
 		end
-	elseif t - f.t0 >= self.cfg.longPress then
+		return
+	end
+	if p.long and t - f.t0 >= self.cfg.longPress then
 		self.state = "rhold"
 		self.emit("rarm", f.x, f.y)
 		self.emit("rpress", f.x, f.y)
+	elseif st == "pending" and p.hold and t - f.t0 >= self.cfg.holdTime then
+		self.state = "held"
+		self.emit("holdarm", f.x, f.y)
 	end
 end
 
@@ -263,7 +342,7 @@ function Gestures:cancel()
 		self.emit("lrelease", f.x, f.y)
 	elseif st == "rhold" and f then
 		self.emit("rrelease", f.x, f.y)
-	elseif st == "camera" then
+	elseif st == "camera" or st == "pan1" then
 		self.emit("camend")
 	end
 	self.fingers = {}
