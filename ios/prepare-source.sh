@@ -1,7 +1,7 @@
 #!/bin/bash
 # Make the iOS engine source tree ~/build/bar/ios/recoil: a clean export of the
 # shared checkout's HEAD and submodules (never its working tree, which other work
-# patches), as a local git repo, with patches/recoil/0*.patch applied and committed, ios-*.patch, touch-*.patch and mem-*.patch applied on top.
+# patches), as a local git repo, with patches/recoil/0*.patch applied and committed, ios-*.patch, touch-*.patch, mem-*.patch and astc-*.patch applied on top.
 #   prepare-source.sh PATCH_DIR
 # DST picks another tree (the graphical build uses ~/build/bar/ios/recoil-gfx).
 set -eu
@@ -28,3 +28,5 @@ for p in "$PATCHES"/ios-*.patch; do [ -e "$p" ] || continue; git apply "$p"; ech
 for p in "$PATCHES"/touch-*.patch; do [ -e "$p" ] || continue; git apply "$p"; echo "applied $(basename "$p")"; done
 # Memory savings for phones (TextureDetail), also uncommitted.
 for p in "$PATCHES"/mem-*.patch; do [ -e "$p" ] || continue; git apply "$p"; echo "applied $(basename "$p")"; done
+# ASTC textures in DDS files (BAR Mobile Textures), after mem-* whose TextureDetail code it changes.
+for p in "$PATCHES"/astc-*.patch; do [ -e "$p" ] || continue; git apply "$p"; echo "applied $(basename "$p")"; done

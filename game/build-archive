@@ -33,9 +33,10 @@ return {{
 	shortGame = "BYAR",
 	mutator = "Mobile",
 	modtype = 1,
+	-- The engine expands the last entry first, so textures listed after BAR win.
 	depend = {{
 		"Beyond All Reason {bar}",
-	}},
+{textures}	}},
 }}
 """
 
@@ -76,6 +77,18 @@ def override_files(root):
     return sorted(out)
 
 
+def textures_depend(textures, bar):
+    """The BAR Mobile Textures depend line (content/astc/build-textures). It goes
+    after BAR: CArchiveScanner::GetAllArchivesUsedBy pushes each dependency to the
+    front of its queue, so the last one is loaded first and its ASTC textures hide
+    BAR's DXT ones. Empty when TEXTURES_VERSION is."""
+    if not textures:
+        return ""
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", textures):
+        sys.exit(f"build-archive: bad textures version {textures!r}")
+    return f'\t\t"BAR Mobile Textures {textures} ({bar})",\n'
+
+
 def add(z, arcname, data):
     info = zipfile.ZipInfo(arcname, STAMP)
     info.compress_type = zipfile.ZIP_DEFLATED
@@ -89,6 +102,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bar-version", default=conf.get("BAR_VERSION"))
     ap.add_argument("--mobile-version", default=conf.get("MOBILE_VERSION"))
+    ap.add_argument("--textures-version", default=conf.get("TEXTURES_VERSION", ""))
     ap.add_argument("--widgets", default=os.path.join(REPO, "widgets"))
     ap.add_argument("--out", default=os.path.join(REPO, "build", "game"))
     args = ap.parse_args()
@@ -106,7 +120,8 @@ def main():
     tmp = path + ".tmp"
     with zipfile.ZipFile(tmp, "w") as z:
         add(z, "modinfo.lua",
-            MODINFO.format(mobile=args.mobile_version, bar=args.bar_version))
+            MODINFO.format(mobile=args.mobile_version, bar=args.bar_version,
+                           textures=textures_depend(args.textures_version, args.bar_version)))
         for arcname, full in files:
             with open(full, "rb") as f:
                 add(z, arcname, f.read())
