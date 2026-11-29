@@ -1,0 +1,24 @@
+diff --git a/src/gallium/drivers/zink/zink_kopper.c b/src/gallium/drivers/zink/zink_kopper.c
+index 627e65f..939ecb3 100644
+--- a/src/gallium/drivers/zink/zink_kopper.c
++++ b/src/gallium/drivers/zink/zink_kopper.c
+@@ -339,6 +339,19 @@ kopper_CreateSwapchain(struct zink_screen *screen, struct kopper_displaytarget *
+    }
+    cswap->scci.presentMode = cdt->present_mode;
+    cswap->scci.minImageCount = cdt->caps.minImageCount;
++#ifdef VK_USE_PLATFORM_METAL_EXT
++   /* MoltenVK reports 2 as the minimum for FIFO, which makes the CAMetalLayer
++    * hold 2 drawables: one on screen, one drawing, so the CPU cannot start a
++    * frame until the last one is displayed. Ask for 3 (ZINK_SWAPCHAIN_IMAGES
++    * overrides) within what the surface allows.
++    */
++   if (cdt->type == KOPPER_METAL) {
++      unsigned want = debug_get_num_option("ZINK_SWAPCHAIN_IMAGES", 3);
++      if (cdt->caps.maxImageCount)
++         want = MIN2(want, cdt->caps.maxImageCount);
++      cswap->scci.minImageCount = MAX2(cswap->scci.minImageCount, want);
++   }
++#endif
+    cswap->scci.preTransform = cdt->caps.currentTransform;
+    if (cdt->formats[1])
+       cswap->scci.pNext = &cdt->format_list;

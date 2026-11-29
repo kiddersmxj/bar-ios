@@ -5,6 +5,7 @@
 //
 //   clang -dynamiclib -O2 -o libbcmask.dylib bcmask.c
 //   VK_DRIVER_FILES=.../bcmask_icd.json, BCMASK_DRIVER=/opt/homebrew/lib/libMoltenVK.dylib
+//   BCMASK_SWAP_IMAGES=N asks every swapchain for N images (graphics.md, Drawable wait)
 #include <dlfcn.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -22,6 +23,9 @@ static PFN_vkGetPhysicalDeviceFormatProperties real_fmt;
 static PFN_vkGetPhysicalDeviceFormatProperties2 real_fmt2;
 static PFN_vkGetPhysicalDeviceImageFormatProperties real_ifmt;
 static PFN_vkGetPhysicalDeviceImageFormatProperties2 real_ifmt2;
+static PFN_vkGetDeviceProcAddr real_gdpa;
+static PFN_vkCreateSwapchainKHR real_swap;
+static int swapImages;
 
 static void load(void)
 {
@@ -32,7 +36,9 @@ static void load(void)
 	real_gipa = (gipa_t)dlsym(h, "vk_icdGetInstanceProcAddr");
 	real_gpdpa = (gipa_t)dlsym(h, "vk_icdGetPhysicalDeviceProcAddr");
 	real_negotiate = (negotiate_t)dlsym(h, "vk_icdNegotiateLoaderICDInterfaceVersion");
-	fprintf(stderr, "bcmask: BC formats hidden\n");
+	const char *n = getenv("BCMASK_SWAP_IMAGES");
+	swapImages = n ? atoi(n) : 0;
+	fprintf(stderr, "bcmask: BC formats hidden, swapchain images %d (0: as asked)\n", swapImages);
 }
 
 static int is_bc(VkFormat f) { return f >= VK_FORMAT_BC1_RGB_UNORM_BLOCK && f <= VK_FORMAT_BC7_SRGB_BLOCK; }
@@ -61,6 +67,24 @@ static VkResult VKAPI_CALL ifmt2(VkPhysicalDevice pd, const VkPhysicalDeviceImag
                                  VkImageFormatProperties2 *p)
 { return is_bc(i->format) ? VK_ERROR_FORMAT_NOT_SUPPORTED : real_ifmt2(pd, i, p); }
 
+static VkResult VKAPI_CALL swap(VkDevice d, const VkSwapchainCreateInfoKHR *ci,
+                                const VkAllocationCallbacks *a, VkSwapchainKHR *sc)
+{
+	VkSwapchainCreateInfoKHR c = *ci;
+	if (swapImages > 0) c.minImageCount = swapImages;
+	fprintf(stderr, "bcmask: swapchain %ux%u, present mode %d, images asked %u, made with %u\n",
+	        ci->imageExtent.width, ci->imageExtent.height, ci->presentMode, ci->minImageCount, c.minImageCount);
+	return real_swap(d, &c, a, sc);
+}
+static PFN_vkVoidFunction VKAPI_CALL gdpa(VkDevice d, const char *name)
+{
+	if (!strcmp(name, "vkCreateSwapchainKHR")) {
+		if (!real_swap) real_swap = (PFN_vkCreateSwapchainKHR)real_gdpa(d, name);
+		return real_swap ? (PFN_vkVoidFunction)swap : NULL;
+	}
+	return real_gdpa(d, name);
+}
+
 #define WRAP(n, fn, real) if (!strcmp(name, n) || !strcmp(name, n "KHR")) { \
 	if (!real) real = (void *)orig(inst, n); if (!real) real = (void *)orig(inst, n "KHR"); \
 	return real ? (PFN_vkVoidFunction)fn : NULL; }
@@ -70,6 +94,8 @@ static PFN_vkVoidFunction wrap(gipa_t orig, VkInstance inst, const char *name)
 	WRAP("vkGetPhysicalDeviceFeatures2", feat2, real_feat2)
 	WRAP("vkGetPhysicalDeviceFormatProperties2", fmt2, real_fmt2)
 	WRAP("vkGetPhysicalDeviceImageFormatProperties2", ifmt2, real_ifmt2)
+	if (!strcmp(name, "vkGetDeviceProcAddr")) { real_gdpa = (void *)orig(inst, name); return real_gdpa ? (PFN_vkVoidFunction)gdpa : NULL; }
+	if (!strcmp(name, "vkCreateSwapchainKHR")) { real_swap = (void *)orig(inst, name); return real_swap ? (PFN_vkVoidFunction)swap : NULL; }
 	if (!strcmp(name, "vkGetPhysicalDeviceFeatures")) { real_feat = (void *)orig(inst, name); return (PFN_vkVoidFunction)feat; }
 	if (!strcmp(name, "vkGetPhysicalDeviceFormatProperties")) { real_fmt = (void *)orig(inst, name); return (PFN_vkVoidFunction)fmt; }
 	if (!strcmp(name, "vkGetPhysicalDeviceImageFormatProperties")) { real_ifmt = (void *)orig(inst, name); return (PFN_vkVoidFunction)ifmt; }
