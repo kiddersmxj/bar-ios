@@ -1,0 +1,18 @@
+diff --git a/rts/Rendering/GlobalRendering.cpp b/rts/Rendering/GlobalRendering.cpp
+index 75cd716..c460866 100644
+--- a/rts/Rendering/GlobalRendering.cpp
++++ b/rts/Rendering/GlobalRendering.cpp
+@@ -587,7 +587,13 @@ bool CGlobalRendering::CreateWindowAndContext(const char* title)
+ 	if ((glContext = CreateGLContext(minCtx)) == nullptr)
+ 		return false;
+ 
++#if defined(__APPLE__) && !defined(HEADLESS)
++	// Resolve GL through SDL so a GL provider other than OpenGL.framework
++	// (Mesa zink via EGL) can be used; glad would otherwise dlopen Apple GL.
++	gladLoadGLLoader(reinterpret_cast<GLADloadproc>(SDL_GL_GetProcAddress));
++#else
+ 	gladLoadGL();
++#endif
+ 	GLX::Load(sdlWindow);
+ 
+ 	if (!CheckGLContextVersion(minCtx)) {
