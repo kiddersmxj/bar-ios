@@ -1,7 +1,7 @@
 -- BAR Mobile copy of BAR's luaintro/springconfig.lua (test-32096-66fbac2). It hides
 -- BAR's file, so diff it against each new BAR release. Changes, all marked "BAR Mobile":
--- the projectile atlas size, the reflection cubemap and bumpwater reflection sizes and
--- fontconfig are left to the phone profile instead of being forced (docs/graphics.md).
+-- the projectile atlas is set to 4096; the reflection cubemap and bumpwater reflection
+-- sizes and fontconfig are left to the phone profile (docs/graphics.md).
 --------------------------------------------------------------------------------------------
 --- set some spring settings before the game/engine is really loaded yet
 --------------------------------------------------------------------------------------------
@@ -29,13 +29,11 @@ Spring.SetConfigFloat("unitSunMult", 1.0)
 Spring.SetConfigFloat("unitExposureMult", 1.0)
 Spring.SetConfigFloat("modelGamma", 1.0)
 
--- BAR Mobile: BAR forces an 8192 projectile atlas here. Phones use 4096: 8192 cost
--- 460 MB at full TextureDetail, and 2048 fails to pack (the load stops). Raised to 4096
--- when lower, since installs made before 0.4 have 2048 in their settings file.
-if tonumber(Spring.GetConfigInt("MaxTextureAtlasSizeX", 0) or 0) < 4096 or tonumber(Spring.GetConfigInt("MaxTextureAtlasSizeY", 0) or 0) < 4096 then
-	Spring.SetConfigInt("MaxTextureAtlasSizeX", 4096)
-	Spring.SetConfigInt("MaxTextureAtlasSizeY", 4096)
-end
+-- BAR Mobile: BAR forces an 8192 projectile atlas here. Phones use 4096, always: 8192
+-- cost 460 MB at full TextureDetail, 2048 fails to pack (the load stops), and settings
+-- files written by BAR before 0.6 already hold 8192.
+Spring.SetConfigInt("MaxTextureAtlasSizeX", 4096)
+Spring.SetConfigInt("MaxTextureAtlasSizeY", 4096)
 
 -- Sets necessary spring configuration parameters, so shaded units look the way they should (pbr gadget also does this)
 Spring.SetConfigInt("CubeTexGenerateMipMaps", 1)
