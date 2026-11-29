@@ -137,7 +137,10 @@ enum MemoryFile {
         let t = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "bar.memfile"))
         t.schedule(deadline: .now(), repeating: .seconds(1))
         t.setEventHandler {
-            let line = "\(AppInfo.footprintMB()) \(AppInfo.availableMemoryMB())\n"
+            // Third field: frames presented so far (perf_bench.lua turns it into presents
+            // per second). Readers that take the first two numbers are unaffected.
+            let presents = Int(bar_display_frames())  // 0 in the headless build
+            let line = "\(AppInfo.footprintMB()) \(AppInfo.availableMemoryMB()) \(presents)\n"
             try? Data(line.utf8).write(to: url, options: .atomic)
         }
         t.resume()

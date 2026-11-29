@@ -117,6 +117,13 @@ struct EngineLaunch {
         unsetenv("SPRING_WRITEDIR")
         // The engine adds the working directory as a data dir; make it the write dir, not "/".
         fm.changeCurrentDirectoryPath(AppPaths.writeDir.path)
+        // Test hook: `-BarDemo FILE` (a path in the write dir, or absolute) plays that demo
+        // instead of joining. Used by scripts/perf-run.sh (docs/ios-app.md, Performance runs).
+        if let demo = UserDefaults.standard.string(forKey: "BarDemo"), !demo.isEmpty {
+            let path = demo.hasPrefix("/") ? demo : AppPaths.writeDir.appendingPathComponent(demo).path
+            AppLog.write("demo playback: \(path)")
+            return [Engines.linked.name, "--write-dir", AppPaths.writeDir.path, path]
+        }
         return [Engines.linked.name, "--write-dir", AppPaths.writeDir.path, AppPaths.startScript.path]
     }
 }
