@@ -1,11 +1,12 @@
-# BAR Mobile Textures and the mobile maps: ASTC copies of DXT textures, built and
-# deployed on the game host as the deploy user (docs/graphics.md, "BC textures on iPhone"). No root.
+# Texture overlays: ASTC copies of the DXT textures of BAR and of each map, built and
+# deployed on the game host as the deploy user (docs/graphics.md, "Cross-play textures"). No root.
+# Phones load them beside the original archives; PCs never do.
 HOST ?= game-host
 WORK ?= build/bar-astc
 DEST ?= /opt/bar/data/games
 MAPS ?= red_comet_remake_1.8 quicksilver_remake_1.24 fallendell_v4
-# game-host has no 7z, so the maps are unpacked here (needs 7z) and copied over
-LOCALSRC ?= /tmp/bar-mapsrc
+# game-host has no 7z, so the maps are unpacked here (needs 7z, not in /tmp: tmpfs) and copied over
+LOCALSRC ?= $(HOME)/build/bar-scratch/astc-mapsrc
 ASTCENC_TAG ?= 5.7.1
 BCDEC_COMMIT ?= 80859ed3b7afb1c527a2a99d70c61457bea72d0c
 # The heavy steps run in the test slot on the host: capped, one at a time.
@@ -25,7 +26,7 @@ tools:
 	  && g++ -O2 -std=c++17 -mavx2 -mf16c -mpopcnt -msse4.1 -Isrc/bcdec -Isrc/astc-encoder/Source \
 	       -o ddsastc ddsastc.cpp astcenc-build/Source/libastcenc-avx2-static.a -lpthread'
 
-# Writes $(WORK)/out/bar-mobile-textures-<TEXTURES_VERSION>-<BAR_VERSION>.sdz
+# Writes $(WORK)/out/bar-<BAR_VERSION>-astc.sdz, the overlay "Beyond All Reason <BAR_VERSION> ASTC"
 textures:
 	scp build-textures $(HOST):$(WORK)/repo/content/astc/
 	scp ../../game/mobile.conf $(HOST):$(WORK)/repo/game/
@@ -33,9 +34,9 @@ textures:
 
 # The manifest lists every archive in games/, so phones fetch it on next launch.
 deploy: textures
-	ssh $(HOST) 'cp $$(python3 -I $(WORK)/repo/content/astc/build-textures | head -1) $(DEST)/ && chmod 640 $(DEST)/bar-mobile-textures-* && ls -l $(DEST)'
+	ssh $(HOST) 'f=$$(python3 -I $(WORK)/repo/content/astc/build-textures | head -1) && cp $$f $(DEST)/ && chmod 640 $(DEST)/$$(basename $$f) && ls -l $(DEST)'
 
-# Mobile maps: <map>_mobile.sdz in $(WORK)/out, from the maps in $(DEST)/../maps.
+# Map overlays: <map>_astc.sdz in $(WORK)/out, from the maps in $(DEST)/../maps.
 maps:
 	rm -rf $(LOCALSRC) && mkdir -p $(LOCALSRC)/sd7
 	for m in $(MAPS); do scp -q $(HOST):$(DEST)/../maps/$$m.sd7 $(LOCALSRC)/sd7/ \
@@ -46,6 +47,7 @@ maps:
 	ssh $(HOST) '$(SLOT) astc-maps -- python3 -I $(WORK)/repo/content/astc/build-maps --src $(WORK)/mapsrc'
 	rm -rf $(LOCALSRC)
 
-# The manifest lists every archive in maps/, so phones and PCs fetch them on next launch.
+# Overlays go in games/ (they are modinfo archives, not maps); the manifest lists
+# every archive there, so phones fetch them on next launch.
 deploy-maps: maps
-	ssh $(HOST) 'for m in $(MAPS); do cp $(WORK)/out/$${m}_mobile.sdz $(DEST)/../maps/ && chmod 640 $(DEST)/../maps/$${m}_mobile.sdz; done; ls -l $(DEST)/../maps'
+	ssh $(HOST) 'for m in $(MAPS); do cp $(WORK)/out/$${m}_astc.sdz $(DEST)/ && chmod 640 $(DEST)/$${m}_astc.sdz; done; ls -l $(DEST)'
