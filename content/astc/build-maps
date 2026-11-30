@@ -78,7 +78,9 @@ def archive_checksum(path):
                 m = entry.search(f.read())
         except OSError:
             continue
-        if m and m.group(1) == mtime:
+        # An engine that never opened the archive writes 128 zeros; such an overlay
+        # was left off by every engine ("made for 0000000000000000", 2026-11-30).
+        if m and m.group(1) == mtime and m.group(2).strip("0"):
             return m.group(2)
     print(f"build-maps: no archive cache has {name} at mtime {mtime}; overlay matched by name only", file=sys.stderr)
     return ""
