@@ -15,6 +15,7 @@
 --   settle=8            seconds after reaching a segment before measuring
 --   seg=NAME,FRAME,SECONDS,CAMERA   CAMERA is overview, base or fight; in frame order
 --   quit=1              end the engine when the last segment is done
+--   speed=2             live mode only: play at this speed (a demo at 2x for a long run)
 --
 -- Output: LuaUI/Config/bar-perf.log in the write dir (one line a second, key=value), and the
 -- same lines in infolog.txt with the prefix "[perf]" when the file cannot be written.
@@ -253,7 +254,7 @@ function widget:Initialize()
 	for i, s in ipairs(plan.segs) do
 		out(string.format("plan seg=%s frame=%d secs=%d cam=%s", s.name, s.frame, s.secs, s.cam))
 	end
-	if plan.mode == "demo" then setSpeed(1) end
+	if plan.mode == "demo" then setSpeed(1) elseif tonumber(plan.speed) then setSpeed(tonumber(plan.speed)) end
 end
 
 function widget:DrawScreen()

@@ -1,6 +1,6 @@
 -- mem_log.lua: test widget for the phone memory budget (docs/graphics.md).
 -- Every 2 s writes one line to LuaUI/Config/bar-memlog.txt:
--- frame units features luaui_kb all_kb unsynced_kb synced_kb
+-- frame units features luaui_kb all_kb unsynced_kb synced_kb projectiles
 function widget:GetInfo()
 	return { name = "Mem Log", desc = "Lua heap and object counts for the memory budget", layer = 0, enabled = true }
 end
@@ -18,8 +18,9 @@ function widget:Update()
 	last = now
 	if not f then return end
 	local own, _, all, _, uns, _, syn = Spring.GetLuaMemUsage()
-	f:write(string.format("%d %d %d %d %d %d %d\n", Spring.GetGameFrame(), #Spring.GetAllUnits(), #Spring.GetAllFeatures(),
-		own, all, uns, syn))
+	local proj = Spring.GetProjectilesInRectangle(0, 0, Game.mapSizeX, Game.mapSizeZ)
+	f:write(string.format("%d %d %d %d %d %d %d %d\n", Spring.GetGameFrame(), #Spring.GetAllUnits(), #Spring.GetAllFeatures(),
+		own, all, uns, syn, proj and #proj or -1))
 	f:flush()
 	-- one screenshot in each bench segment, to check the world still draws
 	local fr = Spring.GetGameFrame()

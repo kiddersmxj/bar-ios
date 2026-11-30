@@ -37,7 +37,7 @@ def lua_at(name, frame):
     try:
         for l in open(name + ".lua"):
             p = l.split()
-            if len(p) == 7 and int(p[0]) <= frame:
+            if len(p) >= 7 and int(p[0]) <= frame:
                 best = p
     except OSError:
         pass
