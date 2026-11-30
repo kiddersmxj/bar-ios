@@ -41,6 +41,32 @@ enum AppInfo {
         }
         return kr == KERN_SUCCESS ? Int(info.phys_footprint / 1_048_576) : -1
     }
+
+    /// iOS's thermal state: nominal, fair, serious or critical. From serious on, iOS
+    /// lowers CPU and GPU clocks, and in lockstep the slowest phone sets the game's pace.
+    static func thermalState() -> String {
+        switch ProcessInfo.processInfo.thermalState {
+        case .nominal: return "nominal"
+        case .fair: return "fair"
+        case .serious: return "serious"
+        case .critical: return "critical"
+        @unknown default: return "unknown"
+        }
+    }
+}
+
+/// Logs every change of the thermal state, so app.log puts it next to the FPS lines.
+enum ThermalWatch {
+    private static var observer: NSObjectProtocol?
+
+    static func start() {
+        guard observer == nil else { return }
+        AppLog.write("thermal \(AppInfo.thermalState())")
+        observer = NotificationCenter.default.addObserver(
+            forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: nil) { _ in
+            AppLog.write("thermal now \(AppInfo.thermalState()), memory \(AppInfo.footprintMB()) MB")
+        }
+    }
 }
 
 /// Files the app and engine use, laid out as docs/content.md says:
@@ -112,6 +138,12 @@ enum Settings {
     }
     /// Test hook: join with the remembered settings as soon as the join screen shows.
     static var autoJoin: Bool { d.bool(forKey: "BarAutoJoin") }
+    /// Test hook: with autoJoin, games to play in one launch (`-BarRepeat 2`), each after
+    /// the last one's engine has returned (docs/ios-app.md, Playing again).
+    static var repeatGames: Int { max(1, d.integer(forKey: "BarRepeat")) }
+    static var repeatDelay: TimeInterval {
+        let v = d.double(forKey: "BarRepeatDelay"); return v > 0 ? v : 20
+    }
     /// Where this phone's push token goes (Push.swift): the content server, which takes
     /// `POST v1/push-token` for the lobby's invites (docs/ios-app.md). `-BarLobbyURL ""`
     /// turns it off.

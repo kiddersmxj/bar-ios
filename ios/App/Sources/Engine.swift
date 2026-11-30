@@ -74,7 +74,10 @@ final class GraphicalEngine: GameEngine {
             scale = Double(UIScreen.main.nativeScale)
         }
         bar_display_attach(Unmanaged.passUnretained(layer).toOpaque(), Int32(size.width), Int32(size.height), scale)
-        return callEngineMain(arguments)
+        let code = callEngineMain(arguments)
+        // The old layer's surface goes, so the next game can draw into a new one.
+        bar_display_detach()
+        return code
     }
 }
 
@@ -159,24 +162,31 @@ struct EngineLaunch {
     }
 }
 
-/// Runs the engine once per process. A second start in the same process is untested:
-/// the engine keeps global state past its own shutdown (static pools, the SDL and EGL
-/// shim in BarDisplay.m, Mesa and MoltenVK), so after a game the join screen asks the
-/// player to reopen the app instead (docs/ios-app.md, Leaving a game).
+/// Runs the engine, one game at a time. A game that has ended can be followed by
+/// another in the same process (docs/ios-app.md, Playing again): the engine's own
+/// shutdown frees its state, Recoil `restart-0001` closes the infolog and resets what
+/// shutdown left behind, and BarDisplay.m drops the old layer's surface.
 final class EngineHost {
     static let shared = EngineHost()
-    private(set) var started = false
+    /// True from start until the engine has returned.
+    private(set) var running = false
+    /// Games started since the app opened.
+    private(set) var runs = 0
     private(set) var exitCode: Int32?
 
     func start(_ launch: EngineLaunch, layer: CAMetalLayer?, safeArea: UIEdgeInsets,
                onExit: @escaping (Int32) -> Void) throws {
         precondition(Thread.isMainThread)
-        guard !started else { throw EngineError.alreadyRan }
+        guard !running else { throw EngineError.running }
         let args = try launch.prepare(safeArea: safeArea)
-        started = true
+        running = true
+        runs += 1
+        exitCode = nil
         AppLog.write("engine \(Engines.linked.name) start: \(launch.playerName)@\(launch.host):\(launch.port), "
+                     + "game \(runs) since launch, memory \(AppInfo.footprintMB()) MB, "
                      + "available memory \(AppInfo.availableMemoryMB()) MB")
         MemoryWatch.start()
+        ThermalWatch.start()
         MemoryFile.start()
         let engine = Engines.linked
         let t = Thread {
@@ -186,6 +196,7 @@ final class EngineHost {
             DispatchQueue.main.async {
                 MemoryFile.stop()
                 self.exitCode = code
+                self.running = false
                 onExit(code)
             }
         }
@@ -198,8 +209,8 @@ final class EngineHost {
 }
 
 enum EngineError: Error, CustomStringConvertible {
-    case alreadyRan
-    var description: String { "The game engine already ran since BAR was opened. Close BAR and open it again to play." }
+    case running
+    var description: String { "A game is already running." }
 }
 
 /// Adds `Key = value` lines from the bundled profile whose key the write dir's

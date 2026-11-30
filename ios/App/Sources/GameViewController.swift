@@ -209,9 +209,10 @@ final class GameViewController: ShellViewController {
                 statusLabel.text = String(format: "%.0f fps, frame %d, sync errors %d", fps, s.lastFrame ?? 0, s.syncErrors)
                 if now.timeIntervalSince(fpsLogAt) >= 5 {
                     fpsLogAt = now
-                    AppLog.write(String(format: "fps %.1f frame %d sync errors %d, memory %d MB, available %d MB",
+                    AppLog.write(String(format: "fps %.1f frame %d sync errors %d, memory %d MB, available %d MB, thermal %@",
                                         fps, s.lastFrame ?? 0, s.syncErrors,
-                                        AppInfo.footprintMB(), AppInfo.availableMemoryMB()))
+                                        AppInfo.footprintMB(), AppInfo.availableMemoryMB(),
+                                        AppInfo.thermalState()))
                 }
                 return
             }
@@ -242,7 +243,7 @@ final class GameViewController: ShellViewController {
     }
 
     /// The engine has returned (Leave game in the game menu, or the game ended): back to
-    /// the join screen, which says how to play again.
+    /// the lobby (or the join screen), where the next game can start.
     private func engineExited(_ code: Int32) {
         bannerHide?.cancel()
         GameSession.shared.gameEnded()
@@ -252,9 +253,10 @@ final class GameViewController: ShellViewController {
         swap(to: LobbyRootViewController.afterGame(code))
     }
 
-    /// Only shown when the engine could not start (it already ran in this launch).
+    /// Only shown when the engine could not start (the start script could not be written,
+    /// or a game is still running).
     @objc private func quit() {
-        swap(to: LobbyRootViewController.afterGame(EngineHost.shared.exitCode ?? 0))
+        swap(to: LobbyRootViewController.afterGame(EngineHost.shared.exitCode ?? 1))
     }
 }
 
