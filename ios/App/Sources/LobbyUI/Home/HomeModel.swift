@@ -207,24 +207,14 @@ final class HomeModel {
 
     enum RoomAccess: Hashable { case open, password(String) }
 
-    /// Create room (lobby-design.md, Flows, Custom room): on our server, take an empty
-    /// autohost room and claim it with !boss; when every room is taken, ask the lobby for
-    /// one (hostBattle). Not offered on BAR's official server.
+    /// Create room (lobby-design.md, Flows, Custom room): on our server the lobby takes
+    /// an empty autohost room, makes us its boss and sets the password (hostBattle). Not
+    /// offered on BAR's official server.
     func createRoom(title: String, access: RoomAccess) async {
         guard env.mode.canCreateRooms else { error = "Rooms are created by BAR's autohosts here. Join one."; return }
         await run("Creating \(title)") {
-            let svc = self.env.service
             let pw: String? = { if case .password(let p) = access { return p }; return nil }()
-            let empty = try await svc.battles().filter { $0.players == 0 && $0.spectators == 0 && !$0.inGame && !$0.locked && !$0.passworded }
-                .min { $0.id < $1.id }
-            var b: Battle
-            if let empty {
-                b = try await svc.joinBattle(empty.id, password: nil)
-                try await svc.say("!boss", to: .battle(b.id))
-                if let pw, !pw.isEmpty { try await svc.say("!password \(pw)", to: .battle(b.id)) }
-            } else {
-                b = try await svc.hostBattle(title: title, password: pw)
-            }
+            let b = try await self.env.service.hostBattle(title: title, password: pw)
             self.env.openRoom(b)
         }
     }

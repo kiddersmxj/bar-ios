@@ -4,7 +4,8 @@ import XCTest
 @testable import BarLobby
 
 /// A lobby on loopback that answers the way uberserver and bar-room did in a test
-/// run on 2026-11-30 (docs/lobby-protocol.md). One room, founder barhost.
+/// run on 2026-11-30 (docs/lobby-protocol.md). Room 1 (founder barhost, pcfriend in it)
+/// and room 2 (founder barhost2, empty).
 final class FakeLobby: @unchecked Sendable {
     let listener: NWListener
     let queue = DispatchQueue(label: "fake-lobby")
@@ -12,6 +13,8 @@ final class FakeLobby: @unchecked Sendable {
     private var clients: [NWConnection] = []
     private var name = ""
     private var map = "Red Comet Remake 1.8 Mobile"
+    private var roomID = 1
+    private var founder: String { roomID == 1 ? "barhost" : "barhost2" }
     var port: Int { Int(listener.port?.rawValue ?? 0) }
 
     init() throws {
@@ -63,26 +66,31 @@ final class FakeLobby: @unchecked Sendable {
             send(c, "ACCEPTED \(name)", "MOTD Welcome", "ADDUSER barhost ?? 1 bar-room 0.1", "ADDUSER \(name) ?? 2 BAR-iOS 1.0",
                  "ADDUSER pcfriend ?? 3 Chobby",
                  "BATTLEOPENED 1 0 0 barhost bar.example.invalid 8452 16 0 0 12345 spring\t2026.09.03\t\(map)\tBAR on our server\tBAR Mobile 0.18",
-                 "UPDATEBATTLEINFO 1 0 0 12345 \(map)", "JOINEDBATTLE 1 pcfriend", "CLIENTSTATUS barhost 64", "LOGININFOEND")
+                 "UPDATEBATTLEINFO 1 0 0 12345 \(map)", "JOINEDBATTLE 1 pcfriend", "CLIENTSTATUS barhost 64",
+                 "ADDUSER barhost2 ?? 4 bar-room 0.1",
+                 "BATTLEOPENED 2 0 0 barhost2 bar.example.invalid 8452 16 0 0 12345 spring\t2026.09.03\t\(map)\tRoom two\tBAR Mobile 0.18",
+                 "CLIENTSTATUS barhost2 64", "LOGININFOEND")
         case "JOINBATTLE":
-            let pw = rest.split(separator: " ").last.map(String.init) ?? ""
-            send(c, "JOINBATTLE 1 12345", "JOINEDBATTLE 1 \(name) \(pw)",
-                 "SETSCRIPTTAGS game/startpostype=2\tgame/modoptions/maxunits=500",
-                 "CLIENTBATTLESTATUS pcfriend \(1024 | 1 << 22 | 1 << 6) 255", "ADDSTARTRECT 0 0 0 50 200",
-                 "ADDSTARTRECT 1 150 0 200 200", "REQUESTBATTLESTATUS")
+            let w = rest.split(separator: " ").map(String.init)
+            roomID = Int(w[0]) ?? 1
+            let pw = w.last ?? ""
+            send(c, "JOINBATTLE \(roomID) 12345", "JOINEDBATTLE \(roomID) \(name) \(pw)",
+                 "SETSCRIPTTAGS game/startpostype=2\tgame/modoptions/maxunits=500")
+            if roomID == 1 { send(c, "CLIENTBATTLESTATUS pcfriend \(1024 | 1 << 22 | 1 << 6) 255") }
+            send(c, "ADDSTARTRECT 0 0 0 50 200", "ADDSTARTRECT 1 150 0 200 200", "REQUESTBATTLESTATUS")
         case "MYBATTLESTATUS":
             let p = rest.split(separator: " ")
             send(c, "CLIENTBATTLESTATUS \(name) \(p[0]) \(p[1])")
         case "ADDBOT":
             let p = rest.split(separator: " ")
-            send(c, "ADDBOT 1 \(p[0]) \(name) \(p[1]) \(p[2]) \(p[3])")
-        case "REMOVEBOT": send(c, "REMOVEBOT 1 \(rest)")
+            send(c, "ADDBOT \(roomID) \(p[0]) \(name) \(p[1]) \(p[2]) \(p[3])")
+        case "REMOVEBOT": send(c, "REMOVEBOT \(roomID) \(rest)")
         case "SAYBATTLE": send(c, "SAIDBATTLE \(name) \(rest)")
         case "SAYPRIVATE":
             let (to, text) = SpringLobby.split(rest)
             send(c, "SAYPRIVATE \(to) \(text)")
-            if to == "barhost" { room(c, text) }
-        case "LEAVEBATTLE": send(c, "LEFTBATTLE 1 \(name)")
+            if to == founder { room(c, text) }
+        case "LEAVEBATTLE": send(c, "LEFTBATTLE \(roomID) \(name)")
         case "FRIENDLIST": send(c, "FRIENDLISTBEGIN", "FRIENDLIST userName=pcfriend", "FRIENDLISTEND")
         case "FRIENDREQUESTLIST": send(c, "FRIENDREQUESTLISTBEGIN", "FRIENDREQUESTLIST userName=newbie", "FRIENDREQUESTLISTEND")
         case "FRIENDREQUEST":
@@ -106,35 +114,37 @@ final class FakeLobby: @unchecked Sendable {
         let words = text.dropFirst().split(separator: " ").map(String.init)
         switch words.first {
         case "status":
-            send(c, "SAIDPRIVATE barhost BAR Mobile 0.18 on \(map). Players: \(name). Spectators: none. Bots: none. Options: defaults. Boss: none. State: lobby")
+            send(c, "SAIDPRIVATE \(founder) BAR Mobile 0.18 on \(map). Players: \(name). Spectators: none. Bots: none. Options: defaults. Boss: none. State: lobby")
+        case "password":
+            send(c, "SAIDBATTLEEX \(founder) " + (words.count > 1 ? "The room has a password now" : "The room is open: no password"))
         case "boss":
-            send(c, "SAIDBATTLEEX barhost \(name) is now boss")
+            send(c, "SAIDBATTLEEX \(founder) \(name) is now boss")
         case "map":
             let want = words.dropFirst().joined(separator: " ")
             if want.contains("Nowhere") {
-                send(c, "SAIDPRIVATE barhost No single map matches '\(want)'. Maps: \(map)")
+                send(c, "SAIDPRIVATE \(founder) No single map matches '\(want)'. Maps: \(map)")
             } else {
                 map = want
-                send(c, "UPDATEBATTLEINFO 1 0 0 999 \(map)", "REMOVESTARTRECT 0", "SAIDBATTLEEX barhost Map is now \(map)")
+                send(c, "UPDATEBATTLEINFO \(roomID) 0 0 999 \(map)", "REMOVESTARTRECT 0", "SAIDBATTLEEX \(founder) Map is now \(map)")
             }
         case "bset":
             send(c, "SETSCRIPTTAGS game/startpostype=2\tgame/modoptions/\(words[1])=\(words[2])",
-                 "SAIDBATTLEEX barhost \(words[1]) = \(words[2])")
+                 "SAIDBATTLEEX \(founder) \(words[1]) = \(words[2])")
         case "aiProfile":
             let p = words.last!.contains("easy") ? "easy" : "hard"
-            send(c, "SAIDBATTLEEX barhost \(words[1]) plays \(p)")
+            send(c, "SAIDBATTLEEX \(founder) \(words[1]) plays \(p)")
         case "addbox":
             send(c, "ADDSTARTRECT \(Int(words[5])! - 1) \(words[1]) \(words[2]) \(words[3]) \(words[4])",
-                 "SAIDBATTLEEX barhost Start box for team \(words[5]) set")
+                 "SAIDBATTLEEX \(founder) Start box for team \(words[5]) set")
         case "start":
-            send(c, "SAIDBATTLEEX barhost Starting \(map): the host is loading it")
-            queue.asyncAfter(deadline: .now() + 0.3) { self.send(c, "CLIENTSTATUS barhost 65") }
+            send(c, "SAIDBATTLEEX \(founder) Starting \(map): the host is loading it")
+            queue.asyncAfter(deadline: .now() + 0.3) { self.send(c, "CLIENTSTATUS \(self.founder) 65") }
         case "invite":
-            send(c, "SAIDPRIVATE barhost Invited \(words[1]): a push to 1 phone")
+            send(c, "SAIDPRIVATE \(founder) Invited \(words[1]): a push to 1 phone")
             // As if someone else invited us back.
-            send(c, "SAIDPRIVATE barhost pcfriend invites you to room 1: BAR on our server")
+            send(c, "SAIDPRIVATE \(founder) pcfriend invites you to room 1: BAR on our server")
         default:
-            send(c, "SAIDPRIVATE barhost Unknown command")
+            send(c, "SAIDPRIVATE \(founder) Unknown command")
         }
     }
 }
@@ -185,7 +195,7 @@ final class SpringLobbyTests: XCTestCase {
         // The room list line: boss, unit cap, PvE AI, bots and start time for a room we are not in.
         let line = await log.wait { if case .battles(let s) = $0 { return s.first?.pveAI != nil }; return false }
         guard case .battles(let list)? = line else { return XCTFail("no room list line") }
-        XCTAssertEqual(list.map(\.founderName), ["barhost"])
+        XCTAssertEqual(list.map(\.founderName), ["barhost", "barhost2"])
         XCTAssertEqual(list.first?.players, 3)
         XCTAssertEqual(list.first?.bosses, ["pcfriend"])
         XCTAssertEqual(list.first?.unitCap, 500)
@@ -211,8 +221,12 @@ final class SpringLobbyTests: XCTestCase {
         XCTAssertEqual(SpringLobby.decode(Int(sent.split(separator: " ")[1])!).allyTeam, 0)
         XCTAssertTrue(f.lines().contains { $0.hasPrefix("JOINBATTLE 1 empty ") })
 
-        b = try await l.hostBattle(title: "x", password: nil)
+        // Room 1 has pcfriend in it, so hosting takes the empty room 2, private.
+        b = try await l.hostBattle(title: "x", password: "roompass1")
+        XCTAssertEqual(b.id, 2)
         XCTAssertEqual(b.bosses, ["kestrel"])
+        XCTAssertTrue(f.lines().contains("SAYPRIVATE barhost2 !password roompass1"))
+        XCTAssertTrue(f.lines().contains { $0.hasPrefix("JOINBATTLE 2 empty ") })
         try await l.setMap("Quicksilver Remake 1.24 Mobile")
         do { try await l.setMap("Nowhere"); XCTFail() } catch {
             XCTAssertEqual(error as? LobbyError, .refused("No single map matches 'Nowhere'. Maps: Quicksilver Remake 1.24 Mobile"))
@@ -223,14 +237,14 @@ final class SpringLobbyTests: XCTestCase {
                                      status: BattleStatus(allyTeam: 1, side: 1))
         XCTAssertEqual(bot.name, "BARb1")
         XCTAssertTrue(f.lines().contains { $0.hasPrefix("ADDBOT BARb1 ") && $0.hasSuffix(" BARb|stable") })
-        XCTAssertTrue(f.lines().contains("SAYPRIVATE barhost !aiProfile BARb1 {\"profile\":\"easy\"}"))
+        XCTAssertTrue(f.lines().contains("SAYPRIVATE barhost2 !aiProfile BARb1 {\"profile\":\"easy\"}"))
         _ = await log.wait { if case .battle(let b) = $0 { return b.bots.first?.options["profile"] == "easy" }; return false }
 
-        try await l.say("gl hf", to: .battle(1))
+        try await l.say("gl hf", to: .battle(2))
         let chat = await log.wait { if case .chat(let m) = $0 { return m.text == "gl hf" }; return false }
         XCTAssertNotNil(chat)
 
-        try await l.invite("pcfriend", to: .battle(1))
+        try await l.invite("pcfriend", to: .battle(2))
         let inv = await log.wait { if case .invite = $0 { return true }; return false }
         guard case .invite(let invite)? = inv else { return XCTFail("no invite") }
         XCTAssertEqual(invite.from.name, "pcfriend")
@@ -242,7 +256,7 @@ final class SpringLobbyTests: XCTestCase {
         XCTAssertEqual(launch.host, "bar.example.invalid")
         XCTAssertEqual(launch.port, 8452)
         XCTAssertEqual(launch.playerName, "kestrel")
-        let joinLine = f.lines().first { $0.hasPrefix("JOINBATTLE ") }!
+        let joinLine = f.lines().last { $0.hasPrefix("JOINBATTLE ") }!
         XCTAssertEqual(launch.scriptPassword, String(joinLine.split(separator: " ").last!))
         XCTAssertFalse(launch.spectator)
 

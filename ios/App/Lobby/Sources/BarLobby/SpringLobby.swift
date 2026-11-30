@@ -248,19 +248,39 @@ public actor SpringLobby: LobbyService {
         return summaries()
     }
 
-    /// Our lobby has autohost rooms only: take a free one (a bot's room that is not in
-    /// game) and become its boss. The title is the room's own.
+    /// Our lobby has autohost rooms only: take the lowest numbered empty one (a bot's
+    /// room nobody is in, not in game, no password), or the one we are alone in, and
+    /// become its boss. With a password the room gets it (`!password`), which makes it
+    /// private: only those who know it, and those invited, get in. The title is the room's own.
     public func hostBattle(title: String, password: String?) async throws -> Battle {
         let me = try signedIn()
-        let free = rooms.values.filter { users[$0.battle.founder]?.isBot == true && !$0.battle.inGame }
-            .sorted { $0.battle.users.count < $1.battle.users.count }
-        guard let room = free.first else { throw LobbyError.refused("No free room") }
-        if myBattle != room.battle.id { _ = try await joinBattle(room.battle.id, password: password) }
+        let free = rooms.values.filter { r in
+            let b = r.battle
+            guard users[b.founder]?.isBot == true, !b.inGame else { return false }
+            if b.id == myBattle { return b.users.allSatisfy { $0.id == me.id } }
+            let people = r.info.map { $0.players + $0.specs } ?? b.users.count
+            return people == 0 && !b.passworded && !b.locked
+        }.sorted { ($0.battle.id == myBattle ? 0 : 1, $0.battle.id) < ($1.battle.id == myBattle ? 0 : 1, $1.battle.id) }
+        guard let room = free.first else { throw LobbyError.refused("No free room: every room is in use") }
+        if myBattle != room.battle.id { _ = try await joinBattle(room.battle.id, password: nil) }
         let b = try currentRoom().battle
-        if b.bosses.contains(me.id) { return b }
-        if let other = b.bosses.first { throw LobbyError.refused("\(other) is boss") }
-        try await roomCommand("boss", ok: { $0 == "\(me.name) is now boss" })
+        if !b.bosses.contains(me.id) {
+            if let other = b.bosses.first { throw LobbyError.refused("\(other) is boss") }
+            try await roomCommand("boss", ok: { $0 == "\(me.name) is now boss" })
+        }
+        if let password, !password.isEmpty { try await setRoomPassword(password) }
         return try currentRoom().battle
+    }
+
+    /// The room's password (`!password`); nil opens the room again. Boss only. Not in
+    /// LobbyService: hostBattle sets it.
+    public func setRoomPassword(_ password: String?) async throws {
+        try requireBossOrOpen()
+        if let password, !password.isEmpty {
+            try await roomCommand("password \(password)", ok: { $0 == "The room has a password now" })
+        } else {
+            try await roomCommand("password", ok: { $0 == "The room is open: no password" })
+        }
     }
 
     public func joinBattle(_ id: BattleID, password: String?) async throws -> Battle {
