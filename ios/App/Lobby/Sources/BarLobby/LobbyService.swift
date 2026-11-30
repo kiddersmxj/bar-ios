@@ -24,11 +24,36 @@ public struct User: Codable, Sendable, Hashable, Identifiable {
     public var away: Bool
     /// The battle the user is in, if any.
     public var battleID: BattleID?
+    /// Connected to the lobby now. Friends lists include offline friends.
+    public var online: Bool
+    /// When the current away or in-game state began; for an offline user, last seen.
+    public var since: Date?
+    /// Who the server says this is: the Tailscale login on our server ("rowan@github").
+    public var login: String?
+    /// The device the user connected from ("iphone-12"), or nil.
+    public var device: String?
+    /// Connected with a PC lobby (Chobby, bar-lobby) rather than the phone app.
+    public var isPC: Bool
+    /// BAR's rank, 0 to 7 (Chobby's ranks/<n>.png is rank + 1).
+    public var rank: Int
 
     public init(id: UserID, name: String, country: String = "", isBot: Bool = false,
-                inGame: Bool = false, away: Bool = false, battleID: BattleID? = nil) {
+                inGame: Bool = false, away: Bool = false, battleID: BattleID? = nil,
+                online: Bool = true, since: Date? = nil, login: String? = nil, device: String? = nil,
+                isPC: Bool = false, rank: Int = 0) {
         self.id = id; self.name = name; self.country = country; self.isBot = isBot
         self.inGame = inGame; self.away = away; self.battleID = battleID
+        self.online = online; self.since = since; self.login = login; self.device = device
+        self.isPC = isPC; self.rank = rank
+    }
+
+    /// Presence as the friends list shows it, from Chobby's user states.
+    public enum Presence: Sendable, Hashable { case offline, lobby, away, inRoom(BattleID), playing(BattleID?) }
+    public var presence: Presence {
+        if !online { return .offline }
+        if inGame { return .playing(battleID) }
+        if let battleID { return .inRoom(battleID) }
+        return away ? .away : .lobby
     }
 }
 
@@ -187,6 +212,10 @@ public struct Invite: Codable, Sendable, Hashable, Identifiable {
     /// Battle title or "alex's party", for the invite banner.
     public var title: String
     public var at: Date
+    /// The party leader went into this battle and asks the party to follow.
+    public var follow: Bool = false
+    /// A second line for the banner: "Comet Catcher, 5 of 6".
+    public var detail: String? = nil
 }
 
 /// What a phone needs to join the started game: the app turns this into an EngineLaunch.
@@ -214,6 +243,8 @@ public enum LobbyEvent: Sendable {
     case leftBattle(reason: String)
     case chat(ChatMessage)
     case friends([Friend])
+    /// Everyone the server knows (bots left out), with presence; sent when anyone's changes.
+    case people([User])
     case party(Party?)
     case invite(Invite)
     case inviteGone(id: String)
@@ -286,6 +317,9 @@ public protocol LobbyService: AnyObject, Sendable {
 
     // Friends
     func friends() async throws -> [Friend]
+    /// Everyone the server knows, online or not, bots left out. On our server that is
+    /// everyone who has connected through the tailnet; adding a friend picks from these.
+    func people() async throws -> [User]
     func addFriend(name: String) async throws
     func answerFriend(_ id: UserID, accept: Bool) async throws
     func removeFriend(_ id: UserID) async throws
@@ -296,4 +330,9 @@ public protocol LobbyService: AnyObject, Sendable {
     func invite(_ user: UserID, to target: Invite.Target) async throws
     /// Accepting a battle invite joins the battle; a party invite joins the party.
     func answerInvite(_ id: String, accept: Bool) async throws
+}
+
+public extension LobbyService {
+    /// A backend without a user list offers the friends it knows of.
+    func people() async throws -> [User] { try await friends().map(\.user) }
 }

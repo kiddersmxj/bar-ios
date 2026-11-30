@@ -66,10 +66,27 @@ public actor LocalLobby: LobbyService {
 
     public init(options: Options = Options()) {
         self.options = options
-        for n in ["alex", "sam", "jo", "rui", "kit"] { users["u-\(n)"] = User(id: "u-\(n)", name: n) }
-        for n in 1...3 { users["host-\(n)"] = User(id: "host-\(n)", name: "BarHost\(n)", isBot: true) }
-        friendList["u-alex"] = Friend(user: users["u-alex"]!, status: .friend)
-        friendList["u-sam"] = Friend(user: users["u-sam"]!, status: .friend)
+        let now = Date()
+        // Phones and PCs, with presence: alex in the lobby, sam in his room, kit away, nia
+        // playing, finn and theo offline, dani and rui not friends (dani on a PC).
+        let people: [(String, Int, String?, Bool)] = [
+            ("alex", 3, "iphone-15", false), ("sam", 4, "sam-pc", true), ("jo", 2, "iphone-12", false),
+            ("rui", 5, "rui-desktop", true), ("kit", 2, "kit-iphone", false), ("nia", 6, "nia-pc", true),
+            ("finn", 1, "finn-iphone", false), ("theo", 3, "theo-pc", true), ("dani", 0, "dani-pc", true),
+        ]
+        for (n, rank, device, pc) in people {
+            users["u-\(n)"] = User(id: "u-\(n)", name: n, login: "\(n)@github", device: device, isPC: pc, rank: rank)
+        }
+        users["u-kit"]?.away = true
+        users["u-kit"]?.since = now.addingTimeInterval(-20 * 60)
+        users["u-finn"]?.online = false
+        users["u-finn"]?.since = now.addingTimeInterval(-2 * 86400)
+        users["u-theo"]?.online = false
+        users["u-theo"]?.since = now.addingTimeInterval(-7 * 86400)
+        for n in 1...4 { users["host-\(n)"] = User(id: "host-\(n)", name: "BarHost\(n)", isBot: true) }
+        for n in ["alex", "sam", "kit", "nia", "finn", "theo"] {
+            friendList["u-\(n)"] = Friend(user: users["u-\(n)"]!, status: .friend)
+        }
         friendList["u-jo"] = Friend(user: users["u-jo"]!, status: .requestReceived)
         var b1 = Battle(id: 1, title: "sam's 2v2", founder: "host-1", bosses: ["u-sam"], map: options.map,
                         game: options.game, engine: options.engine, maxPlayers: 4, passworded: false, locked: false,
@@ -86,11 +103,25 @@ public actor LocalLobby: LobbyService {
         b2.bots = [BattleBot(shortName: "RaptorsAI", version: nil, name: "Raptors", owner: "u-rui",
                              status: BattleStatus(ready: true, team: 1, allyTeam: 1, side: 2),
                              colour: Self.colours[6], options: [:])]
-        battlesByID = [1: b1, 2: b2]
+        // A running 1v1 on host-4, so host-3 stays the free autohost hostBattle takes.
+        var b3 = Battle(id: 3, title: "nia vs BARb", founder: "host-4", bosses: ["u-nia"], map: "Avalanche 3.4 Mobile",
+                        game: options.game, engine: options.engine, maxPlayers: 2, passworded: false, locked: false,
+                        inGame: true, users: [], bots: [], modOptions: [:], startBoxes: Self.defaultBoxes)
+        b3.users = [BattleUser(user: users["u-nia"]!, status: BattleStatus(ready: true), colour: Self.colours[0])]
+        b3.bots = [BattleBot(shortName: "BARb", version: "stable", name: "BARb1", owner: "u-nia",
+                             status: BattleStatus(ready: true, team: 1, allyTeam: 1, side: 1),
+                             colour: Self.colours[1], options: ["profile": "hard"])]
+        battlesByID = [1: b1, 2: b2, 3: b3]
         users["u-sam"]?.battleID = 1
         users["u-rui"]?.battleID = 2
+        users["u-nia"]?.battleID = 3
+        users["u-nia"]?.inGame = true
+        users["u-nia"]?.since = now.addingTimeInterval(-14 * 60)
         users["host-1"]?.battleID = 1
         users["host-2"]?.battleID = 2
+        users["host-4"]?.battleID = 3
+        users["host-4"]?.inGame = true
+        for (id, f) in friendList { if let u = users[id] { friendList[id] = Friend(user: u, status: f.status) } }
     }
 
     public nonisolated func events() -> AsyncStream<LobbyEvent> { hub.stream() }
@@ -106,6 +137,7 @@ public actor LocalLobby: LobbyService {
         hub.send(.connection(.online))
         hub.send(.battles(summaries()))
         hub.send(.friends(Array(friendList.values)))
+        hub.send(.people(peopleList()))
         return u
     }
 
@@ -144,7 +176,10 @@ public actor LocalLobby: LobbyService {
         passwords[id] = password
         myBattle = id
         changed(id)
-        later { await $0.arrive("u-alex", in: id) }
+        if party?.members.contains(where: { $0.id == "u-alex" }) != true {
+            later { await $0.arrive("u-alex", in: id) }
+        }
+        partyFollows(into: id)
         return b
     }
     private var passwords: [BattleID: String?] = [:]
@@ -163,6 +198,7 @@ public actor LocalLobby: LobbyService {
         myBattle = id
         system("\(me.name) joined", in: id)
         changed(id)
+        partyFollows(into: id)
         return battlesByID[id]!
     }
 
@@ -313,6 +349,11 @@ public actor LocalLobby: LobbyService {
         if case .direct(let to) = target, let other = users[to], !other.isBot {
             later { await $0.reply(from: other, text: "on my way") }
         }
+        if case .party(let pid) = target, let other = party?.members.first(where: { $0.id != me.id }) {
+            later { await $0.post(ChatMessage(id: await $0.nextID("m"), target: .party(pid), from: other,
+                                              text: t == "gl hf" ? "gl hf" : "ok", at: Date(),
+                                              isAction: false, isSystem: false)) }
+        }
     }
 
     public func history(_ target: ChatTarget) async throws -> [ChatMessage] {
@@ -335,6 +376,11 @@ public actor LocalLobby: LobbyService {
     public func friends() async throws -> [Friend] {
         _ = try signedIn()
         return Array(friendList.values).sorted { $0.user.name < $1.user.name }
+    }
+
+    public func people() async throws -> [User] {
+        _ = try signedIn()
+        return peopleList()
     }
 
     public func addFriend(name: String) async throws {
@@ -366,11 +412,13 @@ public actor LocalLobby: LobbyService {
         let p = Party(id: nextID("party"), leader: me.id, members: [me], invited: [])
         party = p
         hub.send(.party(p))
+        post(systemLine("\(me.name) made a party", to: .party(p.id)))
         return p
     }
 
     public func leaveParty() async throws {
-        _ = try signedIn()
+        let me = try signedIn()
+        if let p = party { post(systemLine("\(me.name) left the party", to: .party(p.id))) }
         party = nil
         hub.send(.party(nil))
     }
@@ -378,6 +426,7 @@ public actor LocalLobby: LobbyService {
     public func invite(_ user: UserID, to target: Invite.Target) async throws {
         _ = try signedIn()
         guard let u = users[user], !u.isBot else { throw LobbyError.noSuchUser }
+        guard u.online else { throw LobbyError.refused("\(u.name) is offline") }
         switch target {
         case .battle(let id): guard battlesByID[id] != nil else { throw LobbyError.noSuchBattle }
         case .party(let id):
@@ -400,13 +449,34 @@ public actor LocalLobby: LobbyService {
             guard let me = myself else { return }
             party = Party(id: pid, leader: inv.from.id, members: [inv.from, me], invited: [])
             hub.send(.party(party))
+            post(systemLine("\(inv.from.name) made a party", to: .party(pid)))
+            post(systemLine("\(me.name) joined the party", to: .party(pid)))
+            // The made-up leader picks a room and asks the party to follow.
+            let leader = inv.from.id
+            later { await $0.leaderMoves(leader, party: pid) }
         }
+    }
+
+    /// Test and preview hook: a made-up player invites you to their party.
+    public func receivePartyInvite(from name: String) {
+        guard let u = users.values.first(where: { $0.name == name }) else { return }
+        let inv = Invite(id: nextID("i"), from: u, target: .party(nextID("party")), title: "\(u.name)'s party", at: Date())
+        invites[inv.id] = inv
+        hub.send(.invite(inv))
+    }
+
+    /// Test and preview hook: a made-up player sends you a direct message.
+    public func receiveMessage(from name: String, text: String) {
+        guard let u = users.values.first(where: { $0.name == name }) else { return }
+        post(ChatMessage(id: nextID("m"), target: .direct(u.id), from: u, text: text, at: Date(),
+                         isAction: false, isSystem: false))
     }
 
     /// Test and preview hook: a made-up player invites you to a battle.
     public func receiveInvite(from name: String, toBattle id: BattleID) {
         guard let u = users.values.first(where: { $0.name == name }), let b = battlesByID[id] else { return }
-        let inv = Invite(id: nextID("i"), from: u, target: .battle(id), title: b.title, at: Date())
+        var inv = Invite(id: nextID("i"), from: u, target: .battle(id), title: b.title, at: Date())
+        inv.detail = "\(Self.shortMap(b.map)), \(b.playerCount) of \(b.maxPlayers)"
         invites[inv.id] = inv
         hub.send(.invite(inv))
     }
@@ -419,6 +489,7 @@ public actor LocalLobby: LobbyService {
                                   colour: freeColour(b)))
         battlesByID[battleID] = b
         users[id]?.battleID = battleID
+        syncFriends()
         system("\(u.name) joined", in: battleID)
         changed(battleID)
         later { await $0.sayAndReady(id, in: battleID) }
@@ -431,6 +502,36 @@ public actor LocalLobby: LobbyService {
         b.users[i].status.ready = true
         battlesByID[battleID] = b
         changed(battleID)
+    }
+
+    /// A party you lead follows you into a battle: the made-up members join it.
+    private func partyFollows(into id: BattleID) {
+        guard let p = party, let me = myself, p.leader == me.id else { return }
+        for m in p.members where m.id != me.id {
+            later { await $0.arrive(m.id, in: id) }
+        }
+    }
+
+    /// The made-up party leader goes into a battle and asks the party to follow.
+    private func leaderMoves(_ leader: UserID, party pid: String) {
+        guard let p = party, p.id == pid, p.leader == leader, let u = users[leader],
+              let b = battlesByID.values.filter({ !$0.inGame && $0.playerCount < $0.maxPlayers }).min(by: { $0.id < $1.id })
+        else { return }
+        arrive(leader, in: b.id)
+        var inv = Invite(id: nextID("i"), from: u, target: .battle(b.id), title: b.title, at: Date())
+        inv.follow = true
+        inv.detail = "\(Self.shortMap(b.map)), \(b.playerCount + 1) of \(b.maxPlayers)"
+        invites[inv.id] = inv
+        hub.send(.invite(inv))
+        post(systemLine("\(u.name) went to \(b.title)", to: .party(pid)))
+    }
+
+    /// "Red Comet Remake 1.8 Mobile" to "Red Comet Remake", for one-line summaries.
+    static func shortMap(_ map: String) -> String {
+        var words = map.split(separator: " ")
+        if words.last == "Mobile" { words.removeLast() }
+        if let v = words.last, v.first?.isNumber == true { words.removeLast() }
+        return words.joined(separator: " ")
     }
 
     private func reply(from other: User, text: String) {
@@ -453,6 +554,7 @@ public actor LocalLobby: LobbyService {
             p.members.append(who)
             party = p
             hub.send(.party(p))
+            post(systemLine("\(who.name) joined the party", to: .party(pid)))
         }
     }
 
@@ -528,6 +630,23 @@ public actor LocalLobby: LobbyService {
     private func changed(_ id: BattleID) {
         if id == myBattle, let b = battlesByID[id] { hub.send(.battle(b)) }
         hub.send(.battles(summaries()))
+    }
+
+    private func systemLine(_ text: String, to target: ChatTarget) -> ChatMessage {
+        ChatMessage(id: nextID("m"), target: target, from: User(id: "lobby", name: "lobby", isBot: true), text: text,
+                    at: Date(), isAction: false, isSystem: true)
+    }
+
+    private func peopleList() -> [User] {
+        users.values.filter { !$0.isBot }.sorted { $0.name < $1.name }
+    }
+
+    /// Friends carry a copy of the user; keep its presence current and tell the screens.
+    private func syncFriends() {
+        for (id, f) in friendList { if let u = users[id] { friendList[id] = Friend(user: u, status: f.status) } }
+        guard myself != nil else { return }
+        hub.send(.friends(Array(friendList.values)))
+        hub.send(.people(peopleList()))
     }
 
     private func post(_ m: ChatMessage) {
