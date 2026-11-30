@@ -192,6 +192,155 @@ local function measure()
 	return h and mm(h) or 0
 end
 
+-- v2 gestures (docs/mobile-ui-design.md, Map gestures): tilt, zoom tilt, an
+-- order armed through WG.touchGestures drawing a line, a circle and a ghost,
+-- two fingers moving the camera while armed, panels keeping touches off the map
+local function v2Gestures(com, army, cx, cz)
+	local tg = WG.touchGestures
+	if not tg then
+		check("v2-api", false, "WG.touchGestures missing")
+		return
+	end
+	check("v2-api", tg.version == 1, "version %s", tostring(tg.version))
+	Spring.SelectUnitArray({})
+	local function rx() return Spring.GetCameraState().rx or -1 end
+
+	-- tilt: two fingers up together flatten the view
+	lookAt(cx, cz)
+	wait(1)
+	local cs0 = Spring.GetCameraState()
+	sim("tilt", 0.45, 0.40, 0.8)
+	local cs1 = Spring.GetCameraState()
+	local moved = math.sqrt((cs1.px - cs0.px) ^ 2 + (cs1.pz - cs0.pz) ^ 2)
+	check("tilt", cs1.rx and cs0.rx and cs1.rx < cs0.rx - 0.05 and moved < 40,
+		"rx %.2f to %.2f, target moved %.0f, dist %.0f to %.0f", cs0.rx or -1, cs1.rx or -1, moved,
+		cs0.dist or -1, cs1.dist or -1)
+	shot("v2-tilt")
+	cs1.rx = cs0.rx
+	Spring.SetCameraState(cs1, 0)
+	wait(0.3)
+
+	-- zoom tilt: pinching in flattens the view too
+	cs0 = Spring.GetCameraState()
+	sim("pinch", 0.6, 0.5, 0.8)
+	cs1 = Spring.GetCameraState()
+	check("zoom-tilt", cs1.dist < cs0.dist and cs1.rx < cs0.rx - 0.02, "dist %.0f to %.0f, rx %.2f to %.2f",
+		cs0.dist or -1, cs1.dist or -1, cs0.rx or -1, cs1.rx or -1)
+	lookAt(cx, cz)
+	cs1 = Spring.GetCameraState()
+	cs1.rx, cs1.dist = cs0.rx, cs0.dist
+	Spring.SetCameraState(cs1, 0)
+	wait(0.5)
+
+	-- an armed line: one finger draws, nothing pans, the owner gets world points
+	local got = {}
+	local spec = tg.arm({
+		owner = "touchtest", shape = "line",
+		onLine = function(points, held) got.line = points; got.held = held end,
+		onPoint = function(x, y, z, uid) got.point = { x, z, uid } end,
+	})
+	cs0 = Spring.GetCameraState()
+	sim("draw", 0.40, 0.40, 0.2)
+	local mid = tg.drawing()
+	wait(0.8)
+	cs1 = Spring.GetCameraState()
+	local n = got.line and #got.line or 0
+	local span = 0
+	if n > 1 then
+		local a, b = got.line[1], got.line[n]
+		span = math.sqrt((b[1] - a[1]) ^ 2 + (b[3] - a[3]) ^ 2)
+	end
+	check("armed-line", n >= 3 and span > 100 and got.held == false and math.abs(cs1.px - cs0.px) < 1,
+		"%d points over %.0f elmos, held %s, camera moved %.0f, preview mid-drag %s", n, span,
+		tostring(got.held), math.abs(cs1.px - cs0.px), tostring(mid and mid.shape))
+	shot("v2-armed-line")
+
+	-- armed: a tap is a point, with the unit under it
+	got = {}
+	local ux, _, uz = Spring.GetUnitPosition(com)
+	local vsx, vsy = vs()
+	local sx, sy = Spring.WorldToScreenCoords(ux, Spring.GetGroundHeight(ux, uz) + 8, uz)
+	sim("tap", sx / vsx, sy / vsy, 0.5)
+	check("armed-point", got.point and got.point[3] == com, "point %s unit %s",
+		tostring(got.point ~= nil), tostring(got.point and got.point[3]))
+	check("armed-tap-no-select", #Spring.GetSelectedUnits() == 0, "selected %d", #Spring.GetSelectedUnits())
+
+	-- armed: two fingers move the camera and draw nothing
+	got = {}
+	cs0 = Spring.GetCameraState()
+	sim("pan", 0.45, 0.5, 0.6)
+	cs1 = Spring.GetCameraState()
+	moved = math.sqrt((cs1.px - cs0.px) ^ 2 + (cs1.pz - cs0.pz) ^ 2)
+	check("armed-pan2", moved > 20 and got.line == nil and got.point == nil, "camera moved %.0f, line %s",
+		moved, tostring(got.line ~= nil))
+
+	-- an armed circle, held first
+	lookAt(cx, cz)
+	wait(0.5)
+	got = {}
+	tg.arm({ owner = "touchtest", shape = "circle",
+		onCircle = function(x, y, z, r, held) got.circle = { x, z, r, held } end })
+	sim("holdbox", 0.40, 0.40, 1.0)
+	check("armed-circle", got.circle and got.circle[3] > 50 and got.circle[4] == true,
+		"radius %.0f, held %s", got.circle and got.circle[3] or -1, tostring(got.circle and got.circle[4]))
+
+	-- a ghost: dragging moves it (onGhost), lifting places it (onPoint)
+	got = { ghosts = 0 }
+	local cancelled = false
+	tg.arm({ owner = "touchtest", shape = "ghost",
+		onGhost = function() got.ghosts = got.ghosts + 1 end,
+		onPoint = function(x, y, z) got.point = { x, z } end,
+		onLine = function(points, held) got.row = { #points, held } end,
+		onCancel = function() cancelled = true end })
+	sim("drag", 0.40, 0.40, 0.8)
+	check("armed-ghost", got.ghosts >= 3 and got.point ~= nil and got.row == nil, "%d ghost moves, placed %s",
+		got.ghosts, tostring(got.point ~= nil))
+	got = { ghosts = 0 }
+	sim("holdbox", 0.40, 0.40, 1.0)
+	check("armed-ghost-row", got.row and got.row[1] == 2 and got.row[2] == true, "row %s",
+		got.row and (got.row[1] .. " held " .. tostring(got.row[2])) or "none")
+	tg.arm({ owner = "touchtest-2", shape = "point" })
+	check("arm-replaces", cancelled, "onCancel called %s", tostring(cancelled))
+	tg.disarm(tg.armed())
+	check("disarm", tg.armed() == nil, "armed %s", tostring(tg.armed()))
+
+	-- panels: a touch on a registered panel never reaches the map, and a
+	-- finger held on it leaves the other hand free to tap the map
+	local kit = WG.barMobileUI
+	if not (kit and kit.registerPanel) then
+		check("panel-kit", false, "WG.barMobileUI missing")
+		return
+	end
+	local hits = { taps = 0, holds = 0, ups = 0 }
+	local r = { vsx * 0.45, vsy * 0.45, vsx * 0.55, vsy * 0.55 }
+	kit.registerPanel({ name = "touchtest", rect = r, z = 50,
+		touch = function(phase, id, x, y)
+			if phase == "down" then hits.down = true end
+			if phase == "up" then hits.ups = hits.ups + 1 end
+		end })
+	lookAt(cx, cz)
+	wait(0.5)
+	Spring.SelectUnitArray({})
+	cs0 = Spring.GetCameraState()
+	sim("drag", 0.48, 0.48, 0.8)
+	cs1 = Spring.GetCameraState()
+	check("panel-drag", hits.down and hits.ups == 1 and math.abs(cs1.px - cs0.px) < 1,
+		"panel down %s ups %d, camera moved %.0f", tostring(hits.down), hits.ups, math.abs(cs1.px - cs0.px))
+	-- hold the panel with one finger, tap the commander with the other
+	ux, _, uz = Spring.GetUnitPosition(com)
+	sx, sy = Spring.WorldToScreenCoords(ux, Spring.GetGroundHeight(ux, uz) + 8, uz)
+	kit.registerPanel({ name = "touchtest", rect = { sx - 0.2 * vsx - 30, sy - 30, sx - 0.2 * vsx + 30, sy + 30 },
+		z = 50, touch = function(phase) if phase == "up" then hits.ups = hits.ups + 1 end end })
+	Spring.SelectUnitArray({})
+	-- holdandtap's second finger lands 0.2 of the view right of the first
+	sim("holdandtap", (sx - 0.2 * vsx) / vsx, sy / vsy, 1.0)
+	local _, set = selected()
+	check("panel-hold-and-tap", set[com] == true and hits.ups == 2, "commander selected %s, panel ups %d",
+		tostring(set[com]), hits.ups)
+	kit.unregisterPanel("touchtest")
+	Spring.SelectUnitArray({})
+end
+
 local function run()
 	-- wait for the commander
 	local com
@@ -253,10 +402,29 @@ local function run()
 		return set, table.concat(list, " ")
 	end
 
+	-- the 0.10 touch buttons; v2 replaces them with the phone panels (mobile_orders,
+	-- mobile_build, mobile_selection), which test themselves
+	local legacy = WG.touchCommands ~= nil
+	log("0.10 touch buttons %s", legacy and "present" or "absent: their checks skipped")
+	local function stopAll()
+		if legacy then
+			tapButton("Stop")
+		else
+			Spring.GiveOrderToUnitArray(Spring.GetSelectedUnits(), CMD.STOP, {}, 0)
+			Spring.SetActiveCommand(nil)
+		end
+	end
+	local function armCmd(id)
+		Spring.SetActiveCommand(Spring.GetCmdDescIndex(id))
+		wait(0.3)
+	end
+
 	-- BAR saves the camera between games, and the twist test turns it
 	local csr = Spring.GetCameraState()
 	if csr.ry then
 		csr.ry = 0
+		-- and the tilt and zoom tilt tests tilt it
+		csr.rx = 2.6
 		Spring.SetCameraState(csr, 0)
 	end
 
@@ -264,8 +432,10 @@ local function run()
 	Spring.SelectUnitArray({})
 	lookAt(cx, cz)
 	wait(1)
-	local set0, names0 = shown()
-	check("buttons-none", set0.Army and set0.Builder and not set0.Fight and not set0.Stop, "shown: %s", names0)
+	if legacy then
+		local set0, names0 = shown()
+		check("buttons-none", set0.Army and set0.Builder and not set0.Fight and not set0.Stop, "shown: %s", names0)
+	end
 	shot("controls-none")
 
 	-- 2 tap selects
@@ -278,9 +448,11 @@ local function run()
 
 	-- 3 the commander's buttons: builder and fighter
 	wait(0.4)
-	local setC, namesC = shown()
-	check("buttons-commander", setC.Repair and setC.Reclaim and setC.Stop and setC.Deselect and not setC.Army,
-		"shown: %s", namesC)
+	if legacy then
+		local setC, namesC = shown()
+		check("buttons-commander", setC.Repair and setC.Reclaim and setC.Stop and setC.Deselect and not setC.Army,
+			"shown: %s", namesC)
+	end
 	shot("controls-commander")
 
 	-- 4 with a selection, a tap on the ground is the context order (move)
@@ -291,8 +463,11 @@ local function run()
 	Spring.GiveOrderToUnit(com, CMD.STOP, {}, 0)
 
 	-- 5 Deselect button
-	tapButton("Deselect")
-	check("deselect", #Spring.GetSelectedUnits() == 0, "selected %d", #Spring.GetSelectedUnits())
+	if legacy then
+		tapButton("Deselect")
+		check("deselect", #Spring.GetSelectedUnits() == 0, "selected %d", #Spring.GetSelectedUnits())
+	end
+	Spring.SelectUnitArray({})
 
 	-- 6 one finger drag pans and selects nothing
 	lookAt(cx, cz)
@@ -318,6 +493,7 @@ local function run()
 
 	-- 8 Box mode: a plain drag boxes instead of panning
 	Spring.SelectUnitArray({})
+	if legacy then
 	lookAt(cx, cz)
 	wait(0.8)
 	tapButton("Box")
@@ -330,8 +506,9 @@ local function run()
 	if WG.touchCommands.boxMode() then
 		WG.touchCommands.setBoxMode(false)
 	end
+	end
 
-	-- 9 long press gives the context order (move)
+	-- 9 a long still hold then lift: a tap, so the context order (v2 has no long press)
 	Spring.SelectUnitArray({ com })
 	wait(0.3)
 	sim("long", 0.62, 0.5, 0.65)
@@ -346,15 +523,20 @@ local function run()
 	wait(0.8)
 	Spring.SelectUnitArray(army)
 	wait(0.4)
-	local setA, namesA = shown()
-	check("buttons-army", setA.Fight and setA.Move and setA.Patrol and setA.Stop and not setA.Repair,
-		"shown: %s", namesA)
-	shot("controls-army")
-	tapButton("Fight")
-	local _, activeID = Spring.GetActiveCommand()
-	check("fight-arm", activeID == CMD.FIGHT, "active command %s", tostring(activeID))
-	local setF, namesF = shown()
-	check("buttons-armed", setF.Cancel and setF.Fight and not setF.Stop, "shown: %s", namesF)
+	local activeID
+	if legacy then
+		local setA, namesA = shown()
+		check("buttons-army", setA.Fight and setA.Move and setA.Patrol and setA.Stop and not setA.Repair,
+			"shown: %s", namesA)
+		shot("controls-army")
+		tapButton("Fight")
+		_, activeID = Spring.GetActiveCommand()
+		check("fight-arm", activeID == CMD.FIGHT, "active command %s", tostring(activeID))
+		local setF, namesF = shown()
+		check("buttons-armed", setF.Cancel and setF.Fight and not setF.Stop, "shown: %s", namesF)
+	else
+		armCmd(CMD.FIGHT) -- armed in the engine, no spec: the formation line path
+	end
 	shot("controls-fight-armed")
 	sim("drag", 0.42, 0.45, 1.0)
 	local distinct = {}
@@ -371,7 +553,12 @@ local function run()
 	shot("controls-fight-line")
 
 	-- 11 Stop
-	tapButton("Stop")
+	if legacy then
+		stopAll()
+	else
+		Spring.GiveOrderToUnitArray(army, CMD.STOP, {}, 0)
+		Spring.SetActiveCommand(nil)
+	end
 	wait(0.3)
 	check("stop", count(army, function(u) return #cmds(u) > 0 end) == 0, "orders cleared")
 
@@ -412,11 +599,18 @@ local function run()
 	local d1 = cs1.dist or cs1.height or 0
 	check("pinch", d1 < d0 * 0.8 and drift >= 0 and drift < 60, "camera %s %.0f to %.0f, pinch point drift %.0f", cs0.name, d0, d1, drift)
 
-	-- 15 twist turns the camera
+	-- 15 twist: off by default (v2), turns the camera once rotation is on
 	lookAt(cx, cz)
 	wait(1)
 	cs0 = Spring.GetCameraState()
 	sim("twist", 0.45, 0.5)
+	cs1 = Spring.GetCameraState()
+	check("twist-off", math.abs((cs1.ry or 0) - (cs0.ry or 0)) < 0.01, "ry %.2f to %.2f with rotation off",
+		cs0.ry or -1, cs1.ry or -1)
+	WG.touchGestures.setRotationEnabled(true)
+	cs0 = Spring.GetCameraState()
+	sim("twist", 0.45, 0.5)
+	WG.touchGestures.setRotationEnabled(false)
 	cs1 = Spring.GetCameraState()
 	check("twist", cs0.ry and cs1.ry and math.abs(cs1.ry - cs0.ry) > 0.2, "ry %.2f to %.2f", cs0.ry or -1, cs1.ry or -1)
 	cs1.ry = cs0.ry
@@ -428,6 +622,7 @@ local function run()
 	sim("twotap")
 	check("twotap", #Spring.GetSelectedUnits() == 0, "selected %d", #Spring.GetSelectedUnits())
 
+	if legacy then
 	-- 17 build placement: arm a solar, drag the ghost, rotate, confirm
 	lookAt(cx + 300, cz - 200)
 	wait(1)
@@ -524,7 +719,9 @@ local function run()
 	wait(0.4)
 	tapButton("Builder")
 	check("builder", #Spring.GetSelectedUnits() == 1, "selected %d", #Spring.GetSelectedUnits())
+	end -- legacy
 
+	if WG.ordermenu and WG.ordermenu.getCellRect then
 	-- 14 order menu: sizes with the commander selected
 	Spring.SelectUnitArray({ com })
 	wait(1.0)
@@ -567,7 +764,7 @@ local function run()
 		if uc[1] and uc[1].id == CMD.ATTACK then na = na + 1 end
 	end
 	check("order-attack", na == #army, "%d of %d have attack", na, #army)
-	tapButton("Stop")
+	stopAll()
 
 	-- 18 Patrol
 	tapOrder(CMD.PATROL)
@@ -590,7 +787,10 @@ local function run()
 	end
 	check("order-wait", nw == #army, "%d of %d wait", nw, #army)
 	shot("ordermenu-after")
-	tapButton("Stop")
+	stopAll()
+	end -- order menu
+
+	v2Gestures(com, army, cx, cz)
 
 	local pass, fail = 0, 0
 	for _, r in ipairs(results) do

@@ -51,7 +51,7 @@
 --   held is true when the finger waited 0.3 s before moving. World points come
 --   from a ground ray; past the map edge, the plane at height 0.
 --   WG.touchGestures.state() -> "idle" | "pending" | "held" | "pan" | "drag" | "camera"
---   WG.touchGestures.setRotationEnabled(bool), .rotationEnabled()  (TouchRotate)
+--   WG.touchGestures.setRotationEnabled(bool), .rotationEnabled()  (TouchCameraRotate, the Settings choice)
 --   WG.touchGestures.resetRotation()      camera north up (the minimap marker)
 --   WG.touchGestures.haptic(kind)
 --
@@ -336,17 +336,18 @@ local function drawStart(x, y)
 	if not wx then
 		return
 	end
+	local held = heldDrag == true
 	if spec.shape == "circle" then
-		drawn = { shape = "circle", x = wx, y = wy, z = wz, radius = 0, held = heldDrag }
+		drawn = { shape = "circle", x = wx, y = wy, z = wz, radius = 0, held = held }
 	elseif spec.shape == "ghost" then
-		drawn = { shape = "ghost", x = wx, y = wy, z = wz, x0 = wx, y0 = wy, z0 = wz, held = heldDrag }
-		if not heldDrag then
+		drawn = { shape = "ghost", x = wx, y = wy, z = wz, x0 = wx, y0 = wy, z0 = wz, held = held }
+		if not held then
 			call(spec.onGhost, wx, wy, wz, sx, sy)
 		end
 	elseif spec.shape == "point" then
-		drawn = { shape = "point", x = wx, y = wy, z = wz, held = heldDrag }
+		drawn = { shape = "point", x = wx, y = wy, z = wz, held = held }
 	else
-		drawn = { shape = "line", points = { { wx, wy, wz } }, held = heldDrag }
+		drawn = { shape = "line", points = { { wx, wy, wz } }, held = held }
 	end
 end
 
@@ -1084,11 +1085,11 @@ function api.state()
 end
 
 function api.rotationEnabled()
-	return Spring.GetConfigInt("TouchRotate", 0) == 1
+	return Spring.GetConfigInt("TouchCameraRotate", 0) == 1
 end
 
 function api.setRotationEnabled(on)
-	Spring.SetConfigInt("TouchRotate", on and 1 or 0)
+	Spring.SetConfigInt("TouchCameraRotate", on and 1 or 0)
 	if gestures then
 		gestures.cfg.rotate = on and true or false
 	end
@@ -1190,6 +1191,8 @@ function widget:Update()
 	watchBuild()
 	stepSim()
 	if gestures then
+		-- Settings can turn rotation on or off mid-game
+		gestures.cfg.rotate = Spring.GetConfigInt("TouchCameraRotate", 0) == 1
 		gestures:update(now())
 	end
 	local kit = UI()
