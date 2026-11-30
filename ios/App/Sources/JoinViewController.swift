@@ -2,7 +2,7 @@ import UIKit
 
 /// Screen 2: where the host is and who we are. Join writes the start script and
 /// starts the engine (Engine.swift).
-final class JoinViewController: LandscapeViewController, UITextFieldDelegate {
+final class JoinViewController: ShellViewController, UITextFieldDelegate {
     private let game: GameInfo
     private let hostField = UITextField()
     private let portField = UITextField()
@@ -34,9 +34,8 @@ final class JoinViewController: LandscapeViewController, UITextFieldDelegate {
         configure(hostField, placeholder: "Host", text: Settings.host, keyboard: .URL)
         configure(portField, placeholder: "Port", text: String(Settings.port), keyboard: .numberPad)
         configure(nameField, placeholder: "Player name", text: Settings.playerName, keyboard: .asciiCapable)
-        hostField.widthAnchor.constraint(equalToConstant: 320).isActive = true
+        // Portrait (ShellViewController): fields take the screen's width, the port a fixed 90.
         portField.widthAnchor.constraint(equalToConstant: 90).isActive = true
-        nameField.widthAnchor.constraint(equalToConstant: 420).isActive = true
         let hostRow = UIStackView(arrangedSubviews: [hostField, portField])
         hostRow.spacing = 10
 
@@ -47,7 +46,8 @@ final class JoinViewController: LandscapeViewController, UITextFieldDelegate {
         qualityControl.selectedSegmentIndex = Quality.choice.flatMap { QualityTier.allCases.firstIndex(of: $0) }.map { $0 + 1 } ?? 0
         qualityControl.overrideUserInterfaceStyle = .dark
         let qualityRow = UIStackView(arrangedSubviews: [label("Graphics", size: 15, color: .lightGray), qualityControl])
-        qualityRow.spacing = 10
+        qualityRow.axis = .vertical
+        qualityRow.spacing = 6
 
         joinButton.setTitle("Join", for: .normal)
         joinButton.titleLabel?.font = .systemFont(ofSize: 22, weight: .semibold)
@@ -79,15 +79,15 @@ final class JoinViewController: LandscapeViewController, UITextFieldDelegate {
 
         let stack = UIStackView(arrangedSubviews: [title, inviteLabel, info, hostRow, nameField, qualityRow, joinButton, errorLabel, warning])
         stack.axis = .vertical
-        stack.alignment = .center
+        stack.alignment = .fill
         stack.spacing = 12
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
+        let guide = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
-            stack.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            stack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 16),
-            stack.widthAnchor.constraint(lessThanOrEqualTo: view.safeAreaLayoutGuide.widthAnchor, constant: -32),
-            warning.widthAnchor.constraint(lessThanOrEqualToConstant: 520),
+            stack.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 20),
+            stack.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -20),
+            stack.topAnchor.constraint(equalTo: guide.topAnchor, constant: 24),
         ])
         view.addGestureRecognizer(UITapGestureRecognizer(target: view, action: #selector(UIView.endEditing(_:))))
         NotificationCenter.default.addObserver(self, selector: #selector(applyInvite),

@@ -107,7 +107,7 @@ struct EngineLaunch {
         """
     }
 
-    func prepare() throws -> [String] {
+    func prepare(safeArea insets: UIEdgeInsets) throws -> [String] {
         let fm = FileManager.default
         try fm.createDirectory(at: AppPaths.writeDir, withIntermediateDirectories: true)
         try startScript.write(to: AppPaths.startScript, atomically: true, encoding: .utf8)
@@ -128,18 +128,14 @@ struct EngineLaunch {
         // The quality tier's values go over the profile's at every join (Quality.swift).
         try Quality.apply(to: settings)
         // The screen's safe area, for the HUD (widgets/Include/mobile_safe.lua): points,
-        // as UIKit reports them for the window in landscape.
-        if let insets = UIApplication.shared.connectedScenes
-            .compactMap({ ($0 as? UIWindowScene)?.windows.first })
-            .first?.safeAreaInsets {
-            try SettingsMerge.set([
-                ("TouchSafeInsetLeft", String(format: "%.0f", insets.left)),
-                ("TouchSafeInsetRight", String(format: "%.0f", insets.right)),
-                ("TouchSafeInsetTop", String(format: "%.0f", insets.top)),
-                ("TouchSafeInsetBottom", String(format: "%.0f", insets.bottom)),
-            ], in: settings)
-            AppLog.write("safe area \(insets.left) \(insets.right) \(insets.top) \(insets.bottom) pt")
-        }
+        // as UIKit reports them for the game screen once it has turned to landscape.
+        try SettingsMerge.set([
+            ("TouchSafeInsetLeft", String(format: "%.0f", insets.left)),
+            ("TouchSafeInsetRight", String(format: "%.0f", insets.right)),
+            ("TouchSafeInsetTop", String(format: "%.0f", insets.top)),
+            ("TouchSafeInsetBottom", String(format: "%.0f", insets.bottom)),
+        ], in: settings)
+        AppLog.write("safe area \(insets.left) \(insets.right) \(insets.top) \(insets.bottom) pt")
         // The content dir first, then the bundle's base content. The write dir is passed
         // on the command line and is not inside either. SPRING_ISOLATED must stay unset
         // (operations.md: it is read as a path).
@@ -168,10 +164,11 @@ final class EngineHost {
     private(set) var started = false
     private(set) var exitCode: Int32?
 
-    func start(_ launch: EngineLaunch, layer: CAMetalLayer?, onExit: @escaping (Int32) -> Void) throws {
+    func start(_ launch: EngineLaunch, layer: CAMetalLayer?, safeArea: UIEdgeInsets,
+               onExit: @escaping (Int32) -> Void) throws {
         precondition(Thread.isMainThread)
         guard !started else { throw EngineError.alreadyRan }
-        let args = try launch.prepare()
+        let args = try launch.prepare(safeArea: safeArea)
         started = true
         AppLog.write("engine \(Engines.linked.name) start: \(launch.playerName)@\(launch.host):\(launch.port), "
                      + "available memory \(AppInfo.availableMemoryMB()) MB")

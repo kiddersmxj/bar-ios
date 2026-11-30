@@ -65,17 +65,65 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func sceneDidBecomeActive(_ scene: UIScene) { GameSession.shared.didBecomeActive() }
 }
 
-/// Every screen: landscape only, no status bar, home indicator out of the way.
-class LandscapeViewController: UIViewController {
-    override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .landscape }
-    override var prefersStatusBarHidden: Bool { true }
-    override var prefersHomeIndicatorAutoHidden: Bool { true }
-    override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge { .all }
+/// Every screen's base. The app is portrait outside a game and landscape (either side)
+/// while the engine runs: a screen says which with `orientations`, and `swap` asks the
+/// scene to turn when the next screen wants a different one (docs/ios-app.md, Orientation).
+class ShellViewController: UIViewController {
+    /// Lobby screens are portrait; GameViewController overrides this with `.landscape`.
+    var orientations: UIInterfaceOrientationMask { .portrait }
 
-    func swap(to next: UIViewController) {
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask { orientations }
+    override var prefersStatusBarHidden: Bool { orientations != .portrait }
+    override var prefersHomeIndicatorAutoHidden: Bool { orientations != .portrait }
+    override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge {
+        orientations == .portrait ? [] : .all
+    }
+
+    func swap(to next: ShellViewController) {
         guard let window = view.window else { return }
         UIView.transition(with: window, duration: 0.2, options: .transitionCrossDissolve) {
             window.rootViewController = next
+        }
+        Orientation.request(next.orientations, for: next)
+    }
+}
+
+enum Orientation {
+    /// Turns the scene to `mask` if it is not already in it. iOS 16+ API: the root view
+    /// controller must already allow the new orientations, hence the
+    /// setNeedsUpdateOfSupportedInterfaceOrientations call first.
+    static func request(_ mask: UIInterfaceOrientationMask, for root: UIViewController) {
+        root.setNeedsUpdateOfSupportedInterfaceOrientations()
+        guard let scene = root.view.window?.windowScene ?? activeScene else { return }
+        if mask.contains(scene.interfaceOrientation.mask) { return }
+        AppLog.write("orientation: \(scene.interfaceOrientation.name) to \(mask == .portrait ? "portrait" : "landscape")")
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { error in
+            AppLog.write("orientation: request refused: \(error)")
+        }
+    }
+
+    static var activeScene: UIWindowScene? {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+    }
+}
+
+extension UIInterfaceOrientation {
+    var mask: UIInterfaceOrientationMask {
+        switch self {
+        case .portrait: return .portrait
+        case .portraitUpsideDown: return .portraitUpsideDown
+        case .landscapeLeft: return .landscapeLeft
+        case .landscapeRight: return .landscapeRight
+        default: return []
+        }
+    }
+    var name: String {
+        switch self {
+        case .portrait: return "portrait"
+        case .portraitUpsideDown: return "portrait upside down"
+        case .landscapeLeft: return "landscape left"
+        case .landscapeRight: return "landscape right"
+        default: return "unknown"
         }
     }
 }

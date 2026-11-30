@@ -44,7 +44,7 @@ final class GameView: UIView {
 
 /// The game screen. Starts the engine and shows its progress from infolog.txt until
 /// the renderer takes over the screen.
-final class GameViewController: LandscapeViewController {
+final class GameViewController: ShellViewController {
     private let launch: EngineLaunch
     private let gameView = GameView()
     private let statusLabel = UILabel()
@@ -101,11 +101,58 @@ final class GameViewController: LandscapeViewController {
         }
     }
 
+    override var orientations: UIInterfaceOrientationMask { .landscape }
+
+    // The engine takes the layer's size and the safe area once, at start, and keeps
+    // them. So it starts only after the scene has turned to landscape (the lobby before
+    // this screen is portrait), or after `rotationWait` if it never does.
+    private var startPending = true
+    private var appearedAt: Date?
+    private static let rotationWait: TimeInterval = 3
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        appearedAt = Date()
+        Orientation.request(orientations, for: self)
+        startWhenLandscape()
+        // In case no layout pass follows the turn (or there is no turn at all).
+        Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] t in
+            guard let self, self.startPending else { t.invalidate(); return }
+            self.startWhenLandscape()
+        }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        startWhenLandscape()
+    }
+
+    private var isLandscape: Bool {
+        guard let scene = view.window?.windowScene else { return false }
+        return scene.interfaceOrientation.isLandscape && view.bounds.width > view.bounds.height
+    }
+
+    private func startWhenLandscape() {
+        guard startPending, let appearedAt else { return }
+        let waited = Date().timeIntervalSince(appearedAt)
+        guard isLandscape || waited >= GameViewController.rotationWait else { return }
+        startPending = false
+        // One more turn of the main loop, so the safe area has settled after the rotation.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let o = self.view.window?.windowScene?.interfaceOrientation.name ?? "no scene"
+            AppLog.write(String(format: "game screen %.0fx%.0f pt, %@, after %.1f s%@",
+                                self.view.bounds.width, self.view.bounds.height, o, waited,
+                                self.isLandscape ? "" : " (did not turn to landscape)"))
+            self.startEngine()
+        }
+    }
+
+    private func startEngine() {
         guard timer == nil else { return }
         do {
-            try EngineHost.shared.start(launch, layer: Engines.linked.rendersToLayer ? gameView.metalLayer : nil) {
+            try EngineHost.shared.start(launch, layer: Engines.linked.rendersToLayer ? gameView.metalLayer : nil,
+                                        safeArea: view.safeAreaInsets) {
                 [weak self] code in self?.engineExited(code)
             }
             GameSession.shared.gameStarted()

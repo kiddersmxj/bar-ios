@@ -3,7 +3,7 @@ import UIKit
 
 /// Screen 1: bring the game and maps in line with the content server, then hand over
 /// to the join screen. BarContent resumes partial files and only fetches what changed.
-final class ContentViewController: LandscapeViewController {
+final class ContentViewController: ShellViewController {
     private let titleLabel = UILabel()
     private let statusLabel = UILabel()
     private let detailLabel = UILabel()
@@ -31,18 +31,19 @@ final class ContentViewController: LandscapeViewController {
         retryButton.titleLabel?.font = .systemFont(ofSize: 20, weight: .semibold)
         retryButton.isHidden = true
         retryButton.addTarget(self, action: #selector(retry), for: .touchUpInside)
-        progress.widthAnchor.constraint(equalToConstant: 420).isActive = true
 
         let stack = UIStackView(arrangedSubviews: [titleLabel, statusLabel, progress, detailLabel, retryButton])
         stack.axis = .vertical
-        stack.alignment = .center
+        stack.alignment = .fill
         stack.spacing = 14
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
+        // Portrait (ShellViewController): the full width of the safe area, less margins.
+        let guide = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
-            stack.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            stack.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-            stack.widthAnchor.constraint(lessThanOrEqualTo: view.widthAnchor, constant: -40),
+            stack.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 24),
+            stack.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -24),
+            stack.centerYAnchor.constraint(equalTo: guide.centerYAnchor),
         ])
         NotificationCenter.default.addObserver(self, selector: #selector(becameActive),
                                                name: UIApplication.didBecomeActiveNotification, object: nil)
