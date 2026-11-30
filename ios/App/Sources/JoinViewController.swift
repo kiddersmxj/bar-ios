@@ -99,7 +99,7 @@ final class JoinViewController: ShellViewController, UITextFieldDelegate {
     /// game the engine cannot start again in this process, so the invite stays pending
     /// for the next launch and the screen says so.
     @objc private func applyInvite() {
-        guard let invite = Invite.pending else { return }
+        guard let invite = PushInvite.pending else { return }
         inviteLabel.isHidden = false
         if EngineHost.shared.started {
             inviteLabel.text = "Invite from \(invite.from). Close BAR and open it again to join."
@@ -109,7 +109,7 @@ final class JoinViewController: ShellViewController, UITextFieldDelegate {
         portField.text = String(invite.port)
         inviteLabel.text = "Invite from \(invite.from), room \(invite.room). Tap Join."
         errorLabel.text = nil
-        Invite.pending = nil
+        PushInvite.pending = nil
     }
 
     override func viewDidAppear(_ animated: Bool) {

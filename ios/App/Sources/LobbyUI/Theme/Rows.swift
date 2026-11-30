@@ -98,7 +98,7 @@ struct PlayerRow: View {
             }
         }
         .barButtonBackground(lifted ? .default : .simple, focused: lifted, k: 0.9)
-        .shadow(color: lifted ? .black.opacity(0.67) : .clear, radius: lifted ? 4 : 0, y: lifted ? 2 : 0)
+        .shadow(color: lifted ? Color.black.opacity(0.67) : Color.clear, radius: lifted ? 4 : 0, y: lifted ? 2 : 0)
     }
 }
 

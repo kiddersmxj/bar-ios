@@ -26,16 +26,15 @@ struct BarButton: View {
     }
 
     var body: some View {
+        let h = height ?? 32
         Button(action: action) {
-            GeometryReader { g in
-                HStack(spacing: 6) {
-                    if let icon { BarIcon(icon, size: iconSize ?? g.size.height * 0.55) }
-                    if let title { Text(title).barText(size, face, colour).lineLimit(1).minimumScaleFactor(0.7) }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            HStack(spacing: 6) {
+                if let icon { BarIcon(icon, size: iconSize ?? h * 0.55) }
+                if let title { Text(title).barText(size, face, colour).lineLimit(1).minimumScaleFactor(0.7) }
             }
-            .frame(minHeight: Bar.touch)
-            .frame(height: height)
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity)
+            .frame(height: max(h, Bar.touch))
         }
         .buttonStyle(.bar(kind, focused: focused, k: k))
     }

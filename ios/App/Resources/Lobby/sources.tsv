@@ -131,4 +131,5 @@ fonts/poppins-regular.otf	fonts/poppins-regular.otf
 fonts/poppins-medium.otf	fonts/poppins-medium.otf
 fonts/exo2-semibold.otf	fonts/exo2-semibold.otf
 fonts/exo2-regular.otf	fonts/exo2-regular.otf
+text/tips.json	language/en/tips.json (tips.loadscreen, filtered)
 logo/bar-icon.png	art/official/bar-icon-512.png

@@ -1,0 +1,269 @@
+import BarLobby
+import Foundation
+import Observation
+import UIKit
+
+/// The lobby app's state outside any one screen: launch phase, tabs, pages over the
+/// tabs, the player, deep links waiting for the launch to finish, and the hand-off to the
+/// game. One per process; the screens get it with `@Environment(LobbyApp.self)`.
+/// docs/lobby-ui.md, Shell.
+@MainActor @Observable
+final class LobbyApp {
+    static let shared = LobbyApp()
+
+    let service: LobbyService = Lobby.service
+    let launch = LaunchFlow()
+
+    enum Phase: Equatable { case launching, lobby }
+    var phase: Phase = .launching
+    var tab: LobbyTab = .play
+    /// Full screen pages over the tabs (room, its map picker and options, settings), last on top.
+    var pages: [LobbyPage] = []
+    /// The signed in player.
+    var me: User?
+    /// The battle the player is in, as the last event drew it.
+    var battle: Battle?
+    /// Counts on the tab bar (unread chat, invites).
+    var badges: [LobbyTab: Int] = [:]
+    /// A short line shown over the screen for a few seconds (errors, "Invite sent").
+    var notice: String?
+    /// The engine runs once per process (EngineHost): after a game, play needs a relaunch.
+    var gameEnded: Int32?
+    /// The Chat tab's open conversation (openChat sets it).
+    var chatSelection: ChatTarget?
+    /// A push or link that arrived before the lobby was up.
+    private var pendingLink: DeepLink?
+    /// Set from Join until the engine screen is up, so a second gameStarting is ignored.
+    private var launching = false
+
+    /// This phone's launch tier for the screens' speed warnings (quality.md).
+    var tier: String { (Quality.choice ?? Quality.autoTier()).rawValue }
+
+    // MARK: Screen models (Home and Rooms; Friends, Chat, party, invites; the room)
+
+    @ObservationIgnored lazy var social: SocialModel = SocialModel(env: SocialEnvironment(
+        service: service,
+        openRoom: { [weak self] b in self?.openRoom(b) },
+        openChat: { [weak self] t in self?.openChat(t) },
+        appActive: { [weak self] in
+            UIApplication.shared.applicationState == .active && !GameSession.shared.inGame && self?.phase == .lobby
+        }))
+
+    @ObservationIgnored lazy var home: HomeModel = HomeModel(env: HomeEnvironment(
+        service: service,
+        gameData: { try? await Lobby.gameData.load() },
+        serverName: "our server",
+        tier: tier,
+        openRoom: { [weak self] b in self?.openRoom(b) },
+        openSettings: { [weak self] in self?.open(.settings) },
+        openFriends: { [weak self] in self?.pages.removeAll(); self?.tab = .friends },
+        say: { [weak self] t in self?.say(t) }))
+
+    /// The room screen's model, made when a room opens.
+    var room: RoomModel?
+
+    private func roomModel(_ b: Battle) -> RoomModel {
+        if let r = room, r.battle.id == b.id { return r }
+        room?.stop()
+        let r = RoomModel(env: RoomEnvironment(
+            service: service,
+            gameData: { try? await Lobby.gameData.load() },
+            tier: tier,
+            onLeave: { [weak self] why in
+                self?.closeRoom()
+                if !why.isEmpty { self?.say(why) }
+            },
+            onGameStarting: { [weak self] g in self?.play(g) },
+            openChat: { [weak self] t in self?.openChat(t) }), battle: b)
+        room = r
+        return r
+    }
+
+    func openChat(_ t: ChatTarget) {
+        pages.removeAll()
+        chatSelection = t
+        tab = .chat
+    }
+    private var listening = false
+    weak var host: LobbyRootViewController?
+
+    // MARK: Navigation
+
+    func open(_ page: LobbyPage) {
+        if pages.last != page { pages.append(page) }
+    }
+
+    func back() { _ = pages.popLast() }
+
+    func openRoom(_ b: Battle) {
+        battle = b
+        _ = roomModel(b)
+        pages.removeAll { if case .room = $0 { return true }; return false }
+        pages.insert(.room(b.id), at: 0)
+    }
+
+    func closeRoom() {
+        pages.removeAll { $0.isRoomPage }
+        room?.stop()
+        room = nil
+    }
+
+    func say(_ text: String) {
+        notice = text
+        let shown = text
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { [weak self] in
+            if self?.notice == shown { self?.notice = nil }
+        }
+    }
+
+    func show(_ error: Error) {
+        say((error as? LobbyError)?.description ?? error.localizedDescription)
+    }
+
+    // MARK: Launch done
+
+    /// The launch steps passed: start listening, go to Home, run a waiting deep link.
+    func enterLobby(me: User) {
+        self.me = me
+        listen()
+        home.start()
+        phase = .lobby
+        if let l = pendingLink {
+            pendingLink = nil
+            handle(l)
+        }
+    }
+
+    private func listen() {
+        guard !listening else { return }
+        listening = true
+        let stream = service.events()
+        Task { [weak self] in
+            for await e in stream {
+                guard let self else { return }
+                self.apply(e)
+            }
+        }
+    }
+
+    private func apply(_ e: LobbyEvent) {
+        switch e {
+        case .battle(let b):
+            let was = battle?.id
+            battle = b
+            // Joined from somewhere other than a screen (an invite, a deep link): show it.
+            if was != b.id, !pages.contains(where: { $0.isRoomPage }) { openRoom(b) }
+        case .leftBattle(let reason):
+            battle = nil
+            closeRoom()
+            if !reason.isEmpty { say(reason) }
+        case .gameStarting(let g):
+            play(g)
+        case .connection(.offline(let why)):
+            say("Lost the lobby: \(why)")
+        default:
+            break
+        }
+    }
+
+    // MARK: Deep links and invites
+
+    /// A tapped push, a notification action or a bar:// link. Waits for the launch steps.
+    func handle(_ link: DeepLink) {
+        AppLog.write("deep link \(link)")
+        guard phase == .lobby else {
+            // A Decline needs no lobby screen: answer it as soon as the lobby is signed in.
+            pendingLink = link
+            return
+        }
+        Task {
+            do {
+                switch link {
+                case .tab(let t):
+                    pages.removeAll()
+                    tab = t
+                case .settings:
+                    open(.settings)
+                case .room(let id):
+                    if battle?.id == id, let b = battle { openRoom(b); return }
+                    if battle != nil { try await service.leaveBattle() }
+                    openRoom(try await service.joinBattle(id, password: nil))
+                case .invite(let id, let accept, _):
+                    // The social model answers and, on Join, opens the room (openRoom).
+                    await social.answer(inviteID: id, accept: accept)
+                }
+            } catch {
+                show(error)
+            }
+        }
+    }
+
+    // MARK: Game
+
+    /// The room's game is running: rotate and start the engine.
+    func play(_ g: GameLaunch) {
+        guard !launching else { return }
+        guard gameEnded == nil, !EngineHost.shared.started else {
+            say("Close BAR and open it again to play another game")
+            return
+        }
+        AppLog.write("lobby: game starting on \(g.host):\(g.port) as \(g.playerName)\(g.spectator ? ", spectator" : "")")
+        launching = true
+        host?.startGame(EngineLaunch(g))
+    }
+}
+
+/// Pages that cover the tabs.
+enum LobbyPage: Hashable {
+    case room(BattleID)
+    case maps
+    case options
+    case settings
+
+    var isRoomPage: Bool {
+        switch self {
+        case .room, .maps, .options: return true
+        case .settings: return false
+        }
+    }
+}
+
+/// Where a push or link asks the app to go.
+enum DeepLink: Equatable, CustomStringConvertible {
+    case room(BattleID)
+    /// Answer an invite; on Join the room opens once the lobby puts us in it.
+    case invite(id: String, accept: Bool, room: BattleID?)
+    case tab(LobbyTab)
+    case settings
+
+    /// bar://room/<battle id>, bar://invite/<invite id>[?decline=1], bar://play, bar://rooms,
+    /// bar://friends, bar://chat, bar://settings.
+    init?(url: URL) {
+        guard url.scheme == "bar", let host = url.host else { return nil }
+        let arg = url.pathComponents.dropFirst().first
+        switch host {
+        case "room":
+            guard let a = arg, let id = Int(a) else { return nil }
+            self = .room(id)
+        case "invite":
+            guard let a = arg, !a.isEmpty, a.count <= 64 else { return nil }
+            let decline = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                .queryItems?.contains { $0.name == "decline" && $0.value == "1" } ?? false
+            self = .invite(id: a, accept: !decline, room: nil)
+        case "settings":
+            self = .settings
+        default:
+            guard let t = LobbyTab.allCases.first(where: { $0.rawValue.lowercased() == host }) else { return nil }
+            self = .tab(t)
+        }
+    }
+
+    var description: String {
+        switch self {
+        case .room(let id): return "room \(id)"
+        case .invite(let id, let a, let r): return "invite \(id) \(a ? "join" : "decline")\(r.map { " room \($0)" } ?? "")"
+        case .tab(let t): return "tab \(t.rawValue)"
+        case .settings: return "settings"
+        }
+    }
+}

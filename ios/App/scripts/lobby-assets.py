@@ -115,6 +115,18 @@ for n, cx in [(1, 0.42), (2, 0.5), (3, 0.5), (5, 0.5), (7, 0.5), (8, 0.5), (10, 
 for n in ['poppins-regular.otf', 'poppins-medium.otf', 'exo2-semibold.otf', 'exo2-regular.otf']:
     put('fonts/' + n, 'fonts/' + n)
 
+# BAR's loading screen tips (game archive language/en/tips.json), without the ones about
+# keys, the mouse, or links. Needs the game package extracted with '^language/en/tips'.
+tips = os.path.join(SRC, 'language/en/tips.json')
+if os.path.exists(tips):
+    import json, re
+    t = json.load(open(tips))['tips']['loadscreen']
+    keep = {k: v for k, v in t.items()
+            if not re.search(r'(?i)press|ctrl|alt\+|shift|hotkey|click|mouse|key\b|/take|/pause|discord|donat|\(\w\)', v)}
+    os.makedirs(os.path.join(OUT, 'text'), exist_ok=True)
+    json.dump(keep, open(os.path.join(OUT, 'text/tips.json'), 'w'), indent=1, sort_keys=True)
+    rows.append(('text/tips.json', 'language/en/tips.json (tips.loadscreen, filtered)'))
+
 # The app's own icon, for in-app invite banners
 put(os.path.join(REPO, 'art/official/bar-icon-512.png'), 'logo/bar-icon.png', width(180))
 

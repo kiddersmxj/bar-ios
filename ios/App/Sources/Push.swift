@@ -4,7 +4,7 @@ import UserNotifications
 /// A game invite from a push (docs/ios-app.md, Push notifications). Kept in
 /// UserDefaults for ten minutes, so an invite that arrives during a game, or one
 /// that asks the player to reopen the app, still fills the join screen next launch.
-struct Invite: Codable {
+struct PushInvite: Codable {
     let from: String
     let room: String
     let host: String
@@ -28,10 +28,10 @@ struct Invite: Codable {
     }
 
     /// The invite waiting for the join screen, if it is still fresh.
-    static var pending: Invite? {
+    static var pending: PushInvite? {
         get {
             guard let data = UserDefaults.standard.data(forKey: key),
-                  let i = try? JSONDecoder().decode(Invite.self, from: data),
+                  let i = try? JSONDecoder().decode(PushInvite.self, from: data),
                   Date().timeIntervalSince(i.received) < lifetime else { return nil }
             return i
         }
@@ -49,7 +49,7 @@ struct Invite: Codable {
 /// to the lobby, and turns a tapped invite into a filled join screen.
 final class Push: NSObject, UNUserNotificationCenterDelegate {
     static let shared = Push()
-    /// Posted on the main queue when a tapped invite is waiting in `Invite.pending`.
+    /// Posted on the main queue when a tapped invite is waiting in `PushInvite.pending`.
     static let inviteArrived = Notification.Name("BarInviteArrived")
 
     private(set) var token: String?
@@ -57,6 +57,8 @@ final class Push: NSObject, UNUserNotificationCenterDelegate {
     /// From `didFinishLaunching`, so a tap that launched the app reaches the delegate.
     func start() {
         UNUserNotificationCenter.current().delegate = self
+        // Join and Decline on lobby invites (SocialPush), before any can arrive.
+        SocialPush.registerCategories()
         UIApplication.shared.registerForRemoteNotifications()
     }
 
@@ -124,9 +126,19 @@ final class Push: NSObject, UNUserNotificationCenterDelegate {
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completion: @escaping () -> Void) {
         defer { completion() }
-        guard let invite = Invite(userInfo: response.notification.request.content.userInfo) else { return }
+        let info = response.notification.request.content.userInfo
+        // Lobby invites (SocialPush payload): Join or Decline, then the room. They wait for
+        // the launch steps when the tap started the app.
+        if let a = SocialPush.route(userInfo: info, action: response.actionIdentifier) {
+            let link = DeepLink.invite(id: a.invite, accept: a.accept, room: a.battle)
+            AppLog.write("push: lobby invite, \(link)")
+            Task { @MainActor in LobbyApp.shared.handle(link) }
+            return
+        }
+        // Old host and port invites fill the hidden direct join screen.
+        guard let invite = PushInvite(userInfo: info) else { return }
         AppLog.write("push: invite tapped, room \(invite.room)")
-        Invite.pending = invite
+        PushInvite.pending = invite
         NotificationCenter.default.post(name: Push.inviteArrived, object: nil)
     }
 }

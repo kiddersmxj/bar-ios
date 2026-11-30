@@ -53,9 +53,19 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                options connectionOptions: UIScene.ConnectionOptions) {
         guard let scene = scene as? UIWindowScene else { return }
         let window = UIWindow(windowScene: scene)
-        window.rootViewController = ContentViewController()
+        window.rootViewController = LobbyRootViewController()
         window.makeKeyAndVisible()
         self.window = window
+        openLinks(connectionOptions.urlContexts)
+    }
+
+    // bar:// links (docs/lobby-ui.md, Deep links). They wait for the launch steps.
+    func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) { openLinks(contexts) }
+
+    private func openLinks(_ contexts: Set<UIOpenURLContext>) {
+        for c in contexts {
+            if let link = DeepLink(url: c.url) { LobbyApp.shared.handle(link) }
+        }
     }
 
     // Lifecycle during a game: GameSession.swift.
@@ -74,6 +84,8 @@ class ShellViewController: UIViewController {
 
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask { orientations }
     override var prefersStatusBarHidden: Bool { orientations != .portrait }
+    /// The lobby is dark (BAR's art): white status bar text.
+    override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
     override var prefersHomeIndicatorAutoHidden: Bool { orientations != .portrait }
     override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge {
         orientations == .portrait ? [] : .all

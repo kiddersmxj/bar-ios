@@ -249,12 +249,12 @@ final class GameViewController: ShellViewController {
         GameSession.shared.onReturn = nil
         timer?.invalidate()
         timer = nil
-        swap(to: JoinViewController(game: GameInfo.load(), ended: code))
+        swap(to: LobbyRootViewController.afterGame(code))
     }
 
     /// Only shown when the engine could not start (it already ran in this launch).
     @objc private func quit() {
-        swap(to: JoinViewController(game: GameInfo.load(), ended: EngineHost.shared.exitCode ?? 0))
+        swap(to: LobbyRootViewController.afterGame(EngineHost.shared.exitCode ?? 0))
     }
 }
 

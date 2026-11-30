@@ -57,6 +57,10 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         UIRequiredDeviceCapabilities: [arm64]
+        # bar://room/<id>, bar://invite/<id>, bar://friends (LobbyApp.swift, DeepLink).
+        CFBundleURLTypes:
+          - CFBundleURLName: com.example.bar
+            CFBundleURLSchemes: [bar]
         UILaunchScreen: {}
         UIApplicationSupportsIndirectInputEvents: true
         UIApplicationSceneManifest:

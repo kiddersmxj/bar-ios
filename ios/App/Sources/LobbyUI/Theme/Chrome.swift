@@ -68,7 +68,8 @@ struct BarScreen<Content: View>: View {
 }
 
 /// Top bar under the island: a small main window, title in Exo 2, a grey line under it,
-/// optional buttons either side (Leave, Back, Options, the settings gear).
+/// optional buttons either side (Leave, Back, Options, the settings gear). With only one
+/// side, pass it by label (`leading:` or `trailing:`): one unlabelled closure is ambiguous.
 struct BarHeader<Leading: View, Trailing: View>: View {
     var title: String
     var sub: String?
