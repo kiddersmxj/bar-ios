@@ -140,6 +140,40 @@ do
 	local off = false
 	for _, x in ipairs(lsent) do off = off or x == "shadows 0" end
 	check("low: shadows off at start", off, true)
+
+	-- on Low, levels 1 (shadows) and 3 (no effect widget on) change nothing: passed over
+	local savedActive = active
+	memText = nil -- no memory file, as on the Mac: only FPS counts
+	active = {}
+	lenv.widgetHandler = setmetatable({
+		FindWidget = function(_, n) return active[n] and { name = n } or nil end,
+	}, { __index = env.widgetHandler })
+	local function lrun(secs, fps)
+		for _ = 1, math.floor(secs * fps) do
+			lenv.widget:Update(1 / fps)
+			gameFrame = gameFrame + 30 / fps
+		end
+	end
+	local function llevel() return lenv.WG.qualityGovernor.level end
+	lrun(5.5, 20)
+	check("low: the first step down goes to level 2 (particles)", llevel(), 2)
+	lrun(6.5, 20)
+	check("low: the next step down goes to level 4 (icons)", llevel(), 4)
+	lrun(6.5, 20)
+	check("low: then level 5", llevel(), 5)
+	lrun(35, 50)
+	check("low: a step up from 5 goes to 4", llevel(), 4)
+	lrun(35, 50)
+	check("low: a step up from 4 goes to 2", llevel(), 2)
+	lrun(35, 50)
+	check("low: a step up from 2 goes to 0", llevel(), 0)
+	local logged = false
+	for _, e in ipairs(echoes) do
+		logged = logged or (e:find("down to level 2", 1, true) and e:find("passing level 1", 1, true)) and true
+	end
+	check("low: the log names the level passed over", logged, true)
+	active = savedActive
+
 	lenv.widget:Shutdown()
 	check("low: shadows stay off in config", lconfig.Shadows, 0)
 end

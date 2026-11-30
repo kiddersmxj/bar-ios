@@ -7,7 +7,8 @@
 -- Nothing goes through synced code, so the simulation and sync are unchanged.
 --
 -- Level 0 is the launch tier the app wrote (config/phone/tiers.cfg). Each level adds
--- one cut, listed in STEPS. The memory figures come from bar-memory.txt, which the
+-- one cut, listed in STEPS; a step passes over a level whose cut would change nothing
+-- (shadows or effect widgets already off, as on Low). The memory figures come from bar-memory.txt, which the
 -- app writes in the write dir each second; without it (the Mac) only FPS counts.
 
 local widget = widget ---@type Widget
@@ -152,7 +153,10 @@ local function apply(t)
 		out[#out + 1] = "shadows " .. (t.shadows and "on" or "off")
 	end
 	if (applied.widgetsOff or false) ~= t.widgetsOff then
-		out[#out + 1] = "widgets " .. (t.widgetsOff and "off: " or "back on: ") .. setWidgets(t.widgetsOff)
+		local names = setWidgets(t.widgetsOff)
+		if names ~= "none on" and names ~= "none" then
+			out[#out + 1] = "widgets " .. (t.widgetsOff and "off: " or "back on: ") .. names
+		end
 	end
 	applied = t
 	return table.concat(out, ", ")
@@ -210,6 +214,35 @@ local function releaseMemory()
 	return table.concat(out, ", ")
 end
 
+-- A level whose cut changes nothing here: shadows already off (always on Low), or none
+-- of the costly widgets on (Low has none on). On the iPhone 12's Low tier levels 1 and 3
+-- logged "Sent: nothing" and cost 6 s each before a cut that did something.
+local function emptyLevel(l)
+	if l == 1 then
+		return not base.shadows
+	elseif l == 3 then
+		if #removed > 0 then
+			return false
+		end
+		for _, name in ipairs(COSTLY_WIDGETS) do
+			if widgetHandler:FindWidget(name) then
+				return false
+			end
+		end
+		return true
+	end
+	return false
+end
+
+-- one step from `from` in direction `dir` (+1 down, -1 up), passing over empty levels
+local function nextLevel(from, dir)
+	local l = from + dir
+	while l >= 1 and l <= MAX_LEVEL and emptyLevel(l) and l + dir >= 0 and l + dir <= MAX_LEVEL do
+		l = l + dir
+	end
+	return l
+end
+
 local function setLevel(new, why)
 	new = math.max(0, math.min(MAX_LEVEL, new))
 	if new == level then
@@ -218,12 +251,19 @@ local function setLevel(new, why)
 	local fps = meanFPS()
 	local dir = new > level and "down" or "up"
 	local step = new > level and STEPS[new] or STEPS[level]
+	local skipped = {}
+	for l = math.min(level, new) + 1, math.max(level, new) - 1 do
+		if emptyLevel(l) then
+			skipped[#skipped + 1] = tostring(l)
+		end
+	end
 	level = new
 	local changes = apply(target(level))
 	-- judge the next step on frames drawn at the new level only
 	samples = {}
-	log("%s to level %d (%s; %s): fps %s, footprint %d MB, available %d MB, frame %d. Sent: %s",
-		dir, level, step, why, fps and string.format("%.1f", fps) or "-", mem.footprint, mem.available,
+	log("%s to level %d (%s%s; %s): fps %s, footprint %d MB, available %d MB, frame %d. Sent: %s",
+		dir, level, step, #skipped > 0 and ", passing level " .. table.concat(skipped, ", ") .. " (nothing to cut)" or "",
+		why, fps and string.format("%.1f", fps) or "-", mem.footprint, mem.available,
 		spGetGameFrame(), changes ~= "" and changes or "nothing")
 	if WG.qualityGovernor then
 		WG.qualityGovernor.level = level
@@ -232,7 +272,7 @@ local function setLevel(new, why)
 end
 
 local function stepDown(why)
-	if not setLevel(level + 1, why) then
+	if not setLevel(nextLevel(level, 1), why) then
 		return false
 	end
 	if clock - lastUpAt < BOUNCE then
@@ -245,7 +285,7 @@ local function stepDown(why)
 end
 
 local function stepUp(why)
-	if setLevel(level - 1, why) then
+	if setLevel(nextLevel(level, -1), why) then
 		lastStepAt = clock
 		lastUpAt = clock
 		goodSince = nil
@@ -301,10 +341,10 @@ local function qgovCmd(_, _, args)
 		log("automatic again at level %d", level)
 	elseif a == "down" then
 		manual = true
-		setLevel(level + 1, "command")
+		setLevel(nextLevel(level, 1), "command")
 	elseif a == "up" then
 		manual = true
-		setLevel(level - 1, "command")
+		setLevel(nextLevel(level, -1), "command")
 	elseif tonumber(a) then
 		manual = true
 		setLevel(math.floor(tonumber(a)), "command")
