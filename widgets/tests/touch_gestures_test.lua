@@ -110,7 +110,7 @@ do -- two finger pan
 	g:update(0.06)
 	g:up(1, 160, 100, 0.1)
 	g:up(2, 360, 100, 0.1)
-	check("pan", kinds(log), "camstart pan pan camend")
+	check("pan", kinds(log), "camstart camlock pan camend")
 	local last
 	for _, e in ipairs(log) do
 		if e.kind == "pan" then
@@ -145,13 +145,15 @@ end
 
 do -- twist
 	local log, emit = recorder()
-	local g = Gestures.new(emit)
+	local g = Gestures.new(emit, { rotate = true })
 	g:down(1, 200, 200, 0)
 	g:down(2, 300, 200, 0.01)
-	g:move(2, 300, 260, 0.05) -- rotate counter clockwise about finger 1
+	g:move(2, 300, 260, 0.05) -- 31 degrees counter clockwise about finger 1: locks
 	g:update(0.05)
+	g:move(2, 250, 290, 0.08) -- on to 61 degrees
+	g:update(0.08)
 	g:up(1, 200, 200, 0.1)
-	g:up(2, 300, 260, 0.1)
+	g:up(2, 250, 290, 0.1)
 	local total = 0
 	for _, e in ipairs(log) do
 		if e.kind == "twist" then
@@ -159,6 +161,7 @@ do -- twist
 		end
 	end
 	check("twist is counter clockwise", tostring(total > 0.4), "true")
+	check("twist starts at the lock, no jump", tostring(total < 0.6), "true")
 end
 
 do -- two finger tap
@@ -194,11 +197,11 @@ do -- after a camera gesture the last finger left does nothing
 	g:move(1, 220, 100, 0.2)
 	g:update(1.0)
 	g:up(1, 220, 100, 1.1)
-	check("finger left after camera", kinds(log), "camstart pan pinch camend")
+	check("finger left after camera", kinds(log), "camstart camlock pan pinch camend")
 	-- and the next touch starts clean
 	g:down(3, 50, 50, 2.0)
 	g:up(3, 50, 50, 2.05)
-	check("next touch after camera", kinds(log), "camstart pan pinch camend tap")
+	check("next touch after camera", kinds(log), "camstart camlock pan pinch camend tap")
 end
 
 do -- cancel releases a held button
@@ -211,7 +214,7 @@ do -- cancel releases a held button
 end
 
 -- profiles from classify (touch_input.lua picks one per touch)
-local MAP = { drag = "pan", hold = "left", long = true }
+local MAP = { drag = "pan", hold = "left" }
 local GHOST = { drag = "hover", hold = "left", long = false }
 local ARMED = { drag = "right", long = true }
 
@@ -242,13 +245,23 @@ do -- map: hold then drag is a box (left drag from the touch-down point)
 	check("box starts at touch-down", find(log, "lpress").args[1] .. "," .. find(log, "lpress").args[2], "100,100")
 end
 
-do -- map: hold still past the long press gives the right press
+do -- map: no long press in v2; a long still hold then lift is a tap
 	local log, g = withProfile(MAP)
 	g:down(1, 100, 100, 0)
 	g:update(0.35)
-	g:update(0.6)
-	g:up(1, 100, 100, 0.7)
-	check("map long press", kinds(log), "holdarm rarm rpress rrelease")
+	g:update(0.9)
+	g:up(1, 100, 100, 1.0)
+	check("map long hold is a tap", kinds(log), "holdarm tap")
+end
+
+do -- map: a wobble past 6 pt before 0.3 s rules the hold out
+	local log, g = withProfile(MAP)
+	g:down(1, 100, 100, 0)
+	g:move(1, 120, 100, 0.1) -- 20 px: past stillSlop (18), inside slop (30)
+	g:update(0.4)
+	g:move(1, 140, 100, 0.45) -- past slop: pans, no box
+	g:up(1, 140, 100, 0.5)
+	check("wobble then move pans", kinds(log), "camstart pan camend")
 end
 
 do -- map: a short hold then lift is still a tap
@@ -268,7 +281,7 @@ do -- map: a second finger during a one finger pan becomes a two finger gesture
 	g:update(0.15)
 	g:up(2, 500, 100, 0.2)
 	g:up(1, 200, 100, 0.2)
-	check("pan then second finger", kinds(log), "camstart pan camend camstart pan pinch camend")
+	check("pan then second finger: fixed until lift", kinds(log), "camstart pan camend")
 end
 
 do -- build ghost: drag moves the cursor only, no press
@@ -302,6 +315,110 @@ do -- armed formation command: drag is a right drag after the grace
 	g:move(1, 260, 100, 0.12)
 	g:up(1, 260, 100, 0.2)
 	check("armed right drag", kinds(log), "rpress rdrag rdrag rrelease")
+end
+
+do -- two fingers up together: tilt, no pan or zoom
+	local log, emit = recorder()
+	local g = Gestures.new(emit)
+	g:down(1, 200, 200, 0)
+	g:down(2, 300, 200, 0.01)
+	g:move(1, 202, 240, 0.05)
+	g:move(2, 301, 241, 0.05)
+	g:update(0.05)
+	g:move(1, 203, 280, 0.08)
+	g:move(2, 302, 281, 0.08)
+	g:update(0.08)
+	g:up(1, 203, 280, 0.1)
+	g:up(2, 302, 281, 0.1)
+	check("tilt", kinds(log), "camstart camlock tilt tilt camend")
+	check("tilt locked", find(log, "camlock").args[1], "tilt")
+	local total = 0
+	for _, e in ipairs(log) do
+		if e.kind == "tilt" then total = total + e.args[1] end
+	end
+	check("tilt total", tostring(total), "80.5")
+end
+
+do -- two fingers moving sideways together: pan, not tilt
+	local log, emit = recorder()
+	local g = Gestures.new(emit)
+	g:down(1, 200, 200, 0)
+	g:down(2, 300, 200, 0.01)
+	g:move(1, 250, 205, 0.05)
+	g:move(2, 350, 205, 0.05)
+	g:update(0.05)
+	g:up(1, 250, 205, 0.1)
+	g:up(2, 350, 205, 0.1)
+	check("sideways pan", find(log, "camlock").args[1], "zoompan")
+end
+
+do -- rotation off (the default): a big twist zooms and pans only
+	local log, emit = recorder()
+	local g = Gestures.new(emit)
+	g:down(1, 200, 200, 0)
+	g:down(2, 300, 200, 0.01)
+	g:move(2, 250, 290, 0.05)
+	g:update(0.05)
+	g:up(1, 200, 200, 0.1)
+	g:up(2, 250, 290, 0.1)
+	check("no twist with rotation off", tostring(find(log, "twist") == nil), "true")
+end
+
+do -- rotation on: a twist under 25 degrees does not rotate
+	local log, emit = recorder()
+	local g = Gestures.new(emit, { rotate = true })
+	g:down(1, 200, 200, 0)
+	g:down(2, 300, 200, 0.01)
+	g:move(2, 300, 240, 0.05) -- 22 degrees
+	g:update(0.05)
+	g:up(1, 200, 200, 0.1)
+	g:up(2, 300, 240, 0.1)
+	check("small twist does not rotate", tostring(find(log, "twist") == nil), "true")
+end
+
+-- armed order: one finger draws (left drag after the grace), hold then drag too
+local DRAW = { drag = "left", hold = "left" }
+
+do -- armed: one finger draws at once (after the grace)
+	local log, g = withProfile(DRAW)
+	g:down(1, 100, 100, 0)
+	g:move(1, 150, 100, 0.05)
+	g:update(0.1)
+	g:move(1, 200, 100, 0.15)
+	g:up(1, 200, 100, 0.2)
+	check("armed draw", kinds(log), "lpress ldrag ldrag lrelease")
+end
+
+do -- armed: a second finger inside the grace makes it a camera gesture
+	local log, g = withProfile(DRAW)
+	g:down(1, 100, 100, 0)
+	g:move(1, 140, 100, 0.03)
+	g:down(2, 300, 100, 0.05)
+	g:move(1, 180, 100, 0.08)
+	g:move(2, 340, 100, 0.08)
+	g:update(0.08)
+	g:up(1, 180, 100, 0.12)
+	g:up(2, 340, 100, 0.12)
+	check("armed two fingers move the camera", kinds(log), "camstart camlock pan camend")
+end
+
+do -- armed: hold then drag (a row of buildings)
+	local log, g = withProfile(DRAW)
+	g:down(1, 100, 100, 0)
+	g:update(0.35)
+	g:move(1, 200, 100, 0.4)
+	g:up(1, 200, 100, 0.5)
+	check("armed hold drag", kinds(log), "holdarm lpress ldrag lrelease")
+end
+
+do -- phase reports what the touch is
+	local _, g = withProfile(MAP)
+	g:down(1, 100, 100, 0)
+	local a = g:phase()
+	g:move(1, 200, 100, 0.05)
+	local b = g:phase()
+	g:up(1, 200, 100, 0.1)
+	check("phase", a .. " " .. b .. " " .. g:phase(), "pending pan idle")
 end
 
 if failures > 0 then
