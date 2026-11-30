@@ -15,5 +15,8 @@ void bar_display_detach(void);
 void bar_display_touch(int phase, const void *key, double x, double y, double pressure);
 /// Frames presented so far.
 int bar_display_frames(void);
+/// The app left (0) or came back to (1) the foreground: stops and restarts the
+/// engine's drawing (Recoil ios-0005), as iOS ends an app that draws in the background.
+void bar_display_visible(int visible);
 
 #endif

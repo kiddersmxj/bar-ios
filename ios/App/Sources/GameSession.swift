@@ -41,7 +41,12 @@ final class GameSession {
     /// Calls, Control Centre, an app switch: start the background task at once, so the
     /// engine thread keeps sending to the host while the player decides.
     func willResignActive() {
-        guard inGame, backgroundTask == .invalid else { return }
+        guard inGame else { return }
+        // Stop drawing now, while GPU work is still allowed: iOS ends an app that sends
+        // GPU work from the background (on the iPhone 12, signal 9 two seconds after
+        // leaving). The sim and the network go on. docs/ios.md, App lifecycle.
+        bar_display_visible(0)
+        guard backgroundTask == .invalid else { return }
         backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "lockstep game") { [weak self] in
             // Out of time: iOS suspends us after this returns. The engine thread stops,
             // the host stops hearing from us and drops us.
@@ -75,6 +80,7 @@ final class GameSession {
     }
 
     func didBecomeActive() {
+        if inGame { bar_display_visible(1) }
         endBackgroundTask()
     }
 

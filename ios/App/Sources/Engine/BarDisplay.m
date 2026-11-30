@@ -65,6 +65,10 @@ static EGLSurface surf = EGL_NO_SURFACE;
 static EGLContext *cur;
 static SDL_Window *win;
 static _Atomic(Uint32) winID;
+// Set while the app is not active (bar_display_visible): no presents, since iOS
+// refuses GPU work from the background and then ends the app.
+static atomic_int hidden;
+static atomic_int hiddenSwaps;
 static int swapInterval = 1;
 static int attrMajor = 2, attrMinor = 1, attrProfile = 0, attrFlags = 0;
 static int attrDepth = 24, attrStencil = 8;
@@ -369,12 +373,34 @@ void SDL_GL_SwapWindow(SDL_Window *w)
 {
 	(void)w;
 	if (!cur) return;
+	if (atomic_load(&hidden)) { atomic_fetch_add(&hiddenSwaps, 1); return; }
 	if (!eglSwapBuffers(dpy, surf))
 		LOG("eglSwapBuffers failed 0x%x", eglGetError());
 	frames++;
 }
 
 int bar_display_frames(void) { return frames; }
+
+// ---- app state, from the main thread
+
+void bar_display_visible(int visible)
+{
+	if ((visible ? 0 : 1) == atomic_load(&hidden)) return;
+	atomic_store(&hidden, !visible);
+	if (visible) {
+		LOG("shown again, %d presents skipped while hidden", atomic_exchange(&hiddenSwaps, 0));
+	} else {
+		LOG("hidden: no drawing until the app is active again");
+	}
+	if (!winID) return;  // still loading: the load screen keeps drawing
+	SDL_Event e;
+	memset(&e, 0, sizeof(e));
+	e.type = SDL_WINDOWEVENT;
+	e.common.timestamp = SDL_GetTicks();
+	e.window.windowID = winID;
+	e.window.event = visible ? SDL_WINDOWEVENT_SHOWN : SDL_WINDOWEVENT_HIDDEN;
+	SDL_PushEvent(&e);
+}
 
 // ---- touches, from the main thread
 
@@ -458,5 +484,6 @@ void bar_display_attach(void *l, int w, int h, double s) { (void)l; (void)w; (vo
 void bar_display_detach(void) {}
 void bar_display_touch(int p, const void *k, double x, double y, double f) { (void)p; (void)k; (void)x; (void)y; (void)f; }
 int bar_display_frames(void) { return 0; }
+void bar_display_visible(int v) { (void)v; }
 
 #endif
