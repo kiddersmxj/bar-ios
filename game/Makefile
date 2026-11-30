@@ -3,7 +3,7 @@
 HOST ?= game-host
 DEST ?= /opt/bar/data/games
 
-.PHONY: build deploy
+.PHONY: build deploy overlay deploy-overlay
 
 build:
 	./build-archive
@@ -11,4 +11,15 @@ build:
 deploy: build
 	ssh $(HOST) 'mkdir -p $(DEST) && chmod 2750 $(DEST)'
 	rsync -t --chmod=F640 $$(./build-archive | head -1) $(HOST):$(DEST)/
+	ssh $(HOST) 'ls -l $(DEST)'
+
+# The touch overlay "Beyond All Reason <BAR> Touch" (docs/mobile-game.md, Touch
+# overlay). OVERLAY_CHECKSUM is BAR's archive checksum, from the ASTC overlay's modinfo.
+OVERLAY_CHECKSUM ?= $(shell ssh $(HOST) 'unzip -p $$HOME/build/bar-astc/out/bar-*-astc.sdz modinfo.lua' 2>/dev/null | grep -o '[0-9a-f]\{128\}' | head -1)
+
+overlay:
+	./build-archive --overlay --overlay-checksum "$(OVERLAY_CHECKSUM)"
+
+deploy-overlay:
+	f=$$(./build-archive --overlay --overlay-checksum "$(OVERLAY_CHECKSUM)" | head -1) && rsync -t --chmod=F640 $$f $(HOST):$(DEST)/
 	ssh $(HOST) 'ls -l $(DEST)'
