@@ -1,0 +1,1187 @@
+-- Orders, Queue and the factory panel for BAR on a phone (mobile UI v2).
+--
+-- docs/mobile-ui-design.md is the design. This widget draws, with the BAR Mobile UI
+-- kit (Include/bar_mobile_ui.lua):
+--   * the command column on the right edge for any selection, bottom aligned so Stop
+--     and More never move, Queue always on top:
+--       builders   Queue (green), Reclaim, Repair, Stop, More
+--       army       Queue (red), Fight, Move, Attack, Stop, More
+--       factory    Queue (red), Repeat, Fight, Stop, More
+--       mixed      Queue (red), Fight, Move, Reclaim, Stop, More
+--     An order arms on tap (the button turns white, as BAR's order menu draws the
+--     active command) and fires once; tap the white button to disarm. Holding an
+--     order button locks it for several orders (gold rim) until it is tapped again.
+--   * the banner text: what the next touch does (drawn by the HUD).
+--   * the More sheet: every other command of the selection, state commands (fire
+--     state, move state, on/off ...) with BAR's state lights, and First (the next
+--     order goes to the front of the queue, desktop space+click).
+--   * the factory panel: BAR's lab grid (gridmenu_layouts), tap +1, hold +5, hold
+--     longer +20 (desktop click, shift+click, ctrl+click). The queue itself and its
+--     removal are in the bottom strip (Mobile Selection). A tap on the ground gives
+--     the rally point (the context order). New factories start on repeat.
+--
+-- Orders are armed through the gesture layer (WG.touchGestures.arm, touch_input.lua):
+-- Fight, Move and Patrol take a tap or a formation line, area orders a tap or a
+-- circle, and this widget gives the orders itself. Without it the order is armed in
+-- the engine (Spring.SetActiveCommand) and the old touch input draws it.
+--
+-- Queue is the desktop shift key, shared with the build widget as WG.mobileQueue.
+-- Green adds to the queue, red replaces it. It starts green for builders and red for
+-- anything else, and goes back to that whenever the selection changes. Tap latches
+-- it; holding flips it only while held. Orders this widget gives carry shift when it
+-- is green; an order the engine gives from a tap on the ground (the context order)
+-- is reissued with shift; with an order armed in the engine shift is held.
+
+local widget = widget ---@type Widget
+
+function widget:GetInfo()
+	return {
+		name = "Mobile Orders",
+		desc = "Phone command column, Queue, More sheet and factory panel",
+		author = "kiddersmxj",
+		date = "2026-11-30",
+		license = "GNU GPL, v2 or later",
+		layer = -1999998,
+		enabled = true,
+		replaces = { "Touch Commands", "Order menu" },
+	}
+end
+
+local ui = VFS.Include(LUAUI_DIRNAME .. "Include/bar_mobile_ui.lua")
+
+local spGetSelectedUnits = Spring.GetSelectedUnits
+local spGetSelectedUnitsCounts = Spring.GetSelectedUnitsCounts
+local spGetActiveCommand = Spring.GetActiveCommand
+local spSetActiveCommand = Spring.SetActiveCommand
+local spGetActiveCmdDescs = Spring.GetActiveCmdDescs
+local spGetActiveCmdDesc = Spring.GetActiveCmdDesc
+local spGetCmdDescIndex = Spring.GetCmdDescIndex
+local spGiveOrderToUnit = Spring.GiveOrderToUnit
+local spGiveOrderToUnitArray = Spring.GiveOrderToUnitArray
+local spGetUnitPosition = Spring.GetUnitPosition
+local spGetUnitDefID = Spring.GetUnitDefID
+local spGetMyTeamID = Spring.GetMyTeamID
+local spTraceScreenRay = Spring.TraceScreenRay
+local spGetTimer = Spring.GetTimer
+local spDiffTimers = Spring.DiffTimers
+
+local emulateKeyPress = debug.emulateKeyPress
+local emulateKeyRelease = debug.emulateKeyRelease
+local KEY_LSHIFT = 304 -- SDL 1.2 keysym; KEYSYMS is not a global for BAR widgets
+
+local HOLD_LONG = 1.1 -- s on a factory cell for +20
+
+local timer0 = spGetTimer()
+local function now()
+	return spDiffTimers(spGetTimer(), timer0)
+end
+
+local function gestures()
+	return WG.touchGestures
+end
+
+--------------------------------------------------------------------------------
+-- unit classes
+
+local isFactory, isBuilder, isArmy = {}, {}, {}
+for udid, ud in pairs(UnitDefs) do
+	local mobile = ud.canMove and not ud.isFactory
+	if ud.isFactory then
+		isFactory[udid] = true
+	elseif ud.isBuilder and mobile then
+		isBuilder[udid] = true
+	elseif mobile and ud.weapons and #ud.weapons > 0 then
+		isArmy[udid] = true
+	end
+end
+
+local labGrid
+do
+	local ok, grid = pcall(require, "luaui/configs/gridmenu_config")
+	if ok and type(grid) == "table" and grid.getSortedGridForLab then
+		labGrid = grid
+	end
+end
+
+--------------------------------------------------------------------------------
+-- commands: names, cursor icons, kit colours, what the next touch does
+
+local INFO = {
+	[CMD.FIGHT] = { "Fight", "fight", "fight", "line", "tap a point, or drag a line" },
+	[CMD.MOVE] = { "Move", "move", "move", "line", "tap a point, or drag a line" },
+	[CMD.PATROL] = { "Patrol", "patrol", "patrol", "line", "tap a point, or drag a line" },
+	[CMD.ATTACK] = { "Attack", "attack", "attack", "circle", "tap a target, or drag a circle" },
+	[CMD.RECLAIM] = { "Reclaim", "reclamate", "reclaim", "circle", "tap a wreck, or drag a circle" },
+	[CMD.REPAIR] = { "Repair", "repair", "repair", "circle", "tap a unit, or drag a circle" },
+	[CMD.RESURRECT] = { "Resurrect", "revive", "resurrect", "circle", "tap a wreck, or drag a circle" },
+	[CMD.CAPTURE] = { "Capture", "capture", "capture", "circle", "tap a unit, or drag a circle" },
+	[CMD.GUARD] = { "Guard", "defend", "guard", "point", "tap a unit to guard" },
+	[CMD.MANUALFIRE] = { "D-Gun", "dgun", "manualfire", "point", "tap a target" },
+	[CMD.LOAD_UNITS] = { "Load", nil, "loadunits", "circle", "tap a unit, or drag a circle" },
+	[CMD.UNLOAD_UNITS] = { "Unload", nil, "unloadunits", "circle", "tap a point, or drag a circle" },
+	[CMD.RESTORE] = { "Restore", "restore", "restore", "circle", "drag a circle" },
+}
+
+-- orders that take a unit when one is tapped (the rest take the ground point)
+local TAKES_UNIT = {
+	[CMD.ATTACK] = true, [CMD.GUARD] = true, [CMD.REPAIR] = true, [CMD.RECLAIM] = true,
+	[CMD.CAPTURE] = true, [CMD.MANUALFIRE] = true, [CMD.LOAD_UNITS] = true,
+}
+local TAKES_FEATURE = { [CMD.RECLAIM] = true, [CMD.RESURRECT] = true }
+
+local function cmdName(id, desc)
+	local i = INFO[id]
+	return i and i[1] or (desc and desc.name) or "Order"
+end
+
+local function cmdColor(id)
+	local i = INFO[id]
+	return i and ui.color.cmd[i[3]] or ui.color.text
+end
+
+local STATE_RED = { 0.9, 0.25, 0.2, 1 }
+local STATE_GREEN = { 0.35, 0.9, 0.3, 1 }
+
+--------------------------------------------------------------------------------
+-- the selection, refreshed when it or the armed order changes
+
+local sel = { n = 0, kind = "none", has = {}, factoryDef = nil, factories = {} }
+
+local function refreshSelection()
+	local counts = spGetSelectedUnitsCounts() or {}
+	local b, a, f, other, n = 0, 0, 0, 0, 0
+	local factoryDef, best = nil, 0
+	for udid, c in pairs(counts) do
+		if udid ~= "n" then
+			n = n + c
+			if isFactory[udid] then
+				f = f + c
+				if c > best then
+					factoryDef, best = udid, c
+				end
+			elseif isBuilder[udid] then
+				b = b + c
+			elseif isArmy[udid] then
+				a = a + c
+			else
+				other = other + c
+			end
+		end
+	end
+	local kind
+	if n == 0 then
+		kind = "none"
+	elseif f > 0 and b + a + other == 0 then
+		kind = "factory"
+	elseif b > 0 and a == 0 then
+		kind = "builder"
+	elseif b > 0 then
+		kind = "mixed"
+	else
+		kind = "army"
+	end
+	local has = {}
+	for _, d in ipairs(spGetActiveCmdDescs() or {}) do
+		if not d.disabled then
+			has[d.id] = d
+		end
+	end
+	sel.kind, sel.n, sel.has, sel.factoryDef = kind, n, has, factoryDef
+	sel.factories = {}
+	if kind == "factory" then
+		sel.factories = spGetSelectedUnits()
+	end
+end
+
+local function stateOf(id)
+	local d = sel.has[id]
+	return d and d.params and tonumber(d.params[1])
+end
+
+--------------------------------------------------------------------------------
+-- Queue (shared with the build widget)
+
+local queue = { latched = nil, held = false, defaultOn = false, shift = false }
+
+local function queueOn()
+	local base = queue.latched
+	if base == nil then
+		base = queue.defaultOn
+	end
+	if queue.held then
+		return not base
+	end
+	return base
+end
+
+local function engineArmed()
+	local _, id = spGetActiveCommand()
+	return id
+end
+
+local function setShift(on)
+	if not (emulateKeyPress and emulateKeyRelease) or on == queue.shift then
+		return
+	end
+	if on then
+		emulateKeyPress(KEY_LSHIFT)
+	else
+		emulateKeyRelease(KEY_LSHIFT)
+	end
+	queue.shift = on
+end
+
+-- shift only while something is armed in the engine (no gesture layer, or a building
+-- armed the old way): then the engine and BAR's formations queue as with shift held
+local function applyShift()
+	setShift(queueOn() and engineArmed() ~= nil and sel.n > 0)
+end
+
+local function queueReset()
+	queue.latched, queue.held = nil, false
+	queue.defaultOn = sel.kind == "builder"
+	applyShift()
+end
+
+local function orderOpts(extra)
+	local o = {}
+	if queueOn() then
+		o[#o + 1] = "shift"
+	end
+	for _, v in ipairs(extra or {}) do
+		o[#o + 1] = v
+	end
+	return o
+end
+
+--------------------------------------------------------------------------------
+-- giving orders from the gesture layer
+
+local arm = { id = nil, locked = false, handle = nil, first = false, engine = false }
+local disarm -- forward
+
+local function selectedFor(id)
+	local out = {}
+	for _, u in ipairs(spGetSelectedUnits()) do
+		out[#out + 1] = u
+	end
+	return out
+end
+
+-- First (insert at the front) applies to the next order only
+local function give(units, id, params)
+	if #units == 0 then
+		return
+	end
+	if arm.first then
+		arm.first = false
+		local p = { 0, id, queueOn() and CMD.OPT_SHIFT or 0 }
+		for _, v in ipairs(params) do
+			p[#p + 1] = v
+		end
+		spGiveOrderToUnitArray(units, CMD.INSERT, p, { "alt" })
+		return
+	end
+	spGiveOrderToUnitArray(units, id, params, orderOpts())
+end
+
+local function afterOrder()
+	ui.sound("order")
+	ui.haptic("light")
+	if not arm.locked then
+		disarm()
+	end
+end
+
+local function onPoint(x, y, z, unitID, sx, sy)
+	local id = arm.id
+	if not id then
+		return
+	end
+	local units = selectedFor(id)
+	if unitID and TAKES_UNIT[id] then
+		give(units, id, { unitID })
+	elseif TAKES_FEATURE[id] and sx then
+		local kind, fid = spTraceScreenRay(sx, sy)
+		if kind == "feature" then
+			give(units, id, { fid + Game.maxUnits })
+		elseif kind == "unit" and id == CMD.RECLAIM then
+			give(units, id, { fid })
+		else
+			give(units, id, { x, y, z, 1 })
+		end
+	elseif x then
+		give(units, id, { x, y, z })
+	end
+	afterOrder()
+end
+
+local function onCircle(x, y, z, radius)
+	local id = arm.id
+	if not id then
+		return
+	end
+	if radius < 16 then
+		return onPoint(x, y, z, nil, nil, nil)
+	end
+	give(selectedFor(id), id, { x, y, z, radius })
+	afterOrder()
+end
+
+local function wp(p)
+	return p.x or p[1], p.y or p[2], p.z or p[3]
+end
+
+-- A formation line, as BAR's customformations2 lays one: the units spread evenly
+-- along the drawn path, each to the point nearest its place along the line's
+-- direction, so they do not cross over.
+local function onLine(points)
+	local id = arm.id
+	if not id or not points or #points == 0 then
+		return
+	end
+	local units = selectedFor(id)
+	local n = #units
+	if n == 0 then
+		return
+	end
+	if #points == 1 or n == 1 then
+		local x, y, z = wp(points[#points])
+		give(units, id, { x, y, z })
+		afterOrder()
+		return
+	end
+	-- path length, then n points spaced evenly along it
+	local cum = { 0 }
+	for i = 2, #points do
+		local ax, _, az = wp(points[i - 1])
+		local bx, _, bz = wp(points[i])
+		cum[i] = cum[i - 1] + math.sqrt((bx - ax) ^ 2 + (bz - az) ^ 2)
+	end
+	local total = cum[#points]
+	local targets = {}
+	local seg = 2
+	for k = 0, n - 1 do
+		local d = total * k / (n - 1)
+		while seg < #points and cum[seg] < d do
+			seg = seg + 1
+		end
+		local ax, ay, az = wp(points[seg - 1])
+		local bx, by, bz = wp(points[seg])
+		local len = cum[seg] - cum[seg - 1]
+		local f = len > 0 and (d - cum[seg - 1]) / len or 0
+		targets[#targets + 1] = { ax + (bx - ax) * f, ay + (by - ay) * f, az + (bz - az) * f }
+	end
+	-- units ordered along the line's direction, matched in order
+	local sx, _, sz = wp(points[1])
+	local ex, _, ez = wp(points[#points])
+	local dx, dz = ex - sx, ez - sz
+	local ranked = {}
+	for _, u in ipairs(units) do
+		local ux, _, uz = spGetUnitPosition(u)
+		ranked[#ranked + 1] = { u = u, p = ux and ((ux - sx) * dx + (uz - sz) * dz) or 0 }
+	end
+	table.sort(ranked, function(a, b) return a.p < b.p end)
+	local opts = orderOpts()
+	local first = arm.first
+	arm.first = false
+	for i, r in ipairs(ranked) do
+		local t = targets[i]
+		if first then
+			spGiveOrderToUnit(r.u, CMD.INSERT, { 0, id, queueOn() and CMD.OPT_SHIFT or 0, t[1], t[2], t[3] }, { "alt" })
+		else
+			spGiveOrderToUnit(r.u, id, t, opts)
+		end
+	end
+	afterOrder()
+end
+
+local function shapeFor(id)
+	local i = INFO[id]
+	if i then
+		return i[4]
+	end
+	local d = sel.has[id]
+	if d and (d.type == CMDTYPE.ICON_UNIT_OR_AREA or d.type == CMDTYPE.ICON_AREA) then
+		return "circle"
+	end
+	return "point"
+end
+
+local function armOrder(id, locked)
+	local g = gestures()
+	arm.id, arm.locked, arm.engine = id, locked and true or false, false
+	if g and g.arm then
+		local spec = { owner = "mobile_orders", shape = shapeFor(id), onPoint = onPoint }
+		spec.onLine = function(points, held)
+			if spec.shape == "line" then
+				onLine(points)
+			end
+		end
+		spec.onCircle = function(x, y, z, r, held)
+			onCircle(x, y, z, r)
+		end
+		spec.onCancel = function()
+			arm.id, arm.locked, arm.handle = nil, false, nil
+		end
+		spec.onTwoTap = function()
+			disarm()
+		end
+		if engineArmed() then
+			spSetActiveCommand(nil)
+		end
+		arm.handle = g.arm(spec)
+	else
+		local idx = spGetCmdDescIndex(id)
+		if idx then
+			spSetActiveCommand(idx)
+			arm.engine = true
+		end
+	end
+	ui.sound("order")
+	applyShift()
+end
+
+disarm = function()
+	local g = gestures()
+	if arm.handle and g and g.disarm then
+		local h = arm.handle
+		arm.handle = nil
+		g.disarm(h)
+	end
+	if arm.engine and engineArmed() == arm.id then
+		spSetActiveCommand(nil)
+	end
+	arm.id, arm.locked, arm.engine = nil, false, false
+	applyShift()
+end
+
+local function armedID()
+	return arm.id or engineArmed()
+end
+
+local function tapOrder(id)
+	if arm.id == id then
+		disarm()
+	else
+		armOrder(id, false)
+	end
+	ui.haptic("light")
+end
+
+local function holdOrder(id)
+	armOrder(id, true)
+	ui.haptic("medium")
+end
+
+local function stopOrder()
+	local units = spGetSelectedUnits()
+	if #units > 0 then
+		spGiveOrderToUnitArray(units, CMD.STOP, {}, 0)
+	end
+	disarm()
+	ui.sound("order")
+	ui.haptic("light")
+end
+
+-- a state command cycles, as a click on BAR's order menu cell does
+local function cycleState(id)
+	local idx = spGetCmdDescIndex(id)
+	if idx then
+		spSetActiveCommand(idx, 1, true, false, false, false, false, false)
+	end
+	ui.sound("click")
+	refreshSelection()
+end
+
+--------------------------------------------------------------------------------
+-- factory production
+
+-- n units of udid on every selected factory (remove: take them off), with the
+-- engine's own multipliers (ctrl 20, shift 5), as BAR's grid menu does
+local function factoryQueue(udid, n, remove, factories)
+	for _, fac in ipairs(factories or sel.factories) do
+		local left = n
+		while left >= 20 do
+			spGiveOrderToUnit(fac, -udid, {}, remove and { "right", "ctrl" } or { "ctrl" })
+			left = left - 20
+		end
+		while left >= 5 do
+			spGiveOrderToUnit(fac, -udid, {}, remove and { "right", "shift" } or { "shift" })
+			left = left - 5
+		end
+		for _ = 1, left do
+			spGiveOrderToUnit(fac, -udid, {}, remove and { "right" } or {})
+		end
+	end
+	ui.sound(remove and "rem" or "add")
+end
+
+local function setRepeat(units, on)
+	if #units > 0 then
+		spGiveOrderToUnitArray(units, CMD.REPEAT, { on and 1 or 0 }, 0)
+	end
+end
+
+--------------------------------------------------------------------------------
+-- layout
+
+local COLUMNS = {
+	builder = { "queue", CMD.RECLAIM, CMD.REPAIR, "stop", "more" },
+	army = { "queue", CMD.FIGHT, CMD.MOVE, CMD.ATTACK, "stop", "more" },
+	factory = { "queue", "repeat", CMD.FIGHT, "stop", "more" },
+	mixed = { "queue", CMD.FIGHT, CMD.MOVE, CMD.RECLAIM, "stop", "more" },
+}
+
+-- commands BAR's order menu hides, or that the column, gestures or build grid give
+local MORE_SKIP = {
+	[CMD.STOP] = true, [CMD.REPEAT] = true, [CMD.LOAD_ONTO] = true, [CMD.GATHERWAIT] = true,
+	[CMD.SQUADWAIT] = true, [CMD.DEATHWAIT] = true, [CMD.TIMEWAIT] = true,
+	[CMD.AUTOREPAIRLEVEL] = true, [CMD.INSERT] = true, [CMD.REMOVE] = true,
+}
+
+local column, more, factoryCells = {}, {}, {}
+local columnRect, moreRect, factoryRect
+local moreOpen = false
+
+local function columnKeys()
+	local out = {}
+	for _, k in ipairs(COLUMNS[sel.kind] or {}) do
+		if k == "queue" or k == "more" then
+			out[#out + 1] = k
+		elseif k == "stop" then
+			if sel.has[CMD.STOP] then
+				out[#out + 1] = k
+			end
+		elseif k == "repeat" then
+			if sel.has[CMD.REPEAT] then
+				out[#out + 1] = k
+			end
+		elseif sel.has[k] then
+			out[#out + 1] = k
+		end
+	end
+	return out
+end
+
+local function moreEntries(onColumn)
+	local out = {}
+	for _, d in ipairs(spGetActiveCmdDescs() or {}) do
+		if d.id > 0 and not d.hidden and not d.disabled and not MORE_SKIP[d.id] and not onColumn[d.id]
+			and d.type ~= CMDTYPE.CUSTOM and d.type ~= CMDTYPE.PREV and d.type ~= CMDTYPE.NEXT then
+			out[#out + 1] = d
+		end
+	end
+	out[#out + 1] = { id = "first", name = "First" }
+	return out
+end
+
+local function bounds(list)
+	if #list == 0 then
+		return nil
+	end
+	local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge
+	for _, r in ipairs(list) do
+		x0, y0, x1, y1 = math.min(x0, r.x0), math.min(y0, r.y0), math.max(x1, r.x1), math.max(y1, r.y1)
+	end
+	local pad = ui.pt(3)
+	return { x0 - pad, y0 - pad, x1 + pad, y1 + pad }
+end
+
+local layoutKey
+local function layout()
+	local vsx, vsy = Spring.GetViewGeometry()
+	local safe = ui.safe()
+	local size, gap, pad = ui.cell(), ui.gap(), ui.pt(3)
+	local keys = columnKeys()
+	local key = table.concat({ vsx, vsy, size, sel.kind, #keys, tostring(moreOpen), tostring(sel.factoryDef),
+		tostring(armedID()) }, ",")
+	-- cheap redo only of counts when nothing about the shape changed
+	local right = vsx - safe.right
+	local bottom = safe.bottom + ui.pt(2)
+
+	column = {}
+	local onColumn = {}
+	local x1 = right - pad
+	local x0 = x1 - size
+	for i = #keys, 1, -1 do
+		local y0 = bottom + pad + (#keys - i) * (size + gap)
+		column[#column + 1] = { key = keys[i], x0 = x0, y0 = y0, x1 = x1, y1 = y0 + size }
+		onColumn[keys[i]] = true
+	end
+	columnRect = bounds(column)
+	local left = x0 - pad - gap
+
+	factoryCells = {}
+	if sel.kind == "factory" and sel.factoryDef and labGrid then
+		local opts = labGrid.getSortedGridForLab(sel.factoryDef, spGetActiveCmdDescs() or {})
+		local gx0 = left - pad - 4 * size - 3 * gap
+		for i = 1, 12 do
+			local r = math.floor((i - 1) / 4)
+			local c = (i - 1) % 4
+			local cx0 = gx0 + c * (size + gap)
+			local cy1 = bottom + pad + 3 * size + 2 * gap - r * (size + gap)
+			local o = opts and opts[i]
+			factoryCells[i] = {
+				udid = o and o.id and -o.id or nil,
+				count = o and o.params and tonumber(o.params[1]) or nil,
+				x0 = cx0, y0 = cy1 - size, x1 = cx0 + size, y1 = cy1,
+			}
+		end
+	end
+	factoryRect = bounds(factoryCells)
+
+	more = {}
+	if moreOpen and sel.n > 0 then
+		local entries = moreEntries(onColumn)
+		local w = ui.pt(96)
+		local cols = 2
+		local rows = math.ceil(#entries / cols)
+		local sx1 = left - pad
+		local sy0 = bottom + pad
+		for i, d in ipairs(entries) do
+			local r = math.floor((i - 1) / cols)
+			local c = (i - 1) % cols -- 0 = right column, nearest the thumb
+			local cx1 = sx1 - c * (w + gap)
+			local cy0 = sy0 + (rows - 1 - r) * (size + gap)
+			more[#more + 1] = { d = d, x0 = cx1 - w, y0 = cy0, x1 = cx1, y1 = cy0 + size }
+		end
+	end
+	moreRect = bounds(more)
+	layoutKey = key
+end
+
+local function inRect(r, x, y)
+	return x >= r.x0 and x <= r.x1 and y >= r.y0 and y <= r.y1
+end
+
+-- the cell under a point, with the kit's hit slop so the edges of a cell count
+local function cellAt(list, x, y)
+	local slop = ui.pt(ui.HIT_SLOP)
+	local best, bestD
+	for _, c in ipairs(list) do
+		if x >= c.x0 - slop and x <= c.x1 + slop and y >= c.y0 - slop and y <= c.y1 + slop then
+			local d = math.abs(x - (c.x0 + c.x1) / 2) + math.abs(y - (c.y0 + c.y1) / 2)
+			if not bestD or d < bestD then
+				best, bestD = c, d
+			end
+		end
+	end
+	return best
+end
+
+--------------------------------------------------------------------------------
+-- panels
+
+local pressed = {} -- panel name -> cell under the finger
+
+local function tapColumn(b)
+	local key = b.key
+	if key == "queue" then
+		local cur = queueOn()
+		queue.held = false
+		queue.latched = not cur
+		applyShift()
+		ui.sound("click")
+		ui.haptic("light")
+	elseif key == "stop" then
+		stopOrder()
+	elseif key == "more" then
+		moreOpen = not moreOpen
+		ui.sound("click")
+		ui.haptic("light")
+	elseif key == "repeat" then
+		setRepeat(spGetSelectedUnits(), (stateOf(CMD.REPEAT) or 0) ~= 1)
+		ui.sound("click")
+		ui.haptic("light")
+	elseif type(key) == "number" then
+		tapOrder(key)
+	end
+	refreshSelection()
+end
+
+local columnPanel = {
+	name = "orders.column",
+	rect = function() return columnRect end,
+	z = 10,
+	press = function(x, y) pressed.column = cellAt(column, x, y) end,
+	tap = function(x, y)
+		local b = cellAt(column, x, y)
+		if b then
+			tapColumn(b)
+		end
+	end,
+	hold = function(x, y)
+		local b = cellAt(column, x, y)
+		if not b then
+			return
+		end
+		if b.key == "queue" then
+			queue.held = true
+			pressed.queueHeld = true
+			applyShift()
+			ui.haptic("medium")
+		elseif type(b.key) == "number" then
+			holdOrder(b.key)
+		else
+			tapColumn(b)
+		end
+	end,
+	release = function()
+		if pressed.queueHeld then
+			pressed.queueHeld = nil
+			queue.held = false
+			applyShift()
+		end
+		pressed.column = nil
+	end,
+}
+
+local function tapMore(c)
+	local d = c.d
+	if d.id == "first" then
+		arm.first = not arm.first
+		ui.sound("click")
+	elseif d.type == CMDTYPE.ICON_MODE then
+		cycleState(d.id)
+	elseif d.type == CMDTYPE.ICON then
+		-- no target (wait, self-destruct): given at once, as BAR's order menu does
+		local idx = spGetCmdDescIndex(d.id)
+		if idx then
+			spSetActiveCommand(idx, 1, true, false, false, false, false, false)
+		end
+		ui.sound("order")
+		moreOpen = false
+	else
+		tapOrder(d.id)
+		moreOpen = false
+	end
+	ui.haptic("light")
+	refreshSelection()
+end
+
+local morePanel = {
+	name = "orders.more",
+	rect = function() return moreRect end,
+	z = 12,
+	press = function(x, y) pressed.more = cellAt(more, x, y) end,
+	tap = function(x, y)
+		local c = cellAt(more, x, y)
+		if c then
+			tapMore(c)
+		end
+	end,
+	hold = function(x, y)
+		local c = cellAt(more, x, y)
+		if not c then
+			return
+		end
+		local t = c.d.type
+		if c.d.id ~= "first" and t ~= CMDTYPE.ICON_MODE and t ~= CMDTYPE.ICON then
+			holdOrder(c.d.id)
+			moreOpen = false
+		else
+			tapMore(c)
+		end
+	end,
+	release = function() pressed.more = nil end,
+}
+
+local factoryHold -- {cell, t, long}
+local factoryPanel = {
+	name = "orders.factory",
+	rect = function() return factoryRect end,
+	z = 10,
+	press = function(x, y) pressed.factory = cellAt(factoryCells, x, y) end,
+	tap = function(x, y)
+		local c = cellAt(factoryCells, x, y)
+		if c and c.udid then
+			factoryQueue(c.udid, 1)
+			ui.haptic("light")
+		end
+	end,
+	hold = function(x, y)
+		local c = cellAt(factoryCells, x, y)
+		if c and c.udid then
+			factoryQueue(c.udid, 5)
+			ui.haptic("medium")
+			factoryHold = { cell = c, t = now() }
+		end
+	end,
+	release = function()
+		factoryHold = nil
+		pressed.factory = nil
+	end,
+}
+
+-- hold longer: +15 more (20 in all) while the finger stays down
+local function factoryHoldUpdate()
+	if factoryHold and not factoryHold.long and now() - factoryHold.t >= HOLD_LONG - ui.HOLD_TIME then
+		if ui.isPressed("orders.factory") then
+			factoryHold.long = true
+			factoryQueue(factoryHold.cell.udid, 15)
+			ui.haptic("heavy")
+		else
+			factoryHold = nil
+		end
+	end
+end
+
+--------------------------------------------------------------------------------
+-- drawing
+
+local function drawColumn()
+	if not columnRect then
+		return
+	end
+	ui.panel(columnRect[1], columnRect[2], columnRect[3], columnRect[4])
+	local armed = armedID()
+	for _, b in ipairs(column) do
+		local key = b.key
+		local opts = { fontSize = 10 }
+		local isPressed = pressed.column == b
+		if key == "queue" then
+			opts.label = "Queue"
+			opts.fontSize = 12
+			local on = queueOn()
+			opts.lights = { count = 2, on = on and 2 or 1, colors = { STATE_RED, STATE_GREEN } }
+		elseif key == "stop" then
+			opts.label = "Stop"
+			opts.fontSize = 13
+			opts.labelColor = ui.color.stop
+		elseif key == "more" then
+			opts.label = "More"
+			opts.fontSize = 13
+			if moreOpen then
+				opts.state = "lit"
+			end
+		elseif key == "repeat" then
+			local on = (stateOf(CMD.REPEAT) or 0) == 1
+			opts.label = "Repeat"
+			opts.icon = "LuaUI/Images/repeat.png"
+			opts.lights = { count = 2, on = on and 2 or 1, colors = { STATE_RED, STATE_GREEN } }
+		else
+			local i = INFO[key]
+			opts.label = cmdName(key, sel.has[key])
+			opts.labelColor = cmdColor(key)
+			opts.icon = i and i[2] and ui.cmdIcon(i[2]) or nil
+			if armed == key then
+				opts.state = "armed"
+			end
+		end
+		if isPressed and opts.state == nil then
+			opts.state = "pressed"
+		end
+		ui.button(b.x0, b.y0, b.x1, b.y1, opts)
+		if armed == key and arm.locked then
+			ui.glow(b.x0, b.y0, b.x1, b.y1, ui.color.gold, 4)
+		end
+	end
+end
+
+local function drawMore()
+	if not moreRect then
+		return
+	end
+	ui.panel(moreRect[1], moreRect[2], moreRect[3], moreRect[4])
+	local armed = armedID()
+	for _, c in ipairs(more) do
+		local d = c.d
+		local opts = { label = d.name or "?", fontSize = 11, labelColor = cmdColor(d.id) }
+		if (d.id == "first" and arm.first) or armed == d.id then
+			opts.state = "armed"
+		elseif pressed.more == c then
+			opts.state = "pressed"
+		end
+		if d.type == CMDTYPE.ICON_MODE and d.params and #d.params > 1 then
+			local n = #d.params - 1
+			local cur = (tonumber(d.params[1]) or 0) + 1
+			opts.label = d.params[cur + 1] or d.name
+			local colors = {}
+			for k = 1, n do
+				colors[k] = k == 1 and STATE_RED or (k == n and STATE_GREEN or ui.color.gold)
+			end
+			opts.lights = { count = n, on = cur, colors = colors }
+		end
+		ui.button(c.x0, c.y0, c.x1, c.y1, opts)
+	end
+end
+
+local function drawFactory()
+	if not factoryRect then
+		return
+	end
+	ui.panel(factoryRect[1], factoryRect[2], factoryRect[3], factoryRect[4])
+	for _, c in ipairs(factoryCells) do
+		if c.udid then
+			local ud = UnitDefs[c.udid]
+			ui.unitCell(c.x0, c.y0, c.x1, c.y1, {
+				unitDefID = c.udid,
+				queue = (c.count or 0) > 0 and c.count or nil,
+				metal = ud and math.floor(ud.metalCost),
+				energy = ud and math.floor(ud.energyCost),
+				selected = pressed.factory == c,
+			})
+		else
+			ui.emptyCell(c.x0, c.y0, c.x1, c.y1)
+		end
+	end
+end
+
+--------------------------------------------------------------------------------
+-- banner
+
+local lastBanner
+local function updateBanner()
+	local id = armedID()
+	local gold, white = ui.color.gold, ui.color.white
+	local b, key
+	if id and id > 0 then
+		local name = cmdName(id, sel.has[id])
+		local hint = INFO[id] and INFO[id][5] or "tap the map"
+		b = { { name, gold }, { hint, white } }
+		if arm.locked then
+			b[#b + 1] = { "locked", gold }
+			b[#b + 1] = { "tap it to stop", white }
+		end
+		key = name .. tostring(arm.locked)
+	elseif arm.first then
+		b = { { "First", gold }, { "the next order goes to the front", white } }
+		key = "first"
+	elseif sel.kind == "factory" and sel.factoryDef and not (id and id < 0) then
+		local ud = UnitDefs[sel.factoryDef]
+		local name = ud.translatedHumanName or ud.humanName
+		b = { { name, gold }, { "tap ground: rally", white }, { "hold a unit: +5", gold } }
+		key = "factory" .. name
+	end
+	if key ~= lastBanner then
+		lastBanner = key
+		if b then
+			ui.setBanner("orders", b, 5)
+		else
+			ui.clearBanner("orders")
+		end
+	end
+end
+
+--------------------------------------------------------------------------------
+-- call-ins
+
+local reissuing = false
+
+-- an order the engine gives from a touch (the context order, or one armed in the
+-- engine): Queue green adds shift, First puts it at the front
+function widget:CommandNotify(id, params, opts)
+	if reissuing or sel.n == 0 then
+		return false
+	end
+	local idx = spGetCmdDescIndex(id)
+	local d = idx and spGetActiveCmdDesc(idx)
+	if d and (d.type == CMDTYPE.ICON_MODE or d.type == CMDTYPE.ICON) then
+		return false
+	end
+	if id == CMD.STOP or id == CMD.INSERT or id == CMD.REMOVE or (sel.kind == "factory" and id < 0) then
+		return false
+	end
+	local units = spGetSelectedUnits()
+	if arm.first then
+		arm.first = false
+		reissuing = true
+		local p = { 0, id, opts.coded or 0 }
+		for _, v in ipairs(params) do
+			p[#p + 1] = v
+		end
+		spGiveOrderToUnitArray(units, CMD.INSERT, p, { "alt" })
+		reissuing = false
+		return true
+	end
+	if queueOn() and not opts.shift then
+		reissuing = true
+		local o = { "shift" }
+		for _, k in ipairs({ "alt", "ctrl", "right", "meta" }) do
+			if opts[k] then
+				o[#o + 1] = k
+			end
+		end
+		spGiveOrderToUnitArray(units, id, params, o)
+		reissuing = false
+		return true
+	end
+	return false
+end
+
+-- an order armed in the engine reached a unit: one shot disarms, a lock stays
+local engineGiven = false
+function widget:UnitCommand(unitID, unitDefID, unitTeam, cmdID)
+	if arm.engine and arm.id and cmdID == arm.id and unitTeam == spGetMyTeamID() then
+		engineGiven = true
+	end
+end
+
+function widget:UnitFinished(unitID, unitDefID, unitTeam)
+	if isFactory[unitDefID] and unitTeam == spGetMyTeamID() then
+		spGiveOrderToUnit(unitID, CMD.REPEAT, { 1 }, 0)
+	end
+end
+
+function widget:SelectionChanged()
+	refreshSelection()
+	queueReset()
+	moreOpen = false
+	arm.first = false
+	if arm.id then
+		disarm()
+	end
+end
+
+local nextRefresh = 0
+local lastEngine
+function widget:Update()
+	local t = now()
+	ui.update()
+	-- the engine path: one shot disarms after the order, a lock re-arms if dropped
+	if arm.engine and arm.id then
+		local a = engineArmed()
+		if engineGiven and not arm.locked then
+			disarm()
+		elseif arm.locked and a == nil and sel.n > 0 then
+			local idx = spGetCmdDescIndex(arm.id)
+			if idx then
+				spSetActiveCommand(idx)
+			end
+		elseif a ~= arm.id and not arm.locked then
+			arm.id, arm.engine = nil, false
+		end
+		engineGiven = false
+	end
+	local e = engineArmed()
+	if e ~= lastEngine or t > nextRefresh then
+		lastEngine = e
+		nextRefresh = t + 0.25
+		refreshSelection()
+	end
+	applyShift()
+	factoryHoldUpdate()
+	layout()
+	updateBanner()
+end
+
+-- desktop tests: a mouse press on one of these panels goes through the kit
+function widget:MousePress(x, y, button)
+	local p = ui.panelAt(x, y)
+	if button == 1 and p and p.name:sub(1, 7) == "orders." and not ui.touching("mouse") then
+		ui.pointerDown(x, y, "mouse")
+		return true
+	end
+	return false
+end
+
+function widget:MouseMove(x, y)
+	ui.pointerMove(x, y, "mouse")
+end
+
+function widget:MouseRelease(x, y)
+	ui.pointerUp(x, y, "mouse")
+	return false
+end
+
+function widget:DrawScreen()
+	if Spring.IsGUIHidden() then
+		return
+	end
+	drawFactory()
+	drawMore()
+	drawColumn()
+	gl.Color(1, 1, 1, 1)
+end
+
+--------------------------------------------------------------------------------
+-- WG: the queue for the build widget, and a surface for the live tests
+
+local function centreOf(r)
+	local vsx, vsy = Spring.GetViewGeometry()
+	return (r.x0 + r.x1) * 0.5 / vsx, (r.y0 + r.y1) * 0.5 / vsy
+end
+
+function widget:Initialize()
+	refreshSelection()
+	queueReset()
+	layout()
+	ui.registerPanel(columnPanel)
+	ui.registerPanel(morePanel)
+	ui.registerPanel(factoryPanel)
+
+	WG.mobileQueue = {
+		on = queueOn,
+		-- options for an order or placement another widget gives
+		opts = function() return queueOn() and { "shift" } or {} end,
+		set = function(on)
+			queue.latched = on and true or false
+			applyShift()
+		end,
+		hold = function(on)
+			queue.held = on and true or false
+			applyShift()
+		end,
+		reset = queueReset,
+	}
+
+	WG.mobileOrders = {
+		factoryQueue = factoryQueue, -- (udid, n, remove, factories) for the queue strip
+		setRepeat = setRepeat,
+		kind = function() return sel.kind end,
+		armed = armedID,
+		locked = function() return arm.locked end,
+		disarm = disarm,
+		moreOpen = function() return moreOpen end,
+		-- names on the column, top to bottom
+		shown = function()
+			local out = {}
+			for i = #column, 1, -1 do
+				local k = column[i].key
+				out[#out + 1] = type(k) == "number" and cmdName(k, sel.has[k]) or k
+			end
+			return out
+		end,
+		-- centres as fractions of the view, for /touchsim
+		button = function(name)
+			for _, b in ipairs(column) do
+				local k = b.key
+				if k == name or (type(k) == "number" and cmdName(k, sel.has[k]) == name) then
+					return centreOf(b)
+				end
+			end
+		end,
+		factoryCell = function(udid)
+			for _, c in ipairs(factoryCells) do
+				if c.udid == udid then
+					return centreOf(c)
+				end
+			end
+		end,
+		moreCell = function(name)
+			for _, c in ipairs(more) do
+				if c.d.name == name or (c.d.params and c.d.type == CMDTYPE.ICON_MODE and c.d.name == name) then
+					return centreOf(c)
+				end
+			end
+		end,
+		-- direct calls, for tests without the gesture layer
+		line = onLine,
+		circle = onCircle,
+		point = onPoint,
+	}
+end
+
+function widget:Shutdown()
+	setShift(false)
+	if arm.id then
+		disarm()
+	end
+	ui.unregisterPanel("orders.column")
+	ui.unregisterPanel("orders.more")
+	ui.unregisterPanel("orders.factory")
+	ui.clearBanner("orders")
+	WG.mobileQueue = nil
+	WG.mobileOrders = nil
+end
