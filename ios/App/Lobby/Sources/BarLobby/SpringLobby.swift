@@ -1,0 +1,1090 @@
+import Foundation
+#if canImport(CryptoKit)
+import CryptoKit
+#endif
+
+/// The Spring lobby protocol, as BAR's Chobby speaks it, against our lobby (uberserver
+/// plus the bar-room bot, docs/lobby-protocol.md). Who you are comes from Tailscale: the
+/// name you sign in with is bound to your Tailscale login, and the password is ignored.
+///
+/// Room changes (map, options, start boxes, boss, kick, start, invites) are chat commands
+/// to the room's founder, sent privately so the room's chat stays clean; the room answers
+/// privately with a refusal or publicly with what changed.
+///
+/// Keeps itself connected: PING every 20 s, and when the line drops it signs in again
+/// (backing off to 30 s) and rejoins the channels and the battle it was in.
+public actor SpringLobby: LobbyService {
+    public struct Options: Sendable {
+        public var host = "lobby.example.invalid"
+        public var port = 8200
+        /// Shown to others (ADDUSER).
+        public var agent = "BAR-iOS 1.0"
+        /// Seconds between PINGs; the lobby drops a client silent for 60 s.
+        public var keepalive: Double = 20
+        /// Seconds to wait for an answer before a call fails.
+        public var timeout: Double = 15
+        public var reconnect = true
+        /// Whether this phone has the battle's game and map, for the sync bit. The app
+        /// downloads what the host plays, so the default says yes.
+        public var hasContent: @Sendable (_ map: String, _ game: String) -> Bool = { _, _ in true }
+        public init() {}
+    }
+
+    private struct Room {
+        var battle: Battle
+        var ip: String
+        var port: Int
+        var spectatorCount = 0
+    }
+
+    fileprivate enum Match { case ok, fail(LobbyError) }
+    /// One wait for an answer; used on the actor only.
+    private final class Pending {
+        let id = UUID()
+        let match: (String) -> Match?
+        var result: Result<String, Error>?
+        var continuation: CheckedContinuation<String, Error>?
+        init(match: @escaping (String) -> Match?) { self.match = match }
+        func finish(_ r: Result<String, Error>) {
+            guard result == nil else { return }
+            result = r
+            continuation?.resume(with: r)
+            continuation = nil
+        }
+    }
+
+    private let options: Options
+    private let hub = EventHub()
+    private var connection: LineConnection?
+    private var reader: Task<Void, Never>?
+    private var pinger: Task<Void, Never>?
+    private var lastHeard = Date()
+
+    private var wantName: String?
+    private var password = ""
+    private var myself: User?
+    private var loginDone = false
+    private var reconnecting = false
+
+    private var users: [String: User] = [:]
+    private var rawStatus: [String: Int] = [:]
+    private var rooms: [BattleID: Room] = [:]
+    private var myBattle: BattleID?
+    private var scriptPassword = ""
+    private var myStatus = BattleStatus()
+    private var myColour = TeamColour(0.10, 0.45, 1.00)
+    private var botProfiles: [String: String] = [:]
+    private var chat: [ChatTarget: [ChatMessage]] = [:]
+    private var channels: Set<String> = []
+    private var friendList: [String: Friend] = [:]
+    private var friendsPending: [String: Friend] = [:]
+    private var invites: [String: Invite] = [:]
+    private var waiters: [UUID: Pending] = [:]
+    private var joining = false
+    private var counter = 0
+
+    public init(options: Options = Options()) {
+        self.options = options
+    }
+
+    public nonisolated func events() -> AsyncStream<LobbyEvent> { hub.stream() }
+
+    public var me: User? { myself }
+
+    // MARK: Account
+
+    public func signIn(name: String, password: String) async throws -> User {
+        guard LocalLobby.validName(name) else { throw LobbyError.badName }
+        if let myself, myself.name == name, connection != nil { return myself }
+        await disconnect()
+        wantName = name
+        self.password = password.isEmpty ? name : password
+        hub.send(.connection(.connecting))
+        do {
+            try await connectAndLogin()
+        } catch {
+            wantName = nil
+            await disconnect()
+            hub.send(.connection(.signedOut))
+            throw error
+        }
+        return myself!
+    }
+
+    public func signOut() async {
+        wantName = nil
+        if myBattle != nil { connection?.send("LEAVEBATTLE") }
+        connection?.send("EXIT")
+        await disconnect()
+        myself = nil
+        myBattle = nil
+        hub.send(.connection(.signedOut))
+    }
+
+    private func connectAndLogin() async throws {
+        guard let name = wantName else { throw LobbyError.notSignedIn }
+        resetState()
+        let c = LineConnection(host: options.host, port: options.port)
+        connection = c
+        let greeting = expect(timeout: options.timeout) { $0.hasPrefix("TASSERVER") ? .ok : nil }
+        try await c.start(timeout: options.timeout)
+        lastHeard = Date()
+        reader = Task { [weak self] in
+            for await line in c.lines { await self?.handle(line) }
+            await self?.dropped(c)
+        }
+        _ = try await wait(greeting)
+        let login = expect(timeout: options.timeout) { l in
+            if l.hasPrefix("LOGININFOEND") { return .ok }
+            if l.hasPrefix("DENIED ") { return .fail(.refused(String(l.dropFirst(7)))) }
+            return nil
+        }
+        c.send("LOGIN \(name) \(Self.hash(password)) 0 * \(options.agent)\t0\tb sp")
+        _ = try await wait(login)
+        myself = users[name] ?? User(id: name, name: name)
+        loginDone = true
+        startPinger()
+        hub.send(.connection(.online))
+        hub.send(.battles(summaries()))
+        hub.send(.people(peopleList()))
+        c.send("FRIENDLIST")
+        c.send("FRIENDREQUESTLIST")
+    }
+
+    private func disconnect() async {
+        pinger?.cancel(); pinger = nil
+        reader?.cancel(); reader = nil
+        connection?.close()
+        connection = nil
+        failWaiters(.refused("Disconnected from the lobby"))
+    }
+
+    private func resetState() {
+        users = [:]; rawStatus = [:]; rooms = [:]; loginDone = false
+        friendList = [:]; friendsPending = [:]
+    }
+
+    private func startPinger() {
+        pinger?.cancel()
+        let every = options.keepalive
+        pinger = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: UInt64(every * 1e9))
+                guard let self, !Task.isCancelled else { return }
+                await self.ping()
+            }
+        }
+    }
+
+    private func ping() {
+        // Nothing heard for three pings: the line is dead even if TCP has not noticed.
+        if Date().timeIntervalSince(lastHeard) > options.keepalive * 3 {
+            connection?.close()
+            return
+        }
+        connection?.send("PING")
+    }
+
+    /// The line dropped: tell the screens, then sign in again while the player wants to be.
+    private func dropped(_ c: LineConnection) async {
+        guard c === connection else { return }
+        connection = nil
+        pinger?.cancel()
+        failWaiters(.refused("Disconnected from the lobby"))
+        guard wantName != nil, options.reconnect, !reconnecting else {
+            if wantName != nil { hub.send(.connection(.offline("Disconnected from the lobby"))) }
+            return
+        }
+        reconnecting = true
+        defer { reconnecting = false }
+        let battle = myBattle
+        let joinedChannels = channels
+        if battle != nil {
+            myBattle = nil
+            hub.send(.leftBattle(reason: "Lost the connection to the lobby"))
+        }
+        var wait = 1.0
+        while wantName != nil {
+            hub.send(.connection(.offline("Reconnecting")))
+            try? await Task.sleep(nanoseconds: UInt64(wait * 1e9))
+            guard wantName != nil else { return }
+            do {
+                try await connectAndLogin()
+                for ch in joinedChannels { connection?.send("JOIN \(ch)") }
+                if let battle, rooms[battle] != nil { _ = try? await joinBattle(battle, password: nil) }
+                return
+            } catch {
+                connection?.close()
+                connection = nil
+                wait = min(30, wait * 2)
+            }
+        }
+    }
+
+    // MARK: Battles
+
+    public func battles() async throws -> [BattleSummary] {
+        _ = try signedIn()
+        return summaries()
+    }
+
+    /// Our lobby has autohost rooms only: take a free one (a bot's room that is not in
+    /// game) and become its boss. The title is the room's own.
+    public func hostBattle(title: String, password: String?) async throws -> Battle {
+        let me = try signedIn()
+        let free = rooms.values.filter { users[$0.battle.founder]?.isBot == true && !$0.battle.inGame }
+            .sorted { $0.battle.users.count < $1.battle.users.count }
+        guard let room = free.first else { throw LobbyError.refused("No free room") }
+        if myBattle != room.battle.id { _ = try await joinBattle(room.battle.id, password: password) }
+        let b = try currentRoom().battle
+        if b.bosses.contains(me.id) { return b }
+        if let other = b.bosses.first { throw LobbyError.refused("\(other) is boss") }
+        try await roomCommand("boss", ok: { $0 == "\(me.name) is now boss" })
+        return try currentRoom().battle
+    }
+
+    public func joinBattle(_ id: BattleID, password: String?) async throws -> Battle {
+        let me = try signedIn()
+        guard let room = rooms[id] else { throw LobbyError.noSuchBattle }
+        if myBattle == id { return room.battle }
+        if myBattle != nil { try await leaveBattle() }
+        if room.battle.locked { throw LobbyError.battleLocked }
+        scriptPassword = Self.newScriptPassword()
+        let pw = (password ?? "").isEmpty ? "empty" : password!
+        let done = expect { l in
+            if l.hasPrefix("REQUESTBATTLESTATUS") { return .ok }
+            if l.hasPrefix("JOINBATTLEFAILED") {
+                let why = String(l.dropFirst("JOINBATTLEFAILED ".count))
+                if why.localizedCaseInsensitiveContains("full") { return .fail(.battleFull) }
+                if why.localizedCaseInsensitiveContains("password") { return .fail(.wrongPassword) }
+                return .fail(.refused(why))
+            }
+            return nil
+        }
+        joining = true
+        defer { joining = false }
+        send("JOINBATTLE \(id) \(pw) \(scriptPassword)")
+        _ = try await wait(done)
+        // A player on the emptier ally team, or a spectator when the room is full.
+        let b = try currentRoom().battle
+        var st = BattleStatus(ready: false, team: 0, allyTeam: emptiestAllyTeam(b, except: me.id), isPlayer: true,
+                              sync: options.hasContent(b.map, b.game) ? .synced : .unsynced, side: myStatus.side)
+        if b.playerCount >= b.maxPlayers { st.isPlayer = false }
+        myStatus = st
+        myColour = freeColour(b)
+        sendMyStatus()
+        // The room's boss and bot profiles, answered privately.
+        send("SAYPRIVATE \(b.founder) !status")
+        updateMe(in: id)
+        return try currentRoom().battle
+    }
+
+    public func leaveBattle() async throws {
+        _ = try signedIn()
+        guard let id = myBattle else { throw LobbyError.notInBattle }
+        send("LEAVEBATTLE")
+        myBattle = nil
+        rooms[id]?.battle.bots = []
+        rooms[id]?.battle.users.removeAll { $0.id == myself?.id }
+        hub.send(.leftBattle(reason: "You left the battle"))
+        hub.send(.battles(summaries()))
+    }
+
+    public func setMyStatus(_ status: BattleStatus, colour: TeamColour?) async throws {
+        _ = try currentRoom()
+        myStatus = status
+        if let colour { myColour = colour }
+        sendMyStatus()
+    }
+
+    public func addBot(shortName: String, version: String?, options botOptions: [String: String],
+                       status: BattleStatus) async throws -> BattleBot {
+        let b = try currentRoom().battle
+        guard b.playerCount < b.maxPlayers else { throw LobbyError.battleFull }
+        let base = shortName.hasSuffix("AI") ? String(shortName.dropLast(2)) : shortName
+        var n = 1
+        while b.bots.contains(where: { $0.name == "\(base)\(n)" }) { n += 1 }
+        let name = "\(base)\(n)"
+        var s = status
+        s.isPlayer = true
+        s.ready = true
+        s.sync = .synced
+        let lib = shortName + (version.map { "|\($0)" } ?? "")
+        let done = expect { l in l.hasPrefix("ADDBOT \(b.id) \(name) ") ? .ok : nil }
+        send("ADDBOT \(name) \(Self.encode(s)) \(Self.encode(freeColour(b))) \(lib)")
+        _ = try await wait(done)
+        if let p = botOptions["profile"], p != "hard" {
+            try await roomCommand("aiProfile \(name) {\"profile\":\"\(p)\"}", ok: { $0 == "\(name) plays \(p)" })
+        }
+        guard let bot = try currentRoom().battle.bots.first(where: { $0.name == name }) else {
+            throw LobbyError.refused("The bot was removed")
+        }
+        return bot
+    }
+
+    public func updateBot(_ bot: BattleBot) async throws {
+        let b = try currentRoom().battle
+        guard let old = b.bots.first(where: { $0.name == bot.name }) else { throw LobbyError.noSuchUser }
+        try requireOwnerOrBoss(b, owner: old.owner)
+        if old.status != bot.status || old.colour != bot.colour {
+            var s = bot.status
+            s.isPlayer = true
+            let done = expect { l in l.hasPrefix("UPDATEBOT \(b.id) \(bot.name) ") ? .ok : nil }
+            send("UPDATEBOT \(bot.name) \(Self.encode(s)) \(Self.encode(bot.colour))")
+            _ = try await wait(done)
+        }
+        if let p = bot.options["profile"], p != old.options["profile"] {
+            try await roomCommand("aiProfile \(bot.name) {\"profile\":\"\(p)\"}", ok: { $0 == "\(bot.name) plays \(p)" })
+        }
+    }
+
+    public func removeBot(name: String) async throws {
+        let b = try currentRoom().battle
+        guard let bot = b.bots.first(where: { $0.name == name }) else { throw LobbyError.noSuchUser }
+        try requireOwnerOrBoss(b, owner: bot.owner)
+        let done = expect { l in l.hasPrefix("REMOVEBOT \(b.id) \(name)") ? .ok : nil }
+        send("REMOVEBOT \(name)")
+        _ = try await wait(done)
+    }
+
+    // MARK: Asks to the room
+
+    public func setMap(_ map: String) async throws {
+        try requireBossOrOpen()
+        try await roomCommand("map \(map)", ok: { $0.hasPrefix("Map is now ") })
+    }
+
+    public func setModOptions(_ opts: [String: String]) async throws {
+        try requireBossOrOpen()
+        for (k, v) in opts.sorted(by: { $0.key < $1.key }) {
+            try await roomCommand("bset \(k) \(v)", ok: { $0 == "\(k.lowercased()) = \(v)" })
+        }
+    }
+
+    public func setStartBox(_ box: StartBox?, allyTeam: Int) async throws {
+        try requireBossOrOpen()
+        let team = allyTeam + 1
+        if let box {
+            func c(_ v: Double) -> Int { Int((min(1, max(0, v)) * 200).rounded()) }
+            try await roomCommand("addbox \(c(box.left)) \(c(box.top)) \(c(box.right)) \(c(box.bottom)) \(team)",
+                                  ok: { $0 == "Start box for team \(team) set" })
+        } else {
+            try await roomCommand("clearbox \(team)", ok: { $0 == "Start box \(team) cleared" })
+        }
+    }
+
+    public func force(_ name: String, status: BattleStatus) async throws {
+        try requireBossOrOpen()
+        let b = try currentRoom().battle
+        if let bot = b.bots.first(where: { $0.name == name }) {
+            if bot.status.allyTeam != status.allyTeam {
+                try await forceAndWait("force \(name) team \(status.allyTeam + 1)", update: "UPDATEBOT \(b.id) \(name) ")
+            }
+            if bot.status.handicap != status.handicap {
+                try await forceAndWait("force \(name) bonus \(status.handicap)", update: "UPDATEBOT \(b.id) \(name) ")
+            }
+        } else if let u = b.users.first(where: { $0.user.name == name }) {
+            if !status.isPlayer {
+                if u.status.isPlayer { try await forceAndWait("force \(name) spec", update: "CLIENTBATTLESTATUS \(name) ") }
+                return
+            }
+            if u.status.allyTeam != status.allyTeam {
+                try await forceAndWait("force \(name) team \(status.allyTeam + 1)", update: "CLIENTBATTLESTATUS \(name) ")
+            }
+            if u.status.handicap != status.handicap {
+                try await forceAndWait("force \(name) bonus \(status.handicap)", update: "CLIENTBATTLESTATUS \(name) ")
+            }
+        } else {
+            throw LobbyError.noSuchUser
+        }
+    }
+
+    public func kick(_ name: String) async throws {
+        try requireBossOrOpen()
+        let b = try currentRoom().battle
+        guard b.user(name) != nil else { throw LobbyError.noSuchUser }
+        try await roomCommand("kick \(name)", okLine: { $0 == "LEFTBATTLE \(b.id) \(name)" })
+    }
+
+    /// Asks the room to start. Returns once the room accepted; gameStarting follows when
+    /// the game host is up (about 10 s).
+    public func start() async throws {
+        try requireBossOrOpen()
+        do {
+            try await roomCommand("start", ok: { $0.hasPrefix("Starting ") }, timeout: 30)
+        } catch LobbyError.refused(let why) where why.hasPrefix("Not synced") {
+            let names = why.drop { $0 != ":" }.dropFirst().split(separator: ".").first ?? ""
+            throw LobbyError.unsynced(names.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
+        }
+    }
+
+    /// Ends the room's running game (`!stop`). Not in LobbyService: our room only.
+    public func stopGame() async throws {
+        _ = try currentRoom()
+        try await roomCommand("stop", ok: { $0.hasPrefix("Game ended") }, timeout: 30)
+    }
+
+    // MARK: Chat
+
+    public func say(_ text: String, to target: ChatTarget) async throws {
+        _ = try signedIn()
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " ")
+        guard !t.isEmpty else { return }
+        let action = t.hasPrefix("/me ")
+        let body = action ? String(t.dropFirst(4)) : t
+        switch target {
+        case .battle(let id):
+            guard id == myBattle else { throw LobbyError.notInBattle }
+            send(action ? "SAYBATTLEEX \(body)" : "SAYBATTLE \(body)")
+        case .channel(let c):
+            guard channels.contains(c) else { throw LobbyError.refused("Not in #\(c)") }
+            send(action ? "SAYEX \(c) \(body)" : "SAY \(c) \(body)")
+        case .direct(let u):
+            guard users[u] != nil else { throw LobbyError.refused("\(u) is not online") }
+            send(action ? "SAYPRIVATEEX \(u) \(body)" : "SAYPRIVATE \(u) \(body)")
+        case .party:
+            throw LobbyError.refused("This lobby has no parties")
+        }
+    }
+
+    public func history(_ target: ChatTarget) async throws -> [ChatMessage] {
+        _ = try signedIn()
+        return chat[target] ?? []
+    }
+
+    public func joinChannel(_ name: String) async throws {
+        _ = try signedIn()
+        let ch = name.hasPrefix("#") ? String(name.dropFirst()) : name
+        if channels.contains(ch) { return }
+        let done = expect { l in
+            if l == "JOIN \(ch)" { return .ok }
+            if l.hasPrefix("JOINFAILED") { return .fail(.refused(String(l.dropFirst(11)))) }
+            return nil
+        }
+        send("JOIN \(ch)")
+        _ = try await wait(done)
+    }
+
+    public func leaveChannel(_ name: String) async throws {
+        _ = try signedIn()
+        send("LEAVE \(name)")
+        channels.remove(name)
+    }
+
+    // MARK: Friends (uberserver's own list)
+
+    public func friends() async throws -> [Friend] {
+        _ = try signedIn()
+        let done = expect { $0 == "FRIENDREQUESTLISTEND" ? .ok : nil }
+        send("FRIENDLIST")
+        send("FRIENDREQUESTLIST")
+        _ = try await wait(done)
+        return friendsSorted()
+    }
+
+    /// uberserver lists only who is online; friends who are not are added as offline.
+    public func people() async throws -> [User] {
+        _ = try signedIn()
+        return peopleList()
+    }
+
+    public func addFriend(name: String) async throws {
+        _ = try signedIn()
+        guard LocalLobby.validName(name) else { throw LobbyError.noSuchUser }
+        // uberserver answers only a refusal; silence for a second is success.
+        let done = expect(timeout: 1.5, silenceIsOK: true) { l in
+            guard l.hasPrefix("SERVERMSG ") else { return nil }
+            let msg = String(l.dropFirst(10))
+            if msg.hasPrefix("No such user") { return .fail(.noSuchUser) }
+            if msg.hasPrefix("Already friends") || msg.hasPrefix("Can't send friend") { return .fail(.refused(msg)) }
+            return nil
+        }
+        send("FRIENDREQUEST userName=\(name)")
+        _ = try await wait(done)
+        if friendList[name] == nil {
+            friendList[name] = Friend(user: users[name] ?? User(id: name, name: name), status: .requestSent)
+            hub.send(.friends(friendsSorted()))
+        }
+    }
+
+    public func answerFriend(_ id: UserID, accept: Bool) async throws {
+        _ = try signedIn()
+        guard let f = friendList[id], f.status == .requestReceived else { throw LobbyError.noSuchUser }
+        if accept {
+            let done = expect { $0 == "FRIEND userName=\(id)" ? .ok : nil }
+            send("ACCEPTFRIENDREQUEST userName=\(id)")
+            _ = try await wait(done)
+        } else {
+            send("DECLINEFRIENDREQUEST userName=\(id)")
+            friendList[id] = nil
+            hub.send(.friends(friendsSorted()))
+        }
+    }
+
+    public func removeFriend(_ id: UserID) async throws {
+        _ = try signedIn()
+        if friendList[id]?.status == .friend {
+            let done = expect { $0 == "UNFRIEND userName=\(id)" ? .ok : nil }
+            send("UNFRIEND userName=\(id)")
+            _ = try await wait(done)
+        } else {
+            friendList[id] = nil
+            hub.send(.friends(friendsSorted()))
+        }
+    }
+
+    // MARK: Parties and invites
+
+    public func createParty() async throws -> Party {
+        throw LobbyError.refused("This lobby has no parties")
+    }
+
+    public func leaveParty() async throws {}
+
+    /// Asks the room to invite a player: they get a line in the lobby if online and a push
+    /// on every phone their Tailscale login registered (docs/lobby-protocol.md, Invites).
+    public func invite(_ user: UserID, to target: Invite.Target) async throws {
+        _ = try signedIn()
+        guard case .battle(let id) = target else { throw LobbyError.refused("This lobby has no parties") }
+        guard let room = rooms[id] else { throw LobbyError.noSuchBattle }
+        try await roomCommand("invite \(user)", founder: room.battle.founder, privateOK: { $0.hasPrefix("Invited ") })
+    }
+
+    public func answerInvite(_ id: String, accept: Bool) async throws {
+        _ = try signedIn()
+        guard let inv = invites.removeValue(forKey: id) else { throw LobbyError.noSuchInvite }
+        hub.send(.inviteGone(id: id))
+        guard accept, case .battle(let b) = inv.target else { return }
+        _ = try await joinBattle(b, password: nil)
+    }
+
+    // MARK: Lines from the lobby
+
+    func handle(_ line: String) {
+        lastHeard = Date()
+        let (cmd, rest) = Self.split(line)
+        switch cmd {
+        case "ACCEPTED":
+            myself = User(id: rest, name: rest)
+        case "ADDUSER":
+            let w = rest.split(separator: " ", maxSplits: 3).map(String.init)
+            guard let name = w.first else { break }
+            var u = users[name] ?? User(id: name, name: name)
+            if w.count > 1 { u.country = w[1] }
+            // The agent: the phone app says BAR-iOS; anything else is a PC lobby.
+            if w.count > 3 { u.isPC = !w[3].hasPrefix("BAR-iOS") }
+            u.online = true
+            u.since = Date()
+            users[name] = u
+            peopleChanged()
+        case "REMOVEUSER":
+            users[rest] = nil
+            if loginDone, friendList[rest] != nil { hub.send(.friends(friendsSorted())) }
+            peopleChanged()
+        case "CLIENTSTATUS":
+            let w = rest.split(separator: " ")
+            guard w.count >= 2, let s = Int(w[1]) else { break }
+            clientStatus(String(w[0]), s)
+        case "BATTLEOPENED":
+            battleOpened(line)
+        case "UPDATEBATTLEINFO":
+            let w = rest.split(separator: " ", maxSplits: 4).map(String.init)
+            guard w.count >= 5, let id = Int(w[0]), rooms[id] != nil else { break }
+            rooms[id]!.spectatorCount = Int(w[1]) ?? 0
+            rooms[id]!.battle.locked = w[2] != "0"
+            if rooms[id]!.battle.map != w[4] {
+                rooms[id]!.battle.map = w[4]
+                if id == myBattle { refreshSync() }
+            }
+            changed(id)
+        case "BATTLECLOSED":
+            guard let id = Int(rest) else { break }
+            rooms[id] = nil
+            if id == myBattle {
+                myBattle = nil
+                hub.send(.leftBattle(reason: "The room closed"))
+            }
+            if loginDone { hub.send(.battles(summaries())) }
+        case "JOINEDBATTLE":
+            let w = rest.split(separator: " ").map(String.init)
+            guard w.count >= 2, let id = Int(w[0]), rooms[id] != nil else { break }
+            let name = w[1]
+            users[name, default: User(id: name, name: name)].battleID = id
+            if name == myself?.name, w.count > 2 { scriptPassword = w[2] }
+            if name != rooms[id]!.battle.founder, rooms[id]!.battle.user(name) == nil {
+                rooms[id]!.battle.users.append(BattleUser(user: users[name]!, status: BattleStatus(),
+                                                          colour: TeamColour(0.5, 0.5, 0.5)))
+                if id == myBattle, loginDone, name != myself?.name { system("\(name) joined", in: id) }
+            }
+            changed(id)
+        case "LEFTBATTLE":
+            let w = rest.split(separator: " ").map(String.init)
+            guard w.count >= 2, let id = Int(w[0]), rooms[id] != nil else { break }
+            users[w[1]]?.battleID = nil
+            rooms[id]!.battle.users.removeAll { $0.id == w[1] }
+            rooms[id]!.battle.bots.removeAll { $0.owner == w[1] }
+            rooms[id]!.battle.bosses.removeAll { $0 == w[1] }
+            if id == myBattle { system("\(w[1]) left", in: id) }
+            changed(id)
+        case "JOINBATTLE":
+            guard let id = Int(rest.split(separator: " ").first ?? ""), rooms[id] != nil else { break }
+            myBattle = id
+            rooms[id]!.battle.bots = []
+            rooms[id]!.battle.modOptions = [:]
+            rooms[id]!.battle.startBoxes = [:]
+            rooms[id]!.battle.bosses = []
+            botProfiles = [:]
+        case "FORCEQUITBATTLE":
+            if let id = myBattle {
+                rooms[id]?.battle.users.removeAll { $0.id == myself?.id }
+                myBattle = nil
+                hub.send(.leftBattle(reason: "You were removed from the battle"))
+                hub.send(.battles(summaries()))
+            }
+        case "REQUESTBATTLESTATUS":
+            if loginDone, myBattle != nil, !joining { sendMyStatus() }
+        case "CLIENTBATTLESTATUS":
+            let w = rest.split(separator: " ")
+            guard w.count >= 3, let id = myBattle, let s = Int(w[1]), let c = Int(w[2]) else { break }
+            let name = String(w[0])
+            if let i = rooms[id]?.battle.users.firstIndex(where: { $0.id == name }) {
+                rooms[id]!.battle.users[i].status = Self.decode(s)
+                rooms[id]!.battle.users[i].colour = Self.decodeColour(c)
+            }
+            if name == myself?.name { myStatus = Self.decode(s); myColour = Self.decodeColour(c) }
+            changed(id)
+        case "ADDBOT":
+            // ADDBOT <battle> <name> <owner> <status> <colour> <lib>
+            let w = rest.split(separator: " ", maxSplits: 5).map(String.init)
+            guard w.count >= 5, let id = Int(w[0]), id == myBattle, let s = Int(w[3]), let c = Int(w[4]) else { break }
+            let lib = w.count > 5 ? w[5] : "BARb"
+            let parts = lib.split(separator: "|", maxSplits: 1).map(String.init)
+            let bot = BattleBot(shortName: parts[0], version: parts.count > 1 ? parts[1] : nil, name: w[1], owner: w[2],
+                                status: Self.decode(s), colour: Self.decodeColour(c),
+                                options: ["profile": botProfiles[w[1]] ?? "hard"])
+            rooms[id]!.battle.bots.removeAll { $0.name == bot.name }
+            rooms[id]!.battle.bots.append(bot)
+            changed(id)
+        case "UPDATEBOT":
+            let w = rest.split(separator: " ").map(String.init)
+            guard w.count >= 4, let id = Int(w[0]), id == myBattle, let s = Int(w[2]), let c = Int(w[3]),
+                  let i = rooms[id]?.battle.bots.firstIndex(where: { $0.name == w[1] }) else { break }
+            rooms[id]!.battle.bots[i].status = Self.decode(s)
+            rooms[id]!.battle.bots[i].colour = Self.decodeColour(c)
+            changed(id)
+        case "REMOVEBOT":
+            let w = rest.split(separator: " ").map(String.init)
+            guard w.count >= 2, let id = Int(w[0]), id == myBattle else { break }
+            rooms[id]!.battle.bots.removeAll { $0.name == w[1] }
+            changed(id)
+        case "SETSCRIPTTAGS":
+            guard let id = myBattle else { break }
+            for tag in rest.split(separator: "\t") {
+                let kv = tag.split(separator: "=", maxSplits: 1).map(String.init)
+                guard kv.count == 2, kv[0].lowercased().hasPrefix("game/modoptions/") else { continue }
+                rooms[id]?.battle.modOptions[String(kv[0].dropFirst("game/modoptions/".count)).lowercased()] = kv[1]
+            }
+            changed(id)
+        case "REMOVESCRIPTTAGS":
+            guard let id = myBattle else { break }
+            for key in rest.split(separator: " ") where key.lowercased().hasPrefix("game/modoptions/") {
+                rooms[id]?.battle.modOptions[String(key.dropFirst("game/modoptions/".count)).lowercased()] = nil
+            }
+            changed(id)
+        case "ADDSTARTRECT":
+            let w = rest.split(separator: " ").compactMap { Double($0) }
+            guard w.count == 5, let id = myBattle else { break }
+            rooms[id]?.battle.startBoxes[Int(w[0])] = StartBox(left: w[1] / 200, top: w[2] / 200,
+                                                              right: w[3] / 200, bottom: w[4] / 200)
+            changed(id)
+        case "REMOVESTARTRECT":
+            guard let id = myBattle, let ally = Int(rest) else { break }
+            rooms[id]?.battle.startBoxes[ally] = nil
+            changed(id)
+        case "SAIDBATTLE", "SAIDBATTLEEX":
+            let (from, text) = Self.split(rest)
+            guard let id = myBattle else { break }
+            let isRoom = from == rooms[id]?.battle.founder
+            if isRoom { roomSaid(text, in: id) }
+            post(ChatMessage(id: nextID("m"), target: .battle(id), from: users[from] ?? User(id: from, name: from),
+                             text: text, at: Date(), isAction: cmd == "SAIDBATTLEEX" && !isRoom, isSystem: isRoom))
+        case "SAID", "SAIDEX":
+            let w = rest.split(separator: " ", maxSplits: 2).map(String.init)
+            guard w.count == 3 else { break }
+            post(ChatMessage(id: nextID("m"), target: .channel(w[0]), from: users[w[1]] ?? User(id: w[1], name: w[1]),
+                             text: w[2], at: Date(), isAction: cmd == "SAIDEX", isSystem: false))
+        case "SAIDPRIVATE", "SAIDPRIVATEEX":
+            let (from, text) = Self.split(rest)
+            if users[from]?.isBot == true, roomPrivate(from: from, text) { break }
+            post(ChatMessage(id: nextID("m"), target: .direct(from), from: users[from] ?? User(id: from, name: from),
+                             text: text, at: Date(), isAction: cmd == "SAIDPRIVATEEX", isSystem: false))
+        case "SAYPRIVATE", "SAYPRIVATEEX":
+            // The lobby's copy of what we sent.
+            let (to, text) = Self.split(rest)
+            if text.hasPrefix("!"), users[to]?.isBot == true { break }
+            if let me = myself {
+                post(ChatMessage(id: nextID("m"), target: .direct(to), from: me, text: text, at: Date(),
+                                 isAction: cmd == "SAYPRIVATEEX", isSystem: false))
+            }
+        case "JOIN":
+            channels.insert(rest)
+        case "LEFT":
+            let w = rest.split(separator: " ")
+            if w.count >= 2, String(w[1]) == myself?.name { channels.remove(String(w[0])) }
+        case "FORCELEAVECHANNEL":
+            if let ch = rest.split(separator: " ").first { channels.remove(String(ch)) }
+        case "FRIENDLISTBEGIN":
+            friendsPending = friendList.filter { $0.value.status != .friend }
+        case "FRIENDLIST", "FRIENDREQUESTLIST":
+            guard let name = Self.tag(rest, "userName") else { break }
+            friendsPending[name] = Friend(user: users[name] ?? User(id: name, name: name),
+                                          status: cmd == "FRIENDLIST" ? .friend : .requestReceived)
+        case "FRIENDREQUESTLISTBEGIN":
+            friendsPending = friendsPending.filter { $0.value.status != .requestReceived }
+        case "FRIENDLISTEND", "FRIENDREQUESTLISTEND":
+            friendList = friendsPending
+            hub.send(.friends(friendsSorted()))
+        case "FRIENDREQUEST":
+            guard let name = Self.tag(rest, "userName") else { break }
+            friendList[name] = Friend(user: users[name] ?? User(id: name, name: name), status: .requestReceived)
+            hub.send(.friends(friendsSorted()))
+        case "FRIEND":
+            guard let name = Self.tag(rest, "userName") else { break }
+            friendList[name] = Friend(user: users[name] ?? User(id: name, name: name), status: .friend)
+            hub.send(.friends(friendsSorted()))
+        case "UNFRIEND":
+            guard let name = Self.tag(rest, "userName") else { break }
+            friendList[name] = nil
+            hub.send(.friends(friendsSorted()))
+        default:
+            break
+        }
+        settle(line)
+    }
+
+    private func battleOpened(_ line: String) {
+        // BATTLEOPENED <id> <type> <nat> <founder> <ip> <port> <max> <passworded> <rank> <maphash> <engine>\t<version>\t<map>\t<title>\t<game>
+        let parts = line.components(separatedBy: "\t")
+        let head = parts[0].split(separator: " ").map(String.init)
+        guard head.count >= 11, parts.count >= 5, let id = Int(head[1]) else { return }
+        let founder = head[4]
+        let b = Battle(id: id, title: parts[3], founder: founder, bosses: [], map: parts[2], game: parts[4],
+                       engine: "\(head.count > 11 ? head[11] : "spring") \(parts[1])".trimmingCharacters(in: .whitespaces),
+                       maxPlayers: Int(head[7]) ?? 16, passworded: head[8] != "0", locked: false,
+                       inGame: users[founder]?.inGame ?? false, users: [], bots: [], modOptions: [:], startBoxes: [:])
+        rooms[id] = Room(battle: b, ip: head[5], port: Int(head[6]) ?? 8452)
+        users[founder, default: User(id: founder, name: founder)].battleID = id
+        if loginDone { hub.send(.battles(summaries())) }
+    }
+
+    private func clientStatus(_ name: String, _ s: Int) {
+        let old = rawStatus[name] ?? 0
+        rawStatus[name] = s
+        var u = users[name] ?? User(id: name, name: name)
+        if (old & 3) != (s & 3) { u.since = Date() }
+        u.inGame = s & 1 != 0
+        u.away = s & 2 != 0
+        u.isBot = s & 64 != 0
+        u.rank = (s >> 2) & 7
+        users[name] = u
+        if (old & 0x47) != (s & 0x47) { peopleChanged() }
+        if name == myself?.name { myself = u }
+        for (id, r) in rooms where r.battle.founder == name {
+            rooms[id]!.battle.inGame = u.inGame
+            if id == myBattle, loginDone, old & 1 == 0, u.inGame, let me = myself {
+                // The room's game host is up: everyone who was in the room joins it.
+                hub.send(.gameStarting(GameLaunch(host: r.ip, port: r.port, playerName: me.name,
+                                                  scriptPassword: scriptPassword, spectator: !myStatus.isPlayer)))
+            }
+            changed(id)
+        }
+        if let i = rooms[u.battleID ?? -1]?.battle.users.firstIndex(where: { $0.id == name }) {
+            rooms[u.battleID!]!.battle.users[i].user = u
+        }
+    }
+
+    /// What the room says publicly: boss changes and bot profiles.
+    private func roomSaid(_ text: String, in id: BattleID) {
+        if text.hasSuffix(" is now boss") {
+            rooms[id]?.battle.bosses = [String(text.dropLast(" is now boss".count))]
+            changed(id)
+        } else if text.hasPrefix("No boss") || text.hasPrefix("The boss left") {
+            rooms[id]?.battle.bosses = []
+            changed(id)
+        } else if let m = text.wholeMatch(of: #/(\S+) plays (\S+)/#) {
+            setProfile(String(m.1), String(m.2), in: id)
+        }
+    }
+
+    /// A private line from a bot account. True when it was an answer the screens need not see.
+    private func roomPrivate(from: String, _ text: String) -> Bool {
+        if let m = text.wholeMatch(of: #/(\S+) invites you to room (\d+)(?:: (.*))?/#), let bid = Int(m.2) {
+            let sender = String(m.1)
+            let inv = Invite(id: "invite-\(sender)-\(bid)", from: users[sender] ?? User(id: sender, name: sender),
+                             target: .battle(bid), title: m.3.map(String.init) ?? rooms[bid]?.battle.title ?? "a game",
+                             at: Date())
+            invites[inv.id] = inv
+            hub.send(.invite(inv))
+            return true
+        }
+        if let id = myBattle, rooms[id]?.battle.founder == from, text.contains(" State: ") {
+            // The !status answer: "... Bots: BARb1 (hard, team 2), ... Boss: kestrel. State: lobby"
+            if let m = text.firstMatch(of: #/Boss: (\S+?)\. State:/#) {
+                rooms[id]?.battle.bosses = m.1 == "none" ? [] : [String(m.1)]
+            }
+            for m in text.matches(of: #/(\S+) \((easy|medium|hard|hard_aggressive), team \d+\)/#) {
+                setProfile(String(m.1), String(m.2), in: id)
+            }
+            changed(id)
+            return true
+        }
+        return false
+    }
+
+    private func setProfile(_ bot: String, _ profile: String, in id: BattleID) {
+        botProfiles[bot] = profile
+        if let i = rooms[id]?.battle.bots.firstIndex(where: { $0.name == bot }) {
+            rooms[id]!.battle.bots[i].options["profile"] = profile
+            changed(id)
+        }
+    }
+
+    // MARK: Waiting for answers
+
+    /// Registers a wait before the line that causes it is sent, so an answer that comes
+    /// back at once is not missed. `wait` throws on a refusal or when nothing matched in
+    /// time (unless silence means success).
+    private func expect(timeout: Double? = nil, silenceIsOK: Bool = false,
+                        _ match: @escaping (String) -> Match?) -> Pending {
+        let p = Pending(match: match)
+        waiters[p.id] = p
+        let wait = timeout ?? options.timeout
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(wait * 1e9))
+            await self?.expire(p.id, ok: silenceIsOK)
+        }
+        return p
+    }
+
+    private func wait(_ p: Pending) async throws -> String {
+        if let r = p.result { return try r.get() }
+        return try await withCheckedThrowingContinuation { p.continuation = $0 }
+    }
+
+    private func expire(_ id: UUID, ok: Bool) {
+        guard let p = waiters.removeValue(forKey: id) else { return }
+        p.finish(ok ? .success("") : .failure(LobbyError.refused("No answer from the lobby")))
+    }
+
+    private func settle(_ line: String) {
+        for (id, w) in waiters {
+            switch w.match(line) {
+            case .ok?: waiters[id] = nil; w.finish(.success(line))
+            case .fail(let e)?: waiters[id] = nil; w.finish(.failure(e))
+            case nil: break
+            }
+        }
+    }
+
+    private func failWaiters(_ e: LobbyError) {
+        let all = waiters
+        waiters = [:]
+        for w in all.values { w.finish(.failure(e)) }
+    }
+
+    /// A chat command to the room, sent privately. `ok` matches the room's public answer
+    /// (its SAIDBATTLEEX text), `okLine` any other line, `privateOK` a private answer that
+    /// is success; any other private answer from the room is the refusal.
+    private func roomCommand(_ command: String, founder: String? = nil, ok: ((String) -> Bool)? = nil,
+                             okLine: ((String) -> Bool)? = nil, privateOK: ((String) -> Bool)? = nil,
+                             timeout: Double? = nil) async throws {
+        let host: String
+        if let founder { host = founder } else { host = try currentRoom().battle.founder }
+        let prefixPublic = "SAIDBATTLEEX \(host) ", prefixPrivate = "SAIDPRIVATE \(host) "
+        let done = expect(timeout: timeout) { l in
+            if l.hasPrefix(prefixPublic), let ok, ok(String(l.dropFirst(prefixPublic.count))) { return .ok }
+            if let okLine, okLine(l) { return .ok }
+            if l.hasPrefix(prefixPrivate) {
+                let text = String(l.dropFirst(prefixPrivate.count))
+                if text.contains(" State: ") || text.contains(" invites you to room ") { return nil }
+                if let privateOK, privateOK(text) { return .ok }
+                if text.hasPrefix("Only the boss") { return .fail(.notBoss) }
+                return .fail(.refused(text))
+            }
+            return nil
+        }
+        send("SAYPRIVATE \(host) !\(command)")
+        _ = try await wait(done)
+    }
+
+    private func forceAndWait(_ command: String, update prefix: String) async throws {
+        try await roomCommand(command, okLine: { $0.hasPrefix(prefix) })
+    }
+
+    // MARK: Helpers
+
+    private func send(_ line: String) {
+        connection?.send(line)
+    }
+
+    private func sendMyStatus() {
+        if let id = myBattle, let b = rooms[id]?.battle {
+            myStatus.sync = options.hasContent(b.map, b.game) ? .synced : .unsynced
+        }
+        send("MYBATTLESTATUS \(Self.encode(myStatus)) \(Self.encode(myColour))")
+    }
+
+    private func refreshSync() {
+        guard let id = myBattle, let b = rooms[id]?.battle else { return }
+        let want: BattleStatus.Sync = options.hasContent(b.map, b.game) ? .synced : .unsynced
+        if want != myStatus.sync { sendMyStatus() }
+    }
+
+    private func updateMe(in id: BattleID) {
+        if let me = myself { users[me.name]?.battleID = id }
+    }
+
+    private func signedIn() throws -> User {
+        guard let myself, connection != nil, loginDone else { throw LobbyError.notSignedIn }
+        return myself
+    }
+
+    private func currentRoom() throws -> Room {
+        _ = try signedIn()
+        guard let id = myBattle, let r = rooms[id] else { throw LobbyError.notInBattle }
+        return r
+    }
+
+    /// With no boss anyone may run room commands (bar-room); with one, only the boss.
+    private func requireBossOrOpen() throws {
+        let b = try currentRoom().battle
+        if !b.bosses.isEmpty, let me = myself, !b.bosses.contains(me.id) { throw LobbyError.notBoss }
+    }
+
+    private func requireOwnerOrBoss(_ b: Battle, owner: UserID) throws {
+        guard let me = myself else { throw LobbyError.notSignedIn }
+        if owner == me.id || b.bosses.contains(me.id) || b.bosses.isEmpty { return }
+        throw LobbyError.notBoss
+    }
+
+    private func emptiestAllyTeam(_ b: Battle, except me: UserID) -> Int {
+        let players = b.players.filter { $0.id != me }
+        func count(_ a: Int) -> Int {
+            players.filter { $0.status.allyTeam == a }.count + b.bots.filter { $0.status.allyTeam == a }.count
+        }
+        return count(1) < count(0) ? 1 : 0
+    }
+
+    private func freeColour(_ b: Battle) -> TeamColour {
+        let used = (b.users.filter { $0.id != myself?.id }.map(\.colour) + b.bots.map(\.colour)).map(Self.encode)
+        return LocalLobby.colours.first { !used.contains(Self.encode($0)) } ?? LocalLobby.colours[0]
+    }
+
+    private func peopleList() -> [User] {
+        var out = users.values.filter { !$0.isBot && $0.name != "ChanServ" }
+        for f in friendList.values where users[f.user.name] == nil {
+            var u = f.user
+            u.online = false
+            out.append(u)
+        }
+        return out.sorted { $0.name.lowercased() < $1.name.lowercased() }
+    }
+
+    private func peopleChanged() {
+        if loginDone { hub.send(.people(peopleList())) }
+    }
+
+    private func friendsSorted() -> [Friend] {
+        friendList.values.map { f in
+            var f = f
+            if let u = users[f.user.name] { f.user = u } else { f.user.online = false }
+            return f
+        }.sorted { $0.user.name < $1.user.name }
+    }
+
+    private func summaries() -> [BattleSummary] {
+        rooms.values.sorted { $0.battle.id < $1.battle.id }.map { r in
+            let b = r.battle
+            let people = b.users.count
+            let specs = b.id == myBattle ? b.spectators.count : min(people, r.spectatorCount)
+            return BattleSummary(id: b.id, title: b.title, founderName: b.founder, map: b.map, game: b.game,
+                                 players: people - specs + b.bots.count, maxPlayers: b.maxPlayers, spectators: specs,
+                                 passworded: b.passworded, locked: b.locked, inGame: b.inGame)
+        }
+    }
+
+    private func changed(_ id: BattleID) {
+        guard loginDone else { return }
+        if id == myBattle, let b = rooms[id]?.battle { hub.send(.battle(b)) }
+        hub.send(.battles(summaries()))
+    }
+
+    private func post(_ m: ChatMessage) {
+        chat[m.target, default: []].append(m)
+        if chat[m.target]!.count > 500 { chat[m.target]!.removeFirst(100) }
+        hub.send(.chat(m))
+    }
+
+    private func system(_ text: String, in battle: BattleID) {
+        let founder = rooms[battle].map { users[$0.battle.founder] ?? User(id: $0.battle.founder, name: $0.battle.founder) }
+            ?? User(id: "lobby", name: "lobby", isBot: true)
+        post(ChatMessage(id: nextID("m"), target: .battle(battle), from: founder, text: text, at: Date(),
+                         isAction: false, isSystem: true))
+    }
+
+    private func nextID(_ prefix: String) -> String {
+        counter += 1
+        return "\(prefix)-\(counter)"
+    }
+
+    // MARK: Protocol pieces (internal for tests)
+
+    static func split(_ s: String) -> (String, String) {
+        guard let i = s.firstIndex(of: " ") else { return (s, "") }
+        return (String(s[..<i]), String(s[s.index(after: i)...]))
+    }
+
+    static func tag(_ s: String, _ key: String) -> String? {
+        for t in s.split(separator: "\t") {
+            let kv = t.split(separator: "=", maxSplits: 1)
+            if kv.count == 2, kv[0] == key { return String(kv[1]) }
+        }
+        return nil
+    }
+
+    /// Battle status bits (docs/lobby-protocol.md, Battle status).
+    static func encode(_ s: BattleStatus) -> Int {
+        let sync = s.sync == .synced ? 1 : s.sync == .unsynced ? 2 : 0
+        return (s.ready ? 2 : 0) | (s.team & 15) << 2 | (s.allyTeam & 15) << 6 | (s.isPlayer ? 1024 : 0)
+            | (min(100, max(0, s.handicap)) & 127) << 11 | sync << 22 | (s.side & 15) << 24
+    }
+
+    static func decode(_ v: Int) -> BattleStatus {
+        let sync: BattleStatus.Sync = [1: .synced, 2: .unsynced][(v >> 22) & 3] ?? .unknown
+        return BattleStatus(ready: v & 2 != 0, team: (v >> 2) & 15, allyTeam: (v >> 6) & 15, isPlayer: v & 1024 != 0,
+                            handicap: (v >> 11) & 127, sync: sync, side: (v >> 24) & 15)
+    }
+
+    /// 0xBBGGRR as a decimal integer.
+    static func encode(_ c: TeamColour) -> Int {
+        func b(_ v: Double) -> Int { Int((min(1, max(0, v)) * 255).rounded()) }
+        return b(c.r) | b(c.g) << 8 | b(c.b) << 16
+    }
+
+    static func decodeColour(_ v: Int) -> TeamColour {
+        TeamColour(Double(v & 255) / 255, Double((v >> 8) & 255) / 255, Double((v >> 16) & 255) / 255)
+    }
+
+    /// The protocol's password field: base64 of the MD5. Our lobby ignores it.
+    static func hash(_ password: String) -> String {
+        #if canImport(CryptoKit)
+        return Data(Insecure.MD5.hash(data: Data(password.utf8))).base64EncodedString()
+        #else
+        return "1B2M2Y8AsgTpgAmY7PhCfg=="
+        #endif
+    }
+
+    static func newScriptPassword() -> String {
+        String(UInt32.random(in: 100_000_000...UInt32.max))
+    }
+}
