@@ -128,6 +128,9 @@ final class LobbyApp {
         listen()
         home.start()
         phase = .lobby
+        // Invites arrive as pushes, so ask for alerts here: the join screen that used to
+        // ask is hidden now. -BarAskNotifications NO still skips it (test runs).
+        GameSession.askForNotifications()
         if let l = pendingLink {
             pendingLink = nil
             handle(l)

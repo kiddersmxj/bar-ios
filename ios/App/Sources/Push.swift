@@ -135,8 +135,15 @@ final class Push: NSObject, UNUserNotificationCenterDelegate {
             Task { @MainActor in LobbyApp.shared.handle(link) }
             return
         }
-        // Old host and port invites fill the hidden direct join screen.
         guard let invite = PushInvite(userInfo: info) else { return }
+        // bar-room's !invite sends this older payload with the room's battle id. In the
+        // lobby that opens the room; only direct join test runs use the join screen.
+        if !Settings.autoJoin, let battle = Int(invite.room) {
+            AppLog.write("push: invite tapped, room \(battle)")
+            Task { @MainActor in LobbyApp.shared.handle(.room(battle)) }
+            return
+        }
+        // Old host and port invites fill the hidden direct join screen.
         AppLog.write("push: invite tapped, room \(invite.room)")
         PushInvite.pending = invite
         NotificationCenter.default.post(name: Push.inviteArrived, object: nil)
