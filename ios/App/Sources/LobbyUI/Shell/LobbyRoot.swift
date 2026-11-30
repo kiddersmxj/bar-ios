@@ -80,8 +80,11 @@ struct LobbyMainView: View {
         ZStack {
             tabContent(app.tab)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    BarTabBar(selection: $app.tab, badges: [.friends: app.social.friendsBadge, .chat: app.social.chatBadge])
-                        .padding(.horizontal, Bar.margin)
+                    VStack(spacing: 6) {
+                        backToRoom
+                        BarTabBar(selection: $app.tab, badges: [.friends: app.social.friendsBadge, .chat: app.social.chatBadge])
+                    }
+                    .padding(.horizontal, Bar.margin)
                 }
                 .inviteBanner(app.social)
             ForEach(Array(app.pages.enumerated()), id: \.element) { _, page in
@@ -102,6 +105,27 @@ struct LobbyMainView: View {
         }
         .animation(.easeInOut(duration: 0.22), value: app.pages)
         .animation(.easeInOut(duration: 0.2), value: app.notice)
+    }
+
+    /// In a room but looking at a tab: one tap back to it, over the tab bar.
+    @ViewBuilder private var backToRoom: some View {
+        if let r = app.room, !app.pages.contains(where: { $0.isRoomPage }) {
+            Button { app.openRoom(r.battle) } label: {
+                HStack(spacing: 10) {
+                    BarIcon(.battle, size: 20)
+                    VStack(alignment: .leading, spacing: -2) {
+                        Text("IN A ROOM").barText(10.5, .heading, Bar.gold)
+                        Text(r.battle.title).barText(12.5, .medium).lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                    Text("Back to room").barText(12.5, .medium)
+                }
+                .padding(.horizontal, 12)
+                .frame(height: Bar.primaryTouch)
+            }
+            .buttonStyle(.bar(.link, focused: true))
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+        }
     }
 
     @ViewBuilder

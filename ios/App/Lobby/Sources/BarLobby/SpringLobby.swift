@@ -53,6 +53,16 @@ public actor SpringLobby: LobbyService {
         var specs: Int
         var started: Double?
         var password: Bool?
+        var vote: Vote?
+
+        struct Vote: Decodable, Equatable {
+            var cmd: String
+            var by: String
+            var yes: [String]
+            var no: [String]
+            var need: Int
+            var ends: Double
+        }
     }
 
     fileprivate enum Match { case ok, fail(LobbyError) }
@@ -92,6 +102,8 @@ public actor SpringLobby: LobbyService {
     private var myStatus = BattleStatus()
     private var myColour = TeamColour(0.10, 0.45, 1.00)
     private var botProfiles: [String: String] = [:]
+    /// The running game this player is in, per room: how to go back in.
+    private var rejoin: [BattleID: GameLaunch] = [:]
     private var chat: [ChatTarget: [ChatMessage]] = [:]
     private var channels: Set<String> = []
     private var friendList: [String: Friend] = [:]
@@ -502,6 +514,37 @@ public actor SpringLobby: LobbyService {
         try await roomCommand("forcestart", ok: { $0.hasPrefix("Starting ") }, timeout: 30)
     }
 
+    /// `!cv start` (or forcestart) from a player who is not boss: the room opens a vote
+    /// and says so, or starts at once when this player is the only one needed.
+    public func callStartVote(force: Bool) async throws {
+        let me = try signedIn()
+        func names(_ why: String) -> [String] {
+            let list = why.drop { $0 != ":" }.dropFirst().split(separator: ".").first ?? ""
+            return list.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        }
+        do {
+            try await roomCommand("cv \(force ? "forcestart" : "start")", ok: {
+                $0.hasPrefix("\(me.name) called a vote") || $0.hasPrefix("Starting ")
+            }, timeout: 30)
+        } catch LobbyError.refused(let why) where why.hasPrefix("Not synced") {
+            throw LobbyError.unsynced(names(why))
+        } catch LobbyError.refused(let why) where why.hasPrefix("Not ready") {
+            throw LobbyError.notReady(names(why))
+        }
+    }
+
+    /// `!vote y` or `!vote n` on the room's open vote.
+    public func vote(_ yes: Bool) async throws {
+        let me = try signedIn()
+        try await roomCommand("vote \(yes ? "y" : "n")", ok: { $0.hasPrefix("\(me.name) votes ") })
+    }
+
+    public func rejoinGame() async throws {
+        let r = try currentRoom()
+        guard r.battle.inGame, let g = rejoin[r.battle.id] else { throw LobbyError.refused("No game to rejoin") }
+        hub.send(.gameStarting(g))
+    }
+
     /// `!boss <name>` hands the room over; `!unboss` leaves it with no boss.
     public func setBoss(_ user: UserID?) async throws {
         try requireBossOrOpen()
@@ -730,6 +773,7 @@ public actor SpringLobby: LobbyService {
             rooms[id]!.battle.modOptions = [:]
             rooms[id]!.battle.startBoxes = [:]
             rooms[id]!.battle.bosses = []
+            rooms[id]!.battle.vote = nil
             botProfiles = [:]
         case "FORCEQUITBATTLE":
             if let id = myBattle {
@@ -898,11 +942,15 @@ public actor SpringLobby: LobbyService {
         if name == myself?.name { myself = u }
         for (id, r) in rooms where r.battle.founder == name {
             rooms[id]!.battle.inGame = u.inGame
+            if !u.inGame { rejoin[id] = nil }
             if id == myBattle, loginDone, old & 1 == 0, u.inGame, let me = myself {
                 // The room's game host is up: everyone who was in the room joins it.
-                hub.send(.gameStarting(GameLaunch(host: r.ip, port: r.port, playerName: me.name,
-                                                  scriptPassword: scriptPassword, spectator: !myStatus.isPlayer)))
+                let g = GameLaunch(host: r.ip, port: r.port, playerName: me.name,
+                                   scriptPassword: scriptPassword, spectator: !myStatus.isPlayer)
+                rejoin[id] = g
+                hub.send(.gameStarting(g))
             }
+            rooms[id]!.battle.canRejoin = u.inGame && rejoin[id] != nil
             changed(id)
         }
         if let i = rooms[u.battleID ?? -1]?.battle.users.firstIndex(where: { $0.id == name }) {
@@ -918,6 +966,9 @@ public actor SpringLobby: LobbyService {
         } else if text.hasPrefix("No boss") || text.hasPrefix("The boss left") {
             rooms[id]?.battle.bosses = []
             changed(id)
+        } else if text.hasPrefix("Vote passed") || text.hasPrefix("Vote failed") {
+            rooms[id]?.battle.vote = nil
+            changed(id)
         } else if let m = text.wholeMatch(of: #/(\S+) plays (\S+)/#) {
             setProfile(String(m.1), String(m.2), in: id)
         }
@@ -932,6 +983,15 @@ public actor SpringLobby: LobbyService {
                              at: Date())
             invites[inv.id] = inv
             hub.send(.invite(inv))
+            return true
+        }
+        if let id = myBattle, let r = rooms[id], r.battle.founder == from, let me = myself,
+           let m = text.wholeMatch(of: #/Rejoin the running game with script password (\S+)/#) {
+            // Back in the room while our game runs: the host knows us by the old password.
+            rejoin[id] = GameLaunch(host: r.ip, port: r.port, playerName: me.name, scriptPassword: String(m.1),
+                                    spectator: false)
+            rooms[id]!.battle.canRejoin = r.battle.inGame
+            changed(id)
             return true
         }
         if let id = myBattle, rooms[id]?.battle.founder == from, text.contains(" State: ") {
@@ -954,6 +1014,11 @@ public actor SpringLobby: LobbyService {
               let info = try? JSONDecoder().decode(RoomInfo.self, from: data),
               rooms[info.id]?.battle.founder == from else { return }
         rooms[info.id]!.info = info
+        rooms[info.id]!.battle.bosses = info.boss
+        rooms[info.id]!.battle.vote = info.vote.map {
+            RoomVote(command: $0.cmd, by: $0.by, yes: $0.yes, no: $0.no, need: $0.need,
+                     ends: Date(timeIntervalSince1970: $0.ends))
+        }
         rooms[info.id]!.battle.startedAt = info.started.map { Date(timeIntervalSince1970: $0) }
         if let pw = info.password { rooms[info.id]!.battle.passworded = pw }
         changed(info.id)

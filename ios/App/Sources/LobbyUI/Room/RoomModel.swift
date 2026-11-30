@@ -45,6 +45,12 @@ final class RoomModel {
     private(set) var founderName: String?
     /// The room's map on this phone; Ready waits for it.
     private(set) var mapState: MapState = .ready
+    /// The room shows its chat in place of the teams (the Room | Chat switch).
+    var showingChat = false
+    /// Room chat lines not seen while the teams were shown.
+    private(set) var unreadChat = 0
+    /// How the last vote ended ("Vote passed: start"), shown for a few seconds.
+    private(set) var voteResult: (text: String, passed: Bool)?
     private var mapTask: (name: String, task: Task<Void, Never>)?
     private var listening: Task<Void, Never>?
 
@@ -118,7 +124,18 @@ final class RoomModel {
             stop()
             env.onLeave(why)
         case .chat(let m):
-            if case .battle(let id) = m.target, id == battle.id { chat.append(m) }
+            if case .battle(let id) = m.target, id == battle.id {
+                chat.append(m)
+                if !showingChat && !m.isSystem && m.from.id != me?.id { unreadChat += 1 }
+                if m.isSystem, m.text.hasPrefix("Vote passed") || m.text.hasPrefix("Vote failed") {
+                    let r = (text: m.text, passed: m.text.hasPrefix("Vote passed"))
+                    voteResult = r
+                    Task { [weak self] in
+                        try? await Task.sleep(nanoseconds: 6_000_000_000)
+                        if self?.voteResult?.text == r.text { self?.voteResult = nil }
+                    }
+                }
+            }
         case .gameStarting(let g): env.onGameStarting(g)
         default: break
         }
@@ -130,6 +147,30 @@ final class RoomModel {
     var mine: BattleUser? { me.flatMap { battle.user($0.id) } }
     var amSpectator: Bool { mine?.isSpectator ?? true }
     var amReady: Bool { mine?.status.ready ?? false }
+    var amPlayer: Bool { mine.map { !$0.isSpectator } ?? false }
+    var vote: RoomVote? { battle.vote }
+    /// My answer on the open vote: true yes, false no, nil not yet (or not a voter).
+    var myVote: Bool? {
+        guard let v = vote, let id = me?.id else { return nil }
+        if v.yes.contains(id) { return true }
+        if v.no.contains(id) { return false }
+        return nil
+    }
+    /// Players ready, of all players (the Start button's second line).
+    var readyCount: (ready: Int, of: Int) {
+        (battle.players.filter(\.status.ready).count, battle.players.count)
+    }
+
+    func chatShown(_ on: Bool) {
+        showingChat = on
+        if on { unreadChat = 0 }
+    }
+
+    func say(_ text: String) async {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        await run { try await self.env.service.say(t, to: .battle(self.battle.id)) }
+    }
 
     var teams: Int { RoomRules.teamCount(battle, chosen: chosenTeams) }
     var layout: (teams: [TeamBlock], spectators: [BattleUser]) {
@@ -203,6 +244,7 @@ final class RoomModel {
         guard var s = mine?.status, s.isPlayer else { return }
         guard mapState == .ready || s.ready else { return }
         s.ready.toggle()
+        UIImpactFeedbackGenerator(style: s.ready ? .heavy : .light).impactOccurred()
         await run { try await self.env.service.setMyStatus(s, colour: nil) }
     }
 
@@ -234,6 +276,25 @@ final class RoomModel {
             }
             if force { try await self.env.service.forceStart() } else { try await self.env.service.start() }
         }
+    }
+
+    /// A player who is not boss: ready first (the room counts the caller too), then
+    /// `!cv start`, or `!cv forcestart` after the confirm sheet when others are not ready.
+    func callStartVote(force: Bool = false) async {
+        await run {
+            if var s = self.mine?.status, s.isPlayer, !s.ready {
+                s.ready = true
+                try await self.env.service.setMyStatus(s, colour: nil)
+            }
+            try await self.env.service.callStartVote(force: force)
+        }
+    }
+
+    func rejoinGame() async { await run { try await self.env.service.rejoinGame() } }
+
+    func vote(_ yes: Bool) async {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        await run { try await self.env.service.vote(yes) }
     }
 
     func makeBoss(_ u: BattleUser) async { await run { try await self.env.service.setBoss(u.id) } }

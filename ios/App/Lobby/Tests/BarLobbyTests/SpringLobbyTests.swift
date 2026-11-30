@@ -100,7 +100,9 @@ final class FakeLobby: @unchecked Sendable {
             let p = rest.split(separator: " ")
             send(c, "ADDBOT \(roomID) \(p[0]) \(name) \(p[1]) \(p[2]) \(p[3])")
         case "REMOVEBOT": send(c, "REMOVEBOT \(roomID) \(rest)")
-        case "SAYBATTLE": send(c, "SAIDBATTLE \(name) \(rest)")
+        case "SAYBATTLE":
+            send(c, "SAIDBATTLE \(name) \(rest)")
+            if rest == "!rejoinme" { room(c, rest) }
         case "SAYPRIVATE":
             let (to, text) = SpringLobby.split(rest)
             send(c, "SAYPRIVATE \(to) \(text)")
@@ -161,6 +163,16 @@ final class FakeLobby: @unchecked Sendable {
         case "start", "forcestart":
             send(c, "SAIDBATTLEEX \(founder) Starting \(map): the host is loading it")
             queue.asyncAfter(deadline: .now() + 0.3) { self.send(c, "CLIENTSTATUS \(self.founder) 65") }
+        case "cv":
+            send(c, "SAIDBATTLEEX \(founder) \(name) called a vote to start: !vote y or !vote n (1 of 2 yes needed, 60 s)",
+                 "SAID bar_rooms \(founder) ROOM {\"boss\":[\"pcfriend\"],\"bots\":0,\"id\":\(roomID),\"players\":2,\"pve\":null,"
+                 + "\"ranked\":false,\"specs\":0,\"started\":null,\"vote\":{\"by\":\"\(name)\",\"cmd\":\"\(words[1])\","
+                 + "\"ends\":1764500060,\"need\":2,\"no\":[],\"yes\":[\"\(name)\"]}}")
+        case "rejoinme":
+            send(c, "CLIENTSTATUS \(founder) 65", "SAIDPRIVATE \(founder) Rejoin the running game with script password oldpw")
+        case "vote":
+            send(c, "SAIDBATTLEEX \(founder) \(name) votes yes (1 of 2 yes needed)",
+                 "SAIDBATTLEEX \(founder) Vote passed: start")
         case "invite":
             send(c, "SAIDPRIVATE \(founder) Invited \(words[1]): a push to 1 phone")
             // As if someone else invited us back.
@@ -299,6 +311,33 @@ final class SpringLobbyTests: XCTestCase {
         XCTAssertEqual(main.map(\.text), ["hello"])
 
         try await l.leaveBattle()
+        await l.signOut()
+    }
+
+    /// A player who is not boss: !cv start opens a vote the room list line carries; a
+    /// passed vote clears it.
+    func testStartVote() async throws {
+        let (f, l) = try fake()
+        let log = Log(l.events())
+        _ = try await l.signIn(name: "armjoin", password: "")
+        _ = try await l.joinBattle(1, password: nil)
+        try await l.callStartVote(force: false)
+        XCTAssertTrue(f.lines().contains("SAYPRIVATE barhost !cv start"))
+        let open = await log.wait { if case .battle(let b) = $0 { return b.vote != nil }; return false }
+        guard case .battle(let b)? = open, let v = b.vote else { return XCTFail("no vote") }
+        XCTAssertEqual(v, RoomVote(command: "start", by: "armjoin", yes: ["armjoin"], no: [], need: 2,
+                                   ends: Date(timeIntervalSince1970: 1764500060)))
+        XCTAssertEqual(b.bosses, ["pcfriend"])
+        try await l.vote(true)
+        XCTAssertTrue(f.lines().contains("SAYPRIVATE barhost !vote y"))
+        _ = await log.wait { if case .battle(let b) = $0 { return b.vote == nil }; return false }
+
+        // Back in the room while our game runs: the room hands back the old password.
+        try await l.say("!rejoinme", to: .battle(1))
+        _ = await log.wait { if case .battle(let b) = $0 { return b.canRejoin }; return false }
+        try await l.rejoinGame()
+        let go = await log.wait { if case .gameStarting(let g) = $0 { return g.scriptPassword == "oldpw" }; return false }
+        XCTAssertNotNil(go)
         await l.signOut()
     }
 

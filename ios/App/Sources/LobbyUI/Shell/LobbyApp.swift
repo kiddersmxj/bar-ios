@@ -82,6 +82,13 @@ final class LobbyApp {
     }
 
     func openChat(_ t: ChatTarget) {
+        // The room's own chat lives inside the room (Room | Chat), so the room stays open.
+        if case .battle(let id) = t, let r = room, r.battle.id == id {
+            openRoom(r.battle)
+            pages.removeAll { !$0.isRoomPage }
+            r.chatShown(true)
+            return
+        }
         pages.removeAll()
         chatSelection = t
         tab = .chat
@@ -136,6 +143,31 @@ final class LobbyApp {
         if let l = pendingLink {
             pendingLink = nil
             handle(l)
+        }
+        runTestSteps()
+    }
+
+    /// Test hook, as the Simulator takes no taps: `-BarTestSteps "5:room-2,25:ready"` runs
+    /// each action that many seconds after `-BarTestEpoch` (Unix seconds; default now),
+    /// so two Simulators act on one clock. Actions are the bar://test ones, plus
+    /// `room-<id>` (join) and `tab-<name>` (a tab, as tapping it).
+    private func runTestSteps() {
+        guard let steps = UserDefaults.standard.string(forKey: "BarTestSteps") else { return }
+        let epoch = UserDefaults.standard.double(forKey: "BarTestEpoch")
+        let zero = epoch > 0 ? Date(timeIntervalSince1970: epoch) : Date()
+        for step in steps.split(separator: ",") {
+            let p = step.split(separator: ":", maxSplits: 1).map(String.init)
+            guard p.count == 2, let t = Double(p[0]) else { continue }
+            let a = p[1]
+            Task { [weak self] in
+                let wait = zero.addingTimeInterval(t).timeIntervalSinceNow
+                if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1e9)) }
+                AppLog.write("test step \(a)")
+                if a.hasPrefix("room-"), let id = Int(a.dropFirst(5)) { self?.handle(.room(id)) }
+                else if a.hasPrefix("tab-"), let t = LobbyTab.allCases.first(where: { $0.rawValue.lowercased() == a.dropFirst(4) }) {
+                    self?.handle(.tab(t))
+                } else { self?.handle(.test(a)) }
+            }
         }
     }
 
@@ -203,6 +235,18 @@ final class LobbyApp {
                 case .invite(let id, let accept, _):
                     // The social model answers and, on Join, opens the room (openRoom).
                     await social.answer(inviteID: id, accept: accept)
+                case .test(let a):
+                    guard let r = room else { return }
+                    switch a {
+                    case "ready": await r.toggleReady()
+                    case "start": await r.start()
+                    case "vote": await r.callStartVote()
+                    case "yes": await r.vote(true)
+                    case "no": await r.vote(false)
+                    case "chat": openChat(.battle(r.battle.id))
+                    case "room": openRoom(r.battle); r.chatShown(false)
+                    default: break
+                    }
                 }
             } catch {
                 show(error)
@@ -251,6 +295,9 @@ enum DeepLink: Equatable, CustomStringConvertible {
     case invite(id: String, accept: Bool, room: BattleID?)
     case tab(LobbyTab)
     case settings
+    /// Test hook, only with `-BarTestLinks YES`: a room button pressed from outside
+    /// (`xcrun simctl openurl <sim> bar://test/ready`), as the Simulator takes no taps.
+    case test(String)
 
     /// bar://room/<battle id>, bar://invite/<invite id>[?decline=1], bar://play, bar://rooms,
     /// bar://friends, bar://chat, bar://settings.
@@ -268,6 +315,9 @@ enum DeepLink: Equatable, CustomStringConvertible {
             self = .invite(id: a, accept: !decline, room: nil)
         case "settings":
             self = .settings
+        case "test":
+            guard UserDefaults.standard.bool(forKey: "BarTestLinks"), let a = arg else { return nil }
+            self = .test(a)
         default:
             guard let t = LobbyTab.allCases.first(where: { $0.rawValue.lowercased() == host }) else { return nil }
             self = .tab(t)
@@ -280,6 +330,7 @@ enum DeepLink: Equatable, CustomStringConvertible {
         case .invite(let id, let a, let r): return "invite \(id) \(a ? "join" : "decline")\(r.map { " room \($0)" } ?? "")"
         case .tab(let t): return "tab \(t.rawValue)"
         case .settings: return "settings"
+        case .test(let a): return "test \(a)"
         }
     }
 }

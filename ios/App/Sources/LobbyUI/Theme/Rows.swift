@@ -87,7 +87,7 @@ struct PlayerRow: View {
             if showHandle { DragHandle().padding(.trailing, 12) }
             if let side { BarIcon(.faction(side), size: 20, alpha: a) }
             if let ready {
-                BarIcon(.ready(ready), size: 18, alpha: a).padding(.leading, 6)
+                BarIcon(.ready(ready), size: 22, alpha: a).padding(.leading, 6)
             }
         }
         .padding(.trailing, 8)
@@ -97,7 +97,9 @@ struct PlayerRow: View {
                 Rectangle().fill(teamColour).frame(width: 2.5).padding(.vertical, 6).padding(.leading, 3)
             }
         }
-        .barButtonBackground(lifted ? .default : .simple, focused: lifted, k: 0.9)
+        // Ready players' rows light green (the skin's positive class); your own row
+        // carries the focus frame, green when ready, blue when not.
+        .barButtonBackground(lifted ? .default : ready == true ? .positive : .simple, focused: lifted || you, k: 0.9)
         .shadow(color: lifted ? Color.black.opacity(0.67) : Color.clear, radius: lifted ? 4 : 0, y: lifted ? 2 : 0)
     }
 }

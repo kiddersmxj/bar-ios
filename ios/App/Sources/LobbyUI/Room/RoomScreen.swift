@@ -12,13 +12,14 @@ struct RoomScreen: View {
 
     enum Page: Hashable { case room, maps, options }
     enum Sheet: Identifiable, Hashable {
-        case bots(Int), teams, member(String), confirmStart
+        case bots(Int), teams, member(String), confirmStart, confirmVote
         var id: String {
             switch self {
             case .bots(let t): return "bots\(t)"
             case .teams: return "teams"
             case .member(let m): return "m" + m
             case .confirmStart: return "start"
+            case .confirmVote: return "vote"
             }
         }
     }
@@ -37,6 +38,7 @@ struct RoomScreen: View {
     @State private var drag: Drag?
     @State private var targets: [DropTarget: CGRect] = [:]
     @State private var rowWidth: CGFloat = 300
+    @State private var chatText = ""
 
     /// `page` and `sheet` open a setup screen at once (the harness's screenshots).
     /// `lift` holds that row up over the first team, as a drag would (harness only).
@@ -77,20 +79,29 @@ struct RoomScreen: View {
             } trailing: {
                 optionsButton
             }
-            ScrollView(showsIndicators: false) {
-                VStack(spacing: 10) {
-                    mapPanel
-                    ForEach(model.layout.teams) { block in teamBlock(block) }
-                    spectators
+            roomChatSwitch
+            if model.showingChat {
+                roomChat
+                votePanel
+            } else {
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 10) {
+                        mapPanel
+                        ForEach(model.layout.teams) { block in teamBlock(block) }
+                        spectators
+                    }
+                    .padding(.top, 8)
+                    .padding(.bottom, 8)
                 }
-                .padding(.top, 10)
-                .padding(.bottom, 8)
+                .scrollDisabled(drag != nil)
+                votePanel
+                chatStrip
+                bottomBar
             }
-            .scrollDisabled(drag != nil)
-            chatStrip
-            bottomBar
         }
         .coordinateSpace(name: "room")
+        .animation(.easeInOut(duration: 0.2), value: model.vote)
+        .animation(.easeInOut(duration: 0.2), value: model.voteResult?.text)
         .onPreferenceChange(DropFramesKey.self) { targets = $0 }
         .overlay {
             if let drag {
@@ -304,49 +315,207 @@ struct RoomScreen: View {
         .padding(.horizontal, 10).padding(.vertical, 6)
         .barPanel()
         .contentShape(Rectangle())
-        .onTapGesture { model.env.openChat(.battle(model.battle.id)) }
+        .onTapGesture { model.chatShown(true) }
         .padding(.top, 4)
     }
 
     private var bottomBar: some View {
         HStack(spacing: 8) {
-            BarButton(model.amSpectator ? "Play" : "Spectate", kind: .simple, icon: .spectating, iconSize: 18,
-                      size: 13, height: Bar.primaryTouch) {
+            BarButton(model.amSpectator ? "Play" : "Spectate", kind: .simple, icon: .spectating, iconSize: 16,
+                      size: 12.5, height: Bar.primaryTouch) {
                 Task { await model.toggleSpectate() }
             }
-            .frame(width: 118)
+            .frame(width: 100)
             .disabled(model.mine == nil)
-            mainButton
+            if model.battle.inGame {
+                if model.battle.canRejoin {
+                    Button { Task { await model.rejoinGame() } } label: {
+                        twoLine(icon: .runningBattle, "REJOIN GAME", "Your game is still running", colour: Bar.white)
+                    }
+                    .buttonStyle(.bar(.positive, focused: true))
+                } else {
+                    twoLine(icon: .runningBattle, "GAME RUNNING", "You play in the next one", colour: Bar.white)
+                        .barButtonBackground(.default)
+                }
+            } else if model.amSpectator {
+                if model.isBoss { startButton } else {
+                    BarButton("Watching", kind: .default, size: 14, height: Bar.primaryTouch) {}
+                        .disabled(true)
+                }
+            } else {
+                readyButton
+                if model.isBoss { startButton } else { voteButton }
+            }
         }
         .padding(.top, 8)
         .padding(.bottom, 4)
     }
 
-    @ViewBuilder private var mainButton: some View {
-        if model.isBoss && (model.amReady || model.amSpectator || model.notReady.isEmpty) {
-            BarButton("Start", kind: .link, size: 16, face: .heading, height: Bar.primaryTouch) {
-                if model.notReady.isEmpty { Task { await model.start() } } else { sheet = .confirmStart }
-            }
-        } else if model.amSpectator {
-            BarButton("Watching", kind: .default, size: 14, height: Bar.primaryTouch) {}
-                .disabled(true)
-        } else if case .downloading(let f) = model.mapState {
-            // Chobby's download state: no Ready until the map is here.
+    /// Ready as BAR's lobby draws it: dark with the red cross while not ready, lit green
+    /// with the check once ready. The map download takes its place until the map is here.
+    @ViewBuilder private var readyButton: some View {
+        if case .downloading(let f) = model.mapState {
             VStack(spacing: 4) {
-                Text("Downloading map \(Int(f * 100))%").barText(12.5, .medium)
+                Text("Map \(Int(f * 100))%").barText(12, .medium)
                 BarProgress(fraction: f, height: 14)
             }
             .frame(height: Bar.primaryTouch)
         } else if case .failed(let why) = model.mapState {
-            BarButton("Map failed: retry", kind: .negative, size: 13, height: Bar.primaryTouch) { model.retryMap() }
+            BarButton("Map failed: retry", kind: .negative, size: 12, height: Bar.primaryTouch) { model.retryMap() }
                 .accessibilityHint(why)
-        } else if model.amReady {
-            BarButton("Ready", kind: .positive, icon: .ready(true), iconSize: 20, focused: true, size: 16, face: .heading,
-                      height: Bar.primaryTouch) { Task { await model.toggleReady() } }
         } else {
-            BarButton("Ready", kind: .positive, icon: .ready(true), iconSize: 20, size: 16, face: .heading,
-                      height: Bar.primaryTouch) { Task { await model.toggleReady() } }
+            let on = model.amReady
+            Button { Task { await model.toggleReady() } } label: {
+                twoLine(icon: .ready(on), on ? "READY" : "NOT READY", on ? "Tap to unready" : "Tap when ready",
+                        colour: on ? Color(r: 170, g: 255, b: 170) : Bar.white)
+            }
+            .buttonStyle(.bar(on ? .positive : .simple, focused: on))
+            .animation(.easeOut(duration: 0.15), value: on)
+            .accessibilityLabel(on ? "Ready. Tap to unready" : "Not ready. Tap when ready")
         }
+    }
+
+    /// The boss starts; with others not ready, Start asks once (force start).
+    private var startButton: some View {
+        let (ready, of) = model.readyCount
+        return Button {
+            if model.notReady.isEmpty { Task { await model.start() } } else { sheet = .confirmStart }
+        } label: {
+            twoLine("START", of == 0 ? "No players yet" : "\(ready) of \(of) ready", colour: Bar.white)
+        }
+        .buttonStyle(.bar(.link, focused: true))
+    }
+
+    /// A player who is not boss calls a vote to start (SPADS: !cv start).
+    private var voteButton: some View {
+        let open = model.vote != nil
+        return Button {
+            if model.notReady.isEmpty { Task { await model.callStartVote() } } else { sheet = .confirmVote }
+        } label: {
+            twoLine("VOTE START", open ? "Vote running" : "Call a vote", colour: Bar.white, subColour: Bar.white.opacity(0.85))
+        }
+        .buttonStyle(.bar(.ready, focused: !open))
+        .disabled(open)
+    }
+
+    private func twoLine(icon: BarIconName? = nil, _ title: String, _ sub: String, colour: Color,
+                         subColour: Color = Bar.grey) -> some View {
+        HStack(spacing: 7) {
+            if let icon { BarIcon(icon, size: 22) }
+            VStack(alignment: icon == nil ? .center : .leading, spacing: -3) {
+                Text(title).barText(14.5, .heading, colour).lineLimit(1).minimumScaleFactor(0.7)
+                Text(sub).barText(9.5, .regular, subColour).lineLimit(1).minimumScaleFactor(0.8)
+            }
+        }
+        .padding(.horizontal, 6)
+        .frame(maxWidth: .infinity)
+        .frame(height: Bar.primaryTouch)
+    }
+
+    // MARK: Votes
+
+    /// The open vote (Chobby's vote window): what it is, who called it, the yes count
+    /// against what passes it, time left, and Yes / No for players. Then the result for
+    /// a few seconds.
+    @ViewBuilder private var votePanel: some View {
+        if let v = model.vote {
+            TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                let left = max(0, Int(v.ends.timeIntervalSince(ctx.date).rounded()))
+                VStack(spacing: 7) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(v.command == "forcestart" ? "VOTE: FORCE START" : "VOTE: START").barText(13, .heading, Bar.gold)
+                        Text("by \(v.by)").barText(11, .regular, Bar.grey).lineLimit(1)
+                        Spacer(minLength: 0)
+                        Text("\(left) s").barText(11.5, .medium, left <= 10 ? Bar.orange : Bar.grey)
+                    }
+                    HStack(spacing: 8) {
+                        BarProgress(fraction: Double(v.yes.count) / Double(max(v.need, 1)), height: 14,
+                                    tint: SkinColour(0.2, 0.9, 0.3, 1))
+                        Text("\(v.yes.count) of \(v.need) yes").barText(11.5, .medium)
+                        if !v.no.isEmpty { Text("\(v.no.count) no").barText(11.5, .medium, Bar.red) }
+                    }
+                    if model.amPlayer {
+                        HStack(spacing: 8) {
+                            BarButton("Yes", kind: .positive, icon: .ready(true), iconSize: 18, focused: model.myVote == true,
+                                      size: 13.5, face: .heading, height: 38) { Task { await model.vote(true) } }
+                                .opacity(model.myVote == false ? 0.55 : 1)
+                            BarButton("No", kind: .negative, icon: .ready(false), iconSize: 18, focused: model.myVote == false,
+                                      size: 13.5, face: .heading, height: 38) { Task { await model.vote(false) } }
+                                .opacity(model.myVote == true ? 0.55 : 1)
+                        }
+                        if let mine = model.myVote {
+                            Text("You voted \(mine ? "yes" : "no"); tap the other to change").barText(10, .regular, Bar.dim)
+                        }
+                    }
+                }
+                .padding(.horizontal, 12).padding(.vertical, 10)
+                .barWindow(small: true)
+                .padding(.top, 6)
+            }
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+        } else if let r = model.voteResult {
+            HStack(spacing: 8) {
+                BarIcon(.ready(r.passed), size: 20)
+                Text(r.text).barText(12.5, .medium, r.passed ? Bar.green : Bar.red).lineLimit(2)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12).frame(minHeight: 44)
+            .barWindow(small: true)
+            .padding(.top, 6)
+            .transition(.opacity)
+        }
+    }
+
+    // MARK: Room | Chat
+
+    /// BAR's lobby keeps the room's chat inside the room: switch, never leave.
+    private var roomChatSwitch: some View {
+        BarSegment(selection: Binding(get: { model.showingChat ? 1 : 0 }, set: { model.chatShown($0 == 1) }),
+                   items: [(0, "Room", 0), (1, "Chat", model.unreadChat)],
+                   countColour: Color(r: 255, g: 110, b: 110), height: 34, scrolls: false)
+            .padding(.top, 8)
+    }
+
+    private var roomChat: some View {
+        VStack(spacing: 0) {
+            ScrollViewReader { scroll in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        if model.chat.isEmpty {
+                            Text("No messages yet").barText(11.5, .regular, Bar.dim).padding(.vertical, 6)
+                        }
+                        ForEach(model.chat) { m in MessageLine(message: m, mine: m.from.id == model.me?.id).id(m.id) }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .defaultScrollAnchor(.bottom)
+                .scrollIndicators(.hidden)
+                .barPanel()
+                .padding(.top, 8)
+                .onChange(of: model.chat.count) {
+                    if let last = model.chat.last { withAnimation { scroll.scrollTo(last.id, anchor: .bottom) } }
+                }
+            }
+            HStack(spacing: 6) {
+                BarEditBox("Message the room", text: $chatText, size: 12.5) { sendChat() }
+                    .frame(height: 40)
+                Button { sendChat() } label: {
+                    Text("Send").barText(12.5, .medium).frame(width: 66, height: 40)
+                }
+                .buttonStyle(.bar(.link, focused: true))
+                .disabled(chatText.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            .padding(.top, 8)
+            .padding(.bottom, 4)
+        }
+    }
+
+    private func sendChat() {
+        let t = chatText
+        chatText = ""
+        Task { await model.say(t) }
     }
 
     @ViewBuilder private var errorLine: some View {
@@ -379,6 +548,17 @@ struct RoomScreen: View {
                     BarButton("Start", kind: .link, size: 15, face: .heading, height: Bar.primaryTouch) {
                         sheet = nil
                         Task { await model.start(force: true) }
+                    }
+                }
+            }
+        case .confirmVote:
+            BarSheet("Vote to start now?", onCancel: close) {
+                Text("Not ready: " + model.notReady.joined(separator: ", ")).barText(12.5, .regular, Bar.grey)
+                HStack(spacing: 8) {
+                    BarButton("Wait", height: Bar.primaryTouch, action: close)
+                    BarButton("Call vote", kind: .ready, focused: true, size: 15, face: .heading, height: Bar.primaryTouch) {
+                        sheet = nil
+                        Task { await model.callStartVote(force: true) }
                     }
                 }
             }

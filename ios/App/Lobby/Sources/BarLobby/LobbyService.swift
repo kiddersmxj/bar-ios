@@ -112,6 +112,21 @@ public struct BattleBot: Codable, Sendable, Hashable, Identifiable {
     public var id: String { name }
 }
 
+/// An open vote in a room (SPADS: !cv, !vote): who called it, who said yes and no, how
+/// many yes votes pass it and when it runs out.
+public struct RoomVote: Codable, Sendable, Hashable {
+    /// What passes: "start" or "forcestart".
+    public var command: String
+    public var by: UserID
+    public var yes: [UserID]
+    public var no: [UserID]
+    public var need: Int
+    public var ends: Date
+    public init(command: String, by: UserID, yes: [UserID], no: [UserID], need: Int, ends: Date) {
+        self.command = command; self.by = by; self.yes = yes; self.no = no; self.need = need; self.ends = ends
+    }
+}
+
 /// A start box as fractions of the map, 0 at the top left (Spring protocol: ADDSTARTRECT).
 public struct StartBox: Codable, Sendable, Hashable {
     public var left: Double, top: Double, right: Double, bottom: Double
@@ -145,6 +160,11 @@ public struct Battle: Codable, Sendable, Hashable, Identifiable {
     public var startBoxes: [Int: StartBox]
     /// When the running game's host came up; nil while the room is in the lobby.
     public var startedAt: Date? = nil
+    /// The room's open vote, if any.
+    public var vote: RoomVote? = nil
+    /// The room's game is running and this player is in it (left the game, or came back
+    /// to the room): `rejoinGame()` goes back in.
+    public var canRejoin = false
 
     public var players: [BattleUser] { users.filter { $0.status.isPlayer } }
     public var spectators: [BattleUser] { users.filter(\.isSpectator) }
@@ -361,6 +381,14 @@ public protocol LobbyService: AnyObject, Sendable {
     /// Hands the boss role to someone in the room, or (nil) leaves the room with no boss
     /// (SPADS: !boss <name>, !unboss). Boss only, or anyone while there is no boss.
     func setBoss(_ user: UserID?) async throws
+    /// A player who is not boss asks the room to start (SPADS: !cv start, or !cv forcestart
+    /// with `force`). The vote shows in `Battle.vote`; passing it starts the game.
+    func callStartVote(force: Bool) async throws
+    /// Yes or no on the room's open vote (SPADS: !vote y | n).
+    func vote(_ yes: Bool) async throws
+    /// Back into the room's running game this player was in (`Battle.canRejoin`):
+    /// gameStarting again, with the script password the game knows.
+    func rejoinGame() async throws
 
     // Chat
     func say(_ text: String, to target: ChatTarget) async throws
@@ -388,6 +416,11 @@ public protocol LobbyService: AnyObject, Sendable {
 }
 
 public extension LobbyService {
+    /// A backend without votes: only the boss starts.
+    func callStartVote(force: Bool) async throws { throw LobbyError.notBoss }
+    func vote(_ yes: Bool) async throws { throw LobbyError.refused("No vote is running") }
+    func rejoinGame() async throws { throw LobbyError.refused("No game to rejoin") }
+
     /// A backend without renames: sign out and in again with the new name.
     func rename(to name: String) async throws -> User {
         await signOut()

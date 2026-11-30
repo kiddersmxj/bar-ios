@@ -98,13 +98,15 @@ struct BarCheckbox: View {
 struct BarProgress: View {
     var fraction: Double
     var height: CGFloat = 20
+    /// The filled part's colour: the skin's blue, or green for a vote's yes count.
+    var tint = SkinColour(0.15, 0.65, 1.0, 1.0)
 
     var body: some View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
                 NineSlice(.progressEmpty, k: 1, tint: SkinColour(0, 0, 0, 0.5))
                 if fraction > 0 {
-                    NineSlice(.progressFull, k: 1, tint: SkinColour(0.15, 0.65, 1.0, 1.0))
+                    NineSlice(.progressFull, k: 1, tint: tint)
                         .frame(width: g.size.width * min(1, fraction))
                 }
             }
