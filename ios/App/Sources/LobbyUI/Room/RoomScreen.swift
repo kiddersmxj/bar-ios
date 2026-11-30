@@ -368,7 +368,7 @@ struct RoomScreen: View {
                     BarButton("Wait", height: Bar.primaryTouch, action: close)
                     BarButton("Start", kind: .link, size: 15, face: .heading, height: Bar.primaryTouch) {
                         sheet = nil
-                        Task { await model.start() }
+                        Task { await model.start(force: true) }
                     }
                 }
             }

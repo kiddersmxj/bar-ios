@@ -147,10 +147,22 @@ struct MemberSheet: View {
                     Task { await model.addFriend(u.user) }
                 }
             }
-            if boss {
-                BarButton("Kick from room", kind: .negative, size: 12.5, height: 38) {
+            if model.hasParties {
+                BarButton("Invite to party", size: 12.5, height: 38) {
                     onClose()
-                    Task { await model.kick(u) }
+                    Task { await model.inviteToParty(u) }
+                }
+            }
+            if boss {
+                HStack(spacing: 6) {
+                    BarButton("Make boss", size: 12.5, height: 38) {
+                        onClose()
+                        Task { await model.makeBoss(u) }
+                    }
+                    BarButton("Kick from room", kind: .negative, size: 12.5, height: 38) {
+                        onClose()
+                        Task { await model.kick(u) }
+                    }
                 }
             }
         }

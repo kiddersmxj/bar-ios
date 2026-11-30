@@ -173,9 +173,22 @@ final class RoomModel {
         await run { try await RoomRules.applyMove(m, to: allyTeam, in: self.battle, me: self.me?.id, lobby: self.env.service) }
     }
 
-    func start() async {
-        await run { try await self.env.service.start() }
+    /// Start readies the boss first (the room counts the boss too); `force` starts with
+    /// others not ready (!forcestart), after the confirm sheet.
+    func start(force: Bool = false) async {
+        await run {
+            if var s = self.mine?.status, s.isPlayer, !s.ready {
+                s.ready = true
+                try await self.env.service.setMyStatus(s, colour: nil)
+            }
+            if force { try await self.env.service.forceStart() } else { try await self.env.service.start() }
+        }
     }
+
+    func makeBoss(_ u: BattleUser) async { await run { try await self.env.service.setBoss(u.id) } }
+
+    var hasParties: Bool { env.service.hasParties }
+    func inviteToParty(_ u: BattleUser) async { await run { try await self.env.service.inviteToParty(u.id) } }
 
     func setMySide(_ side: Int) async {
         guard var s = mine?.status else { return }

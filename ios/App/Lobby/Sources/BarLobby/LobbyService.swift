@@ -348,7 +348,13 @@ public protocol LobbyService: AnyObject, Sendable {
     func force(_ name: String, status: BattleStatus) async throws
     func kick(_ name: String) async throws
     /// Every player must be ready and synced; ends with gameStarting to everyone.
+    /// Throws notReady or unsynced naming who holds it up.
     func start() async throws
+    /// Starts with whoever is not ready or synced (SPADS: !forcestart). Boss only.
+    func forceStart() async throws
+    /// Hands the boss role to someone in the room, or (nil) leaves the room with no boss
+    /// (SPADS: !boss <name>, !unboss). Boss only, or anyone while there is no boss.
+    func setBoss(_ user: UserID?) async throws
 
     // Chat
     func say(_ text: String, to target: ChatTarget) async throws
@@ -366,6 +372,8 @@ public protocol LobbyService: AnyObject, Sendable {
     func removeFriend(_ id: UserID) async throws
 
     // Parties and invites
+    /// False where the server has no parties (our own lobby): screens hide party actions.
+    var hasParties: Bool { get }
     func createParty() async throws -> Party
     func leaveParty() async throws
     func invite(_ user: UserID, to target: Invite.Target) async throws
@@ -376,4 +384,10 @@ public protocol LobbyService: AnyObject, Sendable {
 public extension LobbyService {
     /// A backend without a user list offers the friends it knows of.
     func people() async throws -> [User] { try await friends().map(\.user) }
+
+    /// Invites someone to our party, making one first when we have none.
+    func inviteToParty(_ user: UserID) async throws {
+        let p = try await createParty()
+        try await invite(user, to: .party(p.id))
+    }
 }

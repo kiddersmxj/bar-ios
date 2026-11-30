@@ -14,6 +14,8 @@ final class FakeLobby: @unchecked Sendable {
     private var name = ""
     private var map = "Red Comet Remake 1.8 Mobile"
     private var roomID = 1
+    /// !start answers "Not ready" while this is set.
+    var readyRefusal = false
     private var founder: String { roomID == 1 ? "barhost" : "barhost2" }
     var port: Int { Int(listener.port?.rawValue ?? 0) }
 
@@ -118,7 +120,9 @@ final class FakeLobby: @unchecked Sendable {
         case "password":
             send(c, "SAIDBATTLEEX \(founder) " + (words.count > 1 ? "The room has a password now" : "The room is open: no password"))
         case "boss":
-            send(c, "SAIDBATTLEEX \(founder) \(name) is now boss")
+            send(c, "SAIDBATTLEEX \(founder) \(words.count > 1 ? words[1] : name) is now boss")
+        case "unboss":
+            send(c, "SAIDBATTLEEX \(founder) No boss: anyone can set the room up")
         case "map":
             let want = words.dropFirst().joined(separator: " ")
             if want.contains("Nowhere") {
@@ -136,7 +140,9 @@ final class FakeLobby: @unchecked Sendable {
         case "addbox":
             send(c, "ADDSTARTRECT \(Int(words[5])! - 1) \(words[1]) \(words[2]) \(words[3]) \(words[4])",
                  "SAIDBATTLEEX \(founder) Start box for team \(words[5]) set")
-        case "start":
+        case "start" where readyRefusal:
+            send(c, "SAIDPRIVATE \(founder) Not ready: pcfriend, jo. !forcestart starts anyway")
+        case "start", "forcestart":
             send(c, "SAIDBATTLEEX \(founder) Starting \(map): the host is loading it")
             queue.asyncAfter(deadline: .now() + 0.3) { self.send(c, "CLIENTSTATUS \(self.founder) 65") }
         case "invite":
@@ -250,7 +256,14 @@ final class SpringLobbyTests: XCTestCase {
         XCTAssertEqual(invite.from.name, "pcfriend")
         XCTAssertEqual(invite.target, .battle(1))
 
-        try await l.start()
+        try await l.setBoss(nil)
+        _ = await log.wait { if case .battle(let b) = $0 { return b.bosses.isEmpty }; return false }
+        try await l.setBoss("kestrel")
+        f.readyRefusal = true
+        do { try await l.start(); XCTFail() } catch { XCTAssertEqual(error as? LobbyError, .notReady(["pcfriend", "jo"])) }
+        f.readyRefusal = false
+        try await l.forceStart()
+        XCTAssertTrue(f.lines().contains("SAYPRIVATE barhost2 !forcestart"))
         let go = await log.wait { if case .gameStarting = $0 { return true }; return false }
         guard case .gameStarting(let launch)? = go else { return XCTFail("no gameStarting") }
         XCTAssertEqual(launch.host, "bar.example.invalid")

@@ -317,13 +317,31 @@ public actor LocalLobby: LobbyService {
         changed(b.id)
     }
 
-    public func start() async throws {
+    public func start() async throws { try await start(force: false) }
+    public func forceStart() async throws { try await start(force: true) }
+
+    public func setBoss(_ user: UserID?) async throws {
+        var b = try bossBattle()
+        if let user {
+            guard b.user(user) != nil else { throw LobbyError.noSuchUser }
+            b.bosses = [user]
+            system("\(users[user]?.name ?? user) is now boss", in: b.id)
+        } else {
+            b.bosses = []
+        }
+        battlesByID[b.id] = b
+        changed(b.id)
+    }
+
+    public nonisolated var hasParties: Bool { true }
+
+    private func start(force: Bool) async throws {
         let me = try signedIn()
         var b = try bossBattle()
         let waiting = b.players.filter { !$0.status.ready && $0.id != me.id }.map(\.user.name)
-        guard waiting.isEmpty else { throw LobbyError.notReady(waiting) }
+        guard waiting.isEmpty || force else { throw LobbyError.notReady(waiting) }
         let unsynced = b.players.filter { $0.status.sync != .synced }.map(\.user.name)
-        guard unsynced.isEmpty else { throw LobbyError.unsynced(unsynced) }
+        guard unsynced.isEmpty || force else { throw LobbyError.unsynced(unsynced) }
         guard b.allyTeams.count >= 2 else { throw LobbyError.refused("A game needs two ally teams") }
         b.inGame = true
         b.startedAt = Date()

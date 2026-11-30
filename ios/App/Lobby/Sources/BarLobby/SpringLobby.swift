@@ -450,11 +450,33 @@ public actor SpringLobby: LobbyService {
     /// the game host is up (about 10 s).
     public func start() async throws {
         try requireBossOrOpen()
+        func names(_ why: String) -> [String] {
+            let list = why.drop { $0 != ":" }.dropFirst().split(separator: ".").first ?? ""
+            return list.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        }
         do {
             try await roomCommand("start", ok: { $0.hasPrefix("Starting ") }, timeout: 30)
         } catch LobbyError.refused(let why) where why.hasPrefix("Not synced") {
-            let names = why.drop { $0 != ":" }.dropFirst().split(separator: ".").first ?? ""
-            throw LobbyError.unsynced(names.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
+            throw LobbyError.unsynced(names(why))
+        } catch LobbyError.refused(let why) where why.hasPrefix("Not ready") {
+            throw LobbyError.notReady(names(why))
+        }
+    }
+
+    /// `!forcestart`: starts with players who are not ready or not synced.
+    public func forceStart() async throws {
+        try requireBossOrOpen()
+        try await roomCommand("forcestart", ok: { $0.hasPrefix("Starting ") }, timeout: 30)
+    }
+
+    /// `!boss <name>` hands the room over; `!unboss` leaves it with no boss.
+    public func setBoss(_ user: UserID?) async throws {
+        try requireBossOrOpen()
+        if let user {
+            guard try currentRoom().battle.user(user) != nil else { throw LobbyError.noSuchUser }
+            try await roomCommand("boss \(user)", ok: { $0 == "\(user) is now boss" })
+        } else {
+            try await roomCommand("unboss", ok: { $0.hasPrefix("No boss") })
         }
     }
 
@@ -574,6 +596,8 @@ public actor SpringLobby: LobbyService {
     }
 
     // MARK: Parties and invites
+
+    public nonisolated var hasParties: Bool { false }
 
     public func createParty() async throws -> Party {
         throw LobbyError.refused("This lobby has no parties")
