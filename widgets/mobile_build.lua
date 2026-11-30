@@ -209,10 +209,17 @@ local function refreshEnabled()
 			enabled[-d.id] = true
 		end
 	end
+	-- BAR's build blocks (api_build_blocking, read as its grid menu reads them): wind on
+	-- a map with no wind, for one. The engine allows the order and the game drops it, so
+	-- an undimmed cell would preview green and queue nothing.
+	local team = Spring.GetMyTeamID()
 	for udid in pairs(enabled) do
 		local ud = UnitDefs[udid]
 		if ud and (ud.minWaterDepth or 0) > 0 and not mapHasWater then
 			enabled[udid] = nil -- water buildings dimmed on land, as BAR's grid shows them
+		elseif Spring.GetTeamRulesParam(team, "unitdef_blocked_" .. udid)
+			or (builderDefID and Spring.GetTeamRulesParam(team, "builder_blocked_" .. builderDefID .. "_" .. udid)) then
+			enabled[udid] = nil
 		end
 	end
 end
@@ -1277,6 +1284,7 @@ function widget:Initialize()
 				ghost = ghost and { x = ghost.x, z = ghost.z, valid = ghost.valid } or nil,
 				plan = plan and #plan.points or 0,
 				cells = cells,
+				enabled = enabled,
 				first = first,
 			}
 		end,

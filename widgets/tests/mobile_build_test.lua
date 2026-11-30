@@ -144,8 +144,14 @@ local steps = {
 		end
 		log("economy cells: " .. table.concat(names, " "))
 		check("BAR's positions: extractor first in the top row", s.cells and s.cells[1] and UnitDefs[s.cells[1]].name == "armmex")
-		if not (mb().where("cell", wind)) then
+		if Spring.GetTeamRulesParam(Spring.GetMyTeamID(), "unitdef_blocked_" .. UnitDefNames[wind].id) then
+			-- BAR blocks wind on a windless map (Red Comet): the cell must be dimmed
+			-- (a tap on a dim cell arms nothing), else a row previews green and queues nothing
+			check("wind blocked by BAR: its cell is dimmed", not (s.enabled or {})[UnitDefNames[wind].id])
 			log("no wind on this map, using solar")
+			wind = "armsolar"
+		elseif not (mb().where("cell", wind)) then
+			log("no wind cell, using solar")
 			wind = "armsolar"
 		end
 		shot("grid")
