@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Start scripts for the live cross-architecture sync test.
 
-  live-script host --host-ip IP --port N [--speed S] [--join-ai] [--game G] [--map M]
+  live-script host --host-ip IP --port N [--speed S] [--join-ai] [--join-player]
+                   [--teams N] [--game G] [--map M]
   live-script join --host-ip IP --port N
 
 host: for spring-headless on the x86 server. Its local client, "x86ref",
@@ -20,6 +21,8 @@ p.add_argument("--host-ip", required=True)
 p.add_argument("--port", type=int, required=True)
 p.add_argument("--speed", type=float, default=10)
 p.add_argument("--join-ai", action="store_true")
+p.add_argument("--join-player", action="store_true")
+p.add_argument("--teams", type=int, default=1, choices=[1, 2, 3, 4])
 p.add_argument("--game", default="Beyond All Reason test-32096-66fbac2")
 p.add_argument("--map", default="Red Comet Remake 1.8")
 a = p.parse_args()
@@ -34,8 +37,21 @@ if a.kind == "join":
 }}""")
     raise SystemExit
 
-ai1_host = 1 if a.join_ai else 0
-print(f"""[GAME]
+# Teams: --teams N puts N BARb on each side (2v2, 3v3, 4v4); 1 is the old 1v1.
+# --join-player: armjoin plays team 0 itself instead of a BARb (with --teams 2,
+# the phone and one BARb against two). x86ref hosts every other AI, or with
+# --join-ai armjoin hosts the AIs of ally team 1.
+n = a.teams
+COLOURS = ["0.10 0.45 1.00", "1.00 0.20 0.15", "0.15 0.85 0.25", "1.00 0.85 0.10",
+           "0.80 0.30 1.00", "0.10 0.90 0.90", "1.00 0.55 0.10", "0.95 0.95 0.95"]
+if n == 1:
+    colour = {0: COLOURS[0], 1: COLOURS[1]}
+else:
+    # ally 0 the even colours, ally 1 the odd ones
+    colour = {t: COLOURS[2 * (t % n) + t // n] for t in range(2 * n)}
+out = []
+w = out.append
+w(f"""[GAME]
 {{
 \tGameType={a.game};
 \tMapName={a.map};
@@ -63,49 +79,39 @@ print(f"""[GAME]
 \t{{
 \t\tName=armjoin;
 \t\tTeam=0;
-\t\tSpectator=1;
-\t}}
-\t[TEAM0]
+\t\tSpectator={0 if a.join_player else 1};
+\t}}""")
+ai = 0
+for t in range(2 * n):
+    ally = t // n
+    host = 1 if (a.join_ai and ally == 1) else 0
+    human = a.join_player and t == 0
+    w(f"""\t[TEAM{t}]
 \t{{
-\t\tTeamLeader=0;
-\t\tAllyTeam=0;
-\t\tSide=Armada;
-\t\tRGBColor=0.10 0.45 1.00;
+\t\tTeamLeader={1 if human else host};
+\t\tAllyTeam={ally};
+\t\tSide={("Armada", "Cortex")[(ally + t % n) % 2]};
+\t\tRGBColor={colour[t]};
 \t\tHandicap=0;
-\t}}
-\t[TEAM1]
+\t}}""")
+for t in range(2 * n):
+    if a.join_player and t == 0:
+        continue
+    host = 1 if (a.join_ai and t // n == 1) else 0
+    w(f"""\t[AI{ai}]
 \t{{
-\t\tTeamLeader={ai1_host};
-\t\tAllyTeam=1;
-\t\tSide=Cortex;
-\t\tRGBColor=1.00 0.20 0.15;
-\t\tHandicap=0;
-\t}}
-\t[AI0]
-\t{{
-\t\tName=BARb1;
+\t\tName=BARb{t + 1};
 \t\tShortName=BARb;
 \t\tVersion=stable;
-\t\tTeam=0;
-\t\tHost=0;
+\t\tTeam={t};
+\t\tHost={host};
 \t\t[Options]
 \t\t{{
 \t\t\tprofile=hard;
 \t\t}}
-\t}}
-\t[AI1]
-\t{{
-\t\tName=BARb2;
-\t\tShortName=BARb;
-\t\tVersion=stable;
-\t\tTeam=1;
-\t\tHost={ai1_host};
-\t\t[Options]
-\t\t{{
-\t\t\tprofile=hard;
-\t\t}}
-\t}}
-\t[ALLYTEAM0]
+\t}}""")
+    ai += 1
+w(f"""\t[ALLYTEAM0]
 \t{{
 \t\tNumAllies=0;
 \t\tStartRectLeft=0.0;
@@ -122,3 +128,4 @@ print(f"""[GAME]
 \t\tStartRectBottom=1.0;
 \t}}
 }}""")
+print("\n".join(out))
