@@ -1,8 +1,8 @@
 -- Live test of the phone build grid before the game starts (not shipped). A user widget for
 -- a BAR Mobile skirmish with StartPosType 2 (choose in game) and one human. In the pregame
 -- it picks a start position, checks the grid shows the start unit's options, taps wind on
--- the grid and taps the ground with /touchsim (the ghost above the finger), checks BAR's
--- pregame queue took it, screenshots the commander ghost and the queued ghost, readies,
+-- the grid, taps the ground to park the ghost and taps the ghost with /touchsim, checks
+-- BAR's pregame queue took it, screenshots the commander ghost and the queued ghost, readies,
 -- and checks the commander got the queue. Logs [pretest] lines, then quits.
 
 function widget:GetInfo()
@@ -85,7 +85,10 @@ function widget:Update(dt)
 		check("grid shows in the pregame", st and st.visible, st and tostring(st.visible))
 		local start = UnitDefs[Spring.GetTeamRulesParam(myTeam, "startUnit") or -1]
 		windName = start and (start.name:find("^cor") and "corwin" or "armwin")
-		local fx, fy = mb and mb.where("cell", windName)
+		local fx, fy
+		if mb then
+			fx, fy = mb.where("cell", windName)
+		end
 		if not fx then
 			-- wind is on the Economy tab; the grid opens on it for a new builder type
 			check("wind cell on the grid", false, windName)
@@ -93,7 +96,6 @@ function widget:Update(dt)
 			return
 		end
 		check("wind cell on the grid", true)
-		local vsx, vsy = Spring.GetViewGeometry()
 		Spring.SendCommands(string.format("touchsim tap %.4f %.4f", fx, fy))
 		step, t = 3, 0
 	elseif step == 3 and t > 1.5 then
@@ -103,7 +105,15 @@ function widget:Update(dt)
 		touch("tap", px, py)
 		step, t = 4, 0
 	elseif step == 4 and t > 1.5 then
-		check("tap queued it in BAR's pregame queue", queueLen() >= 1, tostring(queueLen()))
+		local st = WG.mobileBuild.state()
+		check("a tap parks the ghost, valid", st.ghost and st.ghost.valid)
+		local gx, gy = WG.mobileBuild.ghostScreen()
+		if gx then
+			touch("tap", gx, gy)
+		end
+		step, t = 41, 0
+	elseif step == 41 and t > 1.5 then
+		check("tapping the ghost queues it in BAR's pregame queue", queueLen() >= 1, tostring(queueLen()))
 		shot("pregame-queue")
 		step, t = 5, 0
 	elseif step == 5 and t > 1 then
