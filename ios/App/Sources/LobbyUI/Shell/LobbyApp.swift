@@ -27,7 +27,7 @@ final class LobbyApp {
     var badges: [LobbyTab: Int] = [:]
     /// A short line shown over the screen for a few seconds (errors, "Invite sent").
     var notice: String?
-    /// The engine runs once per process (EngineHost): after a game, play needs a relaunch.
+    /// The last game's engine exit code, set when the game screen hands back.
     var gameEnded: Int32?
     /// The Chat tab's open conversation (openChat sets it).
     var chatSelection: ChatTarget?
@@ -214,14 +214,18 @@ final class LobbyApp {
 
     /// The room's game is running: rotate and start the engine.
     func play(_ g: GameLaunch) {
-        guard !launching else { return }
-        guard gameEnded == nil, !EngineHost.shared.started else {
-            say("Close BAR and open it again to play another game")
-            return
-        }
+        // One game at a time; after it, the next start plays again (docs/ios-app.md,
+        // Playing again).
+        guard !launching, !EngineHost.shared.running else { return }
         AppLog.write("lobby: game starting on \(g.host):\(g.port) as \(g.playerName)\(g.spectator ? ", spectator" : "")")
         launching = true
         host?.startGame(EngineLaunch(g))
+    }
+
+    /// The engine has returned: the lobby is back and the next game may start.
+    func gameOver(_ code: Int32) {
+        gameEnded = code
+        launching = false
     }
 }
 

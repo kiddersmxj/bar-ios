@@ -48,7 +48,7 @@ final class LobbyRootViewController: ShellViewController {
     /// Where the game screen goes when the engine exits.
     static func afterGame(_ code: Int32) -> ShellViewController {
         if debugJoin { return JoinViewController(game: GameInfo.load(), ended: code) }
-        LobbyApp.shared.gameEnded = code
+        LobbyApp.shared.gameOver(code)
         return LobbyRootViewController()
     }
 }

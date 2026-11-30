@@ -21,6 +21,13 @@
 // screen's native scale times that, and SDL_GL_GetDrawableSize reports the
 // pixels, which the engine uses for its viewport.
 //
+// More than one game per process (docs/ios-app.md, Playing again): the EGL display
+// stays initialised for the whole process, everything else is per game.
+// bar_display_attach resets the per game state before each start, and
+// bar_display_detach, on the engine thread once the engine has returned, drops the
+// window surface on the old layer (the engine has deleted its context by then).
+// The next game's first context makes a new surface on the new layer.
+//
 // Touches: GameView calls bar_display_touch on the main thread. They go to the
 // engine as SDL finger events with SDL_PushEvent (thread safe), and the first
 // finger also as mouse events unless SDL_HINT_TOUCH_MOUSE_EVENTS is "0", which
@@ -61,6 +68,28 @@ static _Atomic(Uint32) winID;
 static int swapInterval = 1;
 static int attrMajor = 2, attrMinor = 1, attrProfile = 0, attrFlags = 0;
 static int attrDepth = 24, attrStencil = 8;
+static int contexts;      // live contexts; the surface goes with the last one
+
+enum { MAX_FINGERS = 10 };
+static const void *fingerKeys[MAX_FINGERS];
+static int mouseFinger = -1;
+static float lastX[MAX_FINGERS], lastY[MAX_FINGERS];
+static _Atomic(int) frames;
+
+static void dropSurface(void)
+{
+	if (dpy == EGL_NO_DISPLAY)
+		return;
+	eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+	cur = NULL;
+	if (surf != EGL_NO_SURFACE) {
+		if (!eglDestroySurface(dpy, surf))
+			LOG("eglDestroySurface failed 0x%x", eglGetError());
+		else
+			LOG("window surface %p destroyed", surf);
+		surf = EGL_NO_SURFACE;
+	}
+}
 
 void bar_display_attach(void *metalLayer, int w, int h, double scale)
 {
@@ -68,6 +97,24 @@ void bar_display_attach(void *metalLayer, int w, int h, double scale)
 	pointsW = w > 0 ? w : pointsW;
 	pointsH = h > 0 ? h : pointsH;
 	nativeScale = scale > 0 ? scale : nativeScale;
+	// Per game state: a second game starts from scratch on the new layer.
+	renderScale = 1.0;
+	pixelW = pixelH = 0;
+	win = NULL;
+	winID = 0;
+	cur = NULL;
+	swapInterval = 1;
+	attrMajor = 2; attrMinor = 1; attrProfile = 0; attrFlags = 0;
+	attrDepth = 24; attrStencil = 8;
+	memset(fingerKeys, 0, sizeof(fingerKeys));
+	memset(lastX, 0, sizeof(lastX));
+	memset(lastY, 0, sizeof(lastY));
+	mouseFinger = -1;
+	frames = 0;
+	if (surf != EGL_NO_SURFACE) {
+		LOG("attach: a window surface from the last game was still there");
+		dropSurface();
+	}
 	// SDL must think main() went through SDL_main; the app's own main did.
 	SDL_SetMainReady();
 	setenv("SDL_VIDEODRIVER", "dummy", 1);
@@ -246,6 +293,7 @@ SDL_GLContext SDL_GL_CreateContext(SDL_Window *w)
 	}
 	EGLContext *x = malloc(sizeof(EGLContext));
 	*x = c;
+	contexts++;
 	if (w) win = w;
 	eglMakeCurrent(dpy, surf, surf, c);
 	eglSwapInterval(dpy, swapInterval < 0 ? 0 : swapInterval);
@@ -273,6 +321,25 @@ void SDL_GL_DeleteContext(SDL_GLContext c)
 	if (cur == x) { eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT); cur = NULL; }
 	eglDestroyContext(dpy, *x);
 	free(x);
+	if (--contexts <= 0) {
+		contexts = 0;
+		dropSurface();
+	}
+}
+
+void bar_display_detach(void)
+{
+	// The engine has returned: SDL_GL_DeleteContext normally dropped the surface
+	// already. Also let go of this thread's EGL state; the next game runs on a new thread.
+	if (surf != EGL_NO_SURFACE)
+		dropSurface();
+	contexts = 0;
+	win = NULL;
+	winID = 0;
+	if (dpy != EGL_NO_DISPLAY)
+		eglReleaseThread();
+	layer = nil;
+	LOG("detached, %d frames presented", (int)frames);
 }
 
 SDL_GLContext SDL_GL_GetCurrentContext(void) { return cur; }
@@ -298,8 +365,6 @@ void SDL_GL_GetDrawableSize(SDL_Window *w, int *ww, int *hh)
 	if (hh) *hh = pixelH;
 }
 
-static _Atomic(int) frames;
-
 void SDL_GL_SwapWindow(SDL_Window *w)
 {
 	(void)w;
@@ -313,10 +378,6 @@ int bar_display_frames(void) { return frames; }
 
 // ---- touches, from the main thread
 
-enum { MAX_FINGERS = 10 };
-static const void *fingerKeys[MAX_FINGERS];
-static int mouseFinger = -1;
-static float lastX[MAX_FINGERS], lastY[MAX_FINGERS];
 static const SDL_TouchID touchDevice = 1;
 
 static int fingerSlot(const void *key, int add)
@@ -394,6 +455,7 @@ void bar_display_touch(int phase, const void *key, double x, double y, double pr
 
 #include "BarDisplay.h"
 void bar_display_attach(void *l, int w, int h, double s) { (void)l; (void)w; (void)h; (void)s; }
+void bar_display_detach(void) {}
 void bar_display_touch(int p, const void *k, double x, double y, double f) { (void)p; (void)k; (void)x; (void)y; (void)f; }
 int bar_display_frames(void) { return 0; }
 

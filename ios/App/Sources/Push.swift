@@ -2,8 +2,8 @@ import UIKit
 import UserNotifications
 
 /// A game invite from a push (docs/ios-app.md, Push notifications). Kept in
-/// UserDefaults for ten minutes, so an invite that arrives during a game, or one
-/// that asks the player to reopen the app, still fills the join screen next launch.
+/// UserDefaults for ten minutes, so an invite that arrives during a game still fills
+/// the join screen after it, or on the next launch.
 struct PushInvite: Codable {
     let from: String
     let room: String

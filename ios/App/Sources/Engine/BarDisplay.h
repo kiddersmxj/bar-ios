@@ -8,6 +8,9 @@ enum { BAR_TOUCH_DOWN = 0, BAR_TOUCH_MOVE = 1, BAR_TOUCH_UP = 2 };
 /// Before the engine starts, on the main thread: the layer to draw into, its size
 /// in points and the screen's native scale.
 void bar_display_attach(void *metalLayer, int widthPoints, int heightPoints, double nativeScale);
+/// After the engine has returned, on the engine thread: drops the window surface on the
+/// layer and this thread's EGL state, so the next game can attach a new layer.
+void bar_display_detach(void);
 /// One touch, in points in the layer. `key` identifies the finger (the UITouch).
 void bar_display_touch(int phase, const void *key, double x, double y, double pressure);
 /// Frames presented so far.

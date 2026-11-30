@@ -59,17 +59,14 @@ final class JoinViewController: ShellViewController, UITextFieldDelegate {
                             + "after about 30 seconds, and the host can drop you.", size: 13, color: .systemOrange)
         warning.numberOfLines = 0
 
-        // After a game: the engine runs once per launch (EngineHost), so Join waits for a
-        // fresh start of the app.
-        if EngineHost.shared.started {
+        // After a game: Join starts the next one (EngineHost runs one game at a time).
+        if let ended {
             title.text = ended == 0 ? "Game over" : "The game stopped"
-            joinButton.isEnabled = false
-            joinButton.setTitle("Join", for: .disabled)
+            joinButton.setTitle("Join again", for: .normal)
             errorLabel.textColor = .white
             errorLabel.numberOfLines = 0
             errorLabel.textAlignment = .center
-            errorLabel.text = "To play again, close BAR (swipe it away in the app switcher) and open it again."
-                + (ended.map { $0 == 0 ? "" : " Engine exit code \($0)." } ?? "")
+            errorLabel.text = ended == 0 ? nil : "Engine exit code \(ended)."
         }
 
         inviteLabel.font = .systemFont(ofSize: 15, weight: .semibold)
@@ -95,16 +92,10 @@ final class JoinViewController: ShellViewController, UITextFieldDelegate {
         applyInvite()
     }
 
-    /// A tapped invite fills in its host and port. The player still taps Join. After a
-    /// game the engine cannot start again in this process, so the invite stays pending
-    /// for the next launch and the screen says so.
+    /// A tapped invite fills in its host and port. The player still taps Join.
     @objc private func applyInvite() {
         guard let invite = PushInvite.pending else { return }
         inviteLabel.isHidden = false
-        if EngineHost.shared.started {
-            inviteLabel.text = "Invite from \(invite.from). Close BAR and open it again to join."
-            return
-        }
         hostField.text = invite.host
         portField.text = String(invite.port)
         inviteLabel.text = "Invite from \(invite.from), room \(invite.room). Tap Join."
@@ -115,7 +106,19 @@ final class JoinViewController: ShellViewController, UITextFieldDelegate {
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         GameSession.askForNotifications()
-        if Settings.autoJoin && !EngineHost.shared.started { join() }
+        // Test hook: -BarAutoJoin joins at once; after a game, -BarRepeat N joins again,
+        // BarRepeatDelay seconds (default 20) later, until N games have run in this launch.
+        guard Settings.autoJoin, !EngineHost.shared.running else { return }
+        let runs = EngineHost.shared.runs
+        if runs == 0 {
+            join()
+        } else if runs < Settings.repeatGames {
+            AppLog.write("repeat: game \(runs + 1) of \(Settings.repeatGames) in \(Int(Settings.repeatDelay)) s")
+            DispatchQueue.main.asyncAfter(deadline: .now() + Settings.repeatDelay) { [weak self] in
+                guard let self, self.view.window != nil else { return }
+                self.join()
+            }
+        }
     }
 
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {
@@ -125,7 +128,7 @@ final class JoinViewController: ShellViewController, UITextFieldDelegate {
 
     @objc private func join() {
         view.endEditing(true)
-        guard !EngineHost.shared.started else { return }
+        guard !EngineHost.shared.running else { return }
         let host = hostField.text?.trimmingCharacters(in: .whitespaces) ?? ""
         let name = nameField.text?.trimmingCharacters(in: .whitespaces) ?? ""
         guard !host.isEmpty, host.allSatisfy({ $0.isLetter || $0.isNumber || ".-:".contains($0) }) else {
