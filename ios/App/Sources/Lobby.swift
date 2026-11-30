@@ -59,14 +59,24 @@ final class MapFiles: @unchecked Sendable {
     func has(_ m: GameMap) -> Bool { has(archive: m.archive) }
 
     private func has(archive: String) -> Bool {
-        FileManager.default.fileExists(atPath: AppPaths.contentDir.appendingPathComponent("maps/\(archive)").path)
+        FileManager.default.fileExists(atPath: AppPaths.contentDir.appendingPathComponent(Self.path(archive)).path)
     }
+
+    /// maps.json's `archive` is the manifest path ("maps/x.sdz"); older data had the bare name.
+    static func path(_ archive: String) -> String { archive.hasPrefix("maps/") ? archive : "maps/\(archive)" }
 
     /// Downloads the map's archive from the content server; progress is 0 to 1.
     func download(_ m: GameMap, progress: @escaping @Sendable (Double) -> Void) async throws {
+        AppLog.write("map download: \(m.archive) is not on the phone, fetching it")
         let cfg = SyncConfiguration(manifestURL: Settings.contentURL, contentDirectory: AppPaths.contentDir)
-        let r = try await ContentSync(configuration: cfg).fetch(paths: ["maps/\(m.archive)"]) { p in
-            if p.bytesTotal > 0 { progress(Double(p.bytesDone) / Double(p.bytesTotal)) }
+        let r: (downloaded: Int, missing: [String])
+        do {
+            r = try await ContentSync(configuration: cfg).fetch(paths: [Self.path(m.archive)]) { p in
+                if p.bytesTotal > 0 { progress(Double(p.bytesDone) / Double(p.bytesTotal)) }
+            }
+        } catch {
+            AppLog.write("map download: \(m.archive) failed: \(error)")
+            throw error
         }
         if !r.missing.isEmpty { throw LobbyError.refused("The content server does not have \(m.name)") }
         AppLog.write("map download: \(m.archive), \(r.downloaded) file")

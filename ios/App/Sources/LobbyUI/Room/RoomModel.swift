@@ -63,6 +63,9 @@ final class RoomModel {
         }
         Task {
             me = await env.service.me
+            // Status lines that arrived before we listened: joinBattle on the room we are
+            // in only returns its current state.
+            if let b = try? await env.service.joinBattle(battle.id, password: nil), b.id == battle.id { battle = b }
             gameData = await env.gameData()
             checkMap()
             if let h = try? await env.service.history(.battle(battle.id)) { chat = h }
@@ -82,6 +85,9 @@ final class RoomModel {
         mapState = .downloading(0)
         let task = Task { [weak self] in
             guard let self else { return }
+            // The room may have seen us synced before the lobby data said which archive
+            // the map is; send the status again, now unsynced.
+            if let s = self.mine?.status { try? await self.env.service.setMyStatus(s, colour: nil) }
             do {
                 try await self.env.downloadMap(m) { f in
                     Task { @MainActor [weak self] in
