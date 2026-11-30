@@ -332,26 +332,12 @@ local function wp(p)
 	return p.x or p[1], p.y or p[2], p.z or p[3]
 end
 
--- A formation line, as BAR's customformations2 lays one: the units spread evenly
--- along the drawn path, each to the point nearest its place along the line's
--- direction, so they do not cross over.
-local function onLine(points)
-	local id = arm.id
-	if not id or not points or #points == 0 then
-		return
-	end
-	local units = selectedFor(id)
-	local n = #units
-	if n == 0 then
-		return
-	end
-	if #points == 1 or n == 1 then
+-- n points spaced evenly along a drawn path (world points)
+local function formationTargets(points, n)
+	if n == 1 or #points == 1 then
 		local x, y, z = wp(points[#points])
-		give(units, id, { x, y, z })
-		afterOrder()
-		return
+		return { { x, y, z } }
 	end
-	-- path length, then n points spaced evenly along it
 	local cum = { 0 }
 	for i = 2, #points do
 		local ax, _, az = wp(points[i - 1])
@@ -372,6 +358,29 @@ local function onLine(points)
 		local f = len > 0 and (d - cum[seg - 1]) / len or 0
 		targets[#targets + 1] = { ax + (bx - ax) * f, ay + (by - ay) * f, az + (bz - az) * f }
 	end
+	return targets
+end
+
+-- A formation line, as BAR's customformations2 lays one: the units spread evenly
+-- along the drawn path, each to the point nearest its place along the line's
+-- direction, so they do not cross over.
+local function onLine(points)
+	local id = arm.id
+	if not id or not points or #points == 0 then
+		return
+	end
+	local units = selectedFor(id)
+	local n = #units
+	if n == 0 then
+		return
+	end
+	if #points == 1 or n == 1 then
+		local x, y, z = wp(points[#points])
+		give(units, id, { x, y, z })
+		afterOrder()
+		return
+	end
+	local targets = formationTargets(points, n)
 	-- units ordered along the line's direction, matched in order
 	local sx, _, sz = wp(points[1])
 	local ex, _, ez = wp(points[#points])
@@ -535,7 +544,7 @@ local COLUMNS = {
 
 -- commands BAR's order menu hides, or that the column, gestures or build grid give
 local MORE_SKIP = {
-	[CMD.STOP] = true, [CMD.REPEAT] = true, [CMD.LOAD_ONTO] = true, [CMD.GATHERWAIT] = true,
+	[CMD.STOP] = true, [CMD.REPEAT] = true, [CMD.LOAD_ONTO] = true, [CMD.GATHERWAIT] = true, [CMD.SELFD] = true,
 	[CMD.SQUADWAIT] = true, [CMD.DEATHWAIT] = true, [CMD.TIMEWAIT] = true,
 	[CMD.AUTOREPAIRLEVEL] = true, [CMD.INSERT] = true, [CMD.REMOVE] = true,
 }
@@ -567,7 +576,7 @@ end
 local function moreEntries(onColumn)
 	local out = {}
 	for _, d in ipairs(spGetActiveCmdDescs() or {}) do
-		if d.id > 0 and not d.hidden and not d.disabled and not MORE_SKIP[d.id] and not onColumn[d.id]
+		if d.id > 0 and not d.disabled and not MORE_SKIP[d.id] and not onColumn[d.id] and d.name and d.name ~= ""
 			and d.type ~= CMDTYPE.CUSTOM and d.type ~= CMDTYPE.PREV and d.type ~= CMDTYPE.NEXT then
 			out[#out + 1] = d
 		end
@@ -1064,6 +1073,55 @@ function widget:Update()
 	factoryHoldUpdate()
 	layout()
 	updateBanner()
+end
+
+-- What the finger is drawing for an armed order, in the order's colour: a line with
+-- BAR's formation dots where each unit will go, or the area circle.
+local DOT = "LuaUI/Images/formationdot.dds"
+function widget:DrawWorld()
+	local g = gestures()
+	if not (arm.id and arm.handle and g and g.drawing) then
+		return
+	end
+	local d = g.drawing()
+	if not d then
+		return
+	end
+	local c = cmdColor(arm.id)
+	gl.DepthTest(false)
+	if d.shape == "line" and d.points and #d.points > 0 then
+		gl.LineWidth(3)
+		gl.Color(c[1], c[2], c[3], 0.8)
+		gl.BeginEnd(GL.LINE_STRIP, function()
+			for _, p in ipairs(d.points) do
+				local x, y, z = wp(p)
+				gl.Vertex(x, y + 4, z)
+			end
+		end)
+		gl.LineWidth(1)
+		local n = math.max(1, sel.n)
+		gl.Texture(DOT)
+		gl.Color(c[1], c[2], c[3], 1)
+		local r = 14
+		for _, t in ipairs(formationTargets(d.points, n)) do
+			local x, y, z = t[1], t[2] + 5, t[3]
+			gl.BeginEnd(GL.QUADS, function()
+				gl.TexCoord(0, 0) gl.Vertex(x - r, y, z - r)
+				gl.TexCoord(1, 0) gl.Vertex(x + r, y, z - r)
+				gl.TexCoord(1, 1) gl.Vertex(x + r, y, z + r)
+				gl.TexCoord(0, 1) gl.Vertex(x - r, y, z + r)
+			end)
+		end
+		gl.Texture(false)
+	elseif d.shape == "circle" and d.x and d.radius then
+		gl.LineWidth(3)
+		gl.Color(c[1], c[2], c[3], 0.85)
+		gl.DrawGroundCircle(d.x, d.y, d.z, d.radius, 48)
+		gl.Color(c[1], c[2], c[3], 0.12)
+		gl.LineWidth(1)
+	end
+	gl.DepthTest(true)
+	gl.Color(1, 1, 1, 1)
 end
 
 -- desktop tests: a mouse press on one of these panels goes through the kit

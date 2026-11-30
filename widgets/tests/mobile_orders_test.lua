@@ -38,8 +38,8 @@ local function shot(name)
 	wait(0.4)
 end
 
-local function sim(name, fx, fy, secs)
-	if not fx then
+local function sim(name, secs, fx, fy)
+	if not fy then
 		log("FAIL no point for %s", name)
 		fail = fail + 1
 		return
@@ -140,7 +140,18 @@ local function run()
 	for _, u in ipairs(pawns) do Spring.SetUnitGroup(u, 1) end
 	for _, u in ipairs(cks) do Spring.SetUnitGroup(u, 2) end
 	Spring.SelectUnitArray({})
+	-- the camera over the pawns, close enough that a drawn line stays on the map
+	local px, pz = 0, 0
+	for _, u in ipairs(pawns) do
+		local x, _, z = Spring.GetUnitPosition(u)
+		px, pz = px + x / #pawns, pz + z / #pawns
+	end
+	Spring.SetCameraTarget(px + 150, Spring.GetGroundHeight(px, pz), pz - 100, 0)
 	wait(0.5)
+	local vsx0, vsy0 = Spring.GetViewGeometry()
+	local psx, psy = Spring.WorldToScreenCoords(px, Spring.GetGroundHeight(px, pz), pz)
+	local pfx, pfy = psx / vsx0, psy / vsy0
+	log("pawns on screen at %.2f %.2f", pfx, pfy)
 
 	-- 1 nothing selected: groups 1, 2 and an empty 3
 	local cells = strip() and strip().cells() or {}
@@ -151,7 +162,7 @@ local function run()
 	shot("none")
 
 	-- 2 a group chip selects its units
-	sim("tap", strip().cell("group", 1))
+	sim("tap", nil, strip().cell("group", 1))
 	check("group 1 chip selects the pawns", sameSet(Spring.GetSelectedUnits(), pawns))
 
 	-- 3 the army column
@@ -159,12 +170,12 @@ local function run()
 	check("Queue starts red for army", WG.mobileQueue.on() == false)
 
 	-- 4 Fight armed, then a drawn line: every pawn gets Fight, one shot disarms
-	sim("tap", orders().button("Fight"))
+	sim("tap", nil, orders().button("Fight"))
 	check("Fight armed", orders().armed() == CMD.FIGHT)
 	local b = WG.barMobileUI.currentBanner and WG.barMobileUI.currentBanner()
 	check("banner names Fight", b and b[1] and b[1][1] == "Fight", b and b[1] and b[1][1])
 	unitCmds = {}
-	Spring.SendCommands("touchsim draw 0.35 0.55")
+	Spring.SendCommands(string.format("touchsim draw %.3f %.3f", pfx + 0.08, pfy - 0.05))
 	wait(0.25)
 	shot("fight-line")
 	wait(0.6)
@@ -177,6 +188,7 @@ local function run()
 		local c = (Spring.GetUnitCommands(u, 1) or {})[1]
 		if c and c.params[1] then
 			local k = math.floor(c.params[1]) .. ":" .. math.floor(c.params[3])
+			log("unit %d first cmd %d at %s", u, c.id, k)
 			if not tx[k] then distinct = distinct + 1 end
 			tx[k] = true
 		end
@@ -186,10 +198,10 @@ local function run()
 	shot("fight-after")
 
 	-- 5 Attack held: locked; a circle gives area attack and it stays armed
-	sim("long", orders().button("Attack"), nil, 1.0)
+	sim("long", 1.0, orders().button("Attack"))
 	check("held Attack is armed and locked", orders().armed() == CMD.ATTACK and orders().locked())
 	unitCmds = {}
-	Spring.SendCommands("touchsim draw 0.40 0.45")
+	Spring.SendCommands(string.format("touchsim draw %.3f %.3f", pfx - 0.05, pfy + 0.02))
 	wait(0.25)
 	shot("attack-circle")
 	wait(0.6)
@@ -197,29 +209,29 @@ local function run()
 	for _, u in ipairs(pawns) do if gotCmd(u, CMD.ATTACK, 4) then n = n + 1 end end
 	check("circle gives area Attack (4 params)", n == #pawns, n .. " of " .. #pawns)
 	check("locked Attack still armed after the order", orders().armed() == CMD.ATTACK)
-	sim("tap", orders().button("Attack"))
+	sim("tap", nil, orders().button("Attack"))
 	check("tap on the white button disarms", orders().armed() == nil)
 
 	-- 6 Queue: Move to A replaces, Queue green, Move to B adds
-	sim("tap", orders().button("stop"))
-	sim("tap", orders().button("Move"))
-	sim("tap", 0.45, 0.6)
-	sim("tap", orders().button("queue"))
+	sim("tap", nil, orders().button("stop"))
+	sim("tap", nil, orders().button("Move"))
+	sim("tap", nil, pfx + 0.05, pfy)
+	sim("tap", nil, orders().button("queue"))
 	check("Queue latched green", WG.mobileQueue.on() == true)
-	sim("tap", orders().button("Move"))
-	sim("tap", 0.55, 0.6)
+	sim("tap", nil, orders().button("Move"))
+	sim("tap", nil, pfx + 0.12, pfy)
 	check("Move with Queue green adds (2 moves)", countCmds(pawns[1], CMD.MOVE) == 2, tostring(countCmds(pawns[1], CMD.MOVE)))
 	shot("queue-green")
 
 	-- 7 More: fire state cycles
-	sim("tap", orders().button("more"))
+	sim("tap", nil, orders().button("more"))
 	check("More opens", orders().moreOpen())
 	local fs0 = Spring.GetUnitStates(pawns[1]).firestate
 	shot("more")
-	sim("tap", orders().moreCell(CMD.FIRE_STATE))
+	sim("tap", nil, orders().moreCell(CMD.FIRE_STATE))
 	local fs1 = Spring.GetUnitStates(pawns[1]).firestate
 	check("fire state cycles from More", fs0 ~= fs1, fs0 .. " to " .. fs1)
-	sim("tap", orders().button("more"))
+	sim("tap", nil, orders().button("more"))
 
 	-- 8 cards: tap keeps a type, hold drops one
 	local mixed = {}
@@ -229,17 +241,17 @@ local function run()
 	wait(0.5)
 	check("mixed column", list(orders().shown()) == "queue Fight Move Reclaim stop more", list(orders().shown()))
 	shot("cards")
-	sim("tap", strip().cell("card", UnitDefNames.armck.id))
+	sim("tap", nil, strip().cell("card", UnitDefNames.armck.id))
 	check("tap card keeps only constructors", sameSet(Spring.GetSelectedUnits(), cks))
 	check("builder column, Queue green", list(orders().shown()) == "queue Reclaim Repair stop more"
 		and WG.mobileQueue.on() == true, list(orders().shown()))
 	Spring.SelectUnitArray(mixed)
 	wait(0.5)
-	sim("long", strip().cell("card", UnitDefNames.armpw.id), nil, 1.0)
+	sim("long", 1.0, strip().cell("card", UnitDefNames.armpw.id))
 	check("hold card drops the pawns", sameSet(Spring.GetSelectedUnits(), cks))
 	Spring.SelectUnitArray(mixed)
 	wait(0.5)
-	sim("tap", strip().cell("store", 3))
+	sim("tap", nil, strip().cell("store", 3))
 	check("+ 3 stores the selection as group 3", #(Spring.GetGroupUnits(3) or {}) == #mixed)
 
 	-- 9 factory: +1, +5, +20, repeat on, remove, rally
@@ -249,9 +261,9 @@ local function run()
 	local st = Spring.GetUnitStates(lab)
 	check("new factory starts on repeat", st and st["repeat"] == true)
 	local ck, pw = UnitDefNames.armck.id, UnitDefNames.armpw.id
-	sim("tap", orders().factoryCell(ck))
+	sim("tap", nil, orders().factoryCell(ck))
 	check("tap +1", queued(lab, ck) == 1, tostring(queued(lab, ck)))
-	sim("long", orders().factoryCell(pw), nil, 1.0)
+	sim("long", 1.0, orders().factoryCell(pw))
 	check("hold +5", queued(lab, pw) == 5, tostring(queued(lab, pw)))
 	local fx, fy = orders().factoryCell(pw)
 	local vsx, vsy = Spring.GetViewGeometry()
@@ -262,12 +274,12 @@ local function run()
 	check("hold longer +20", queued(lab, pw) == 25, tostring(queued(lab, pw)))
 	check("repeat icon on the queue segment", strip().repeating())
 	shot("factory")
-	sim("tap", strip().cell("queued", pw))
+	sim("tap", nil, strip().cell("queued", pw))
 	check("tap a queue cell removes one", queued(lab, pw) == 24, tostring(queued(lab, pw)))
-	sim("long", strip().cell("queued", ck), nil, 1.0)
+	sim("long", 1.0, strip().cell("queued", ck))
 	check("hold a queue cell removes all", queued(lab, ck) == 0, tostring(queued(lab, ck)))
 	unitCmds = {}
-	sim("tap", 0.4, 0.55)
+	sim("tap", nil, pfx + 0.1, pfy + 0.15)
 	check("tap ground with the factory: rally (move)", gotCmd(lab, CMD.MOVE), list((function()
 		local o = {}
 		for _, c in ipairs(unitCmds[lab] or {}) do o[#o + 1] = c.id end
