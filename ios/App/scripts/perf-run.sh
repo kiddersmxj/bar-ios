@@ -8,7 +8,9 @@
 # perf_bench.lua and the reference demo (DEMO, default redcomet-mobile-barb-mobile012.sdfz).
 #   MODE     demo (default): the phone replays the demo itself and skips to each
 #            segment (app with -BarDemo, commit fd8ac46). live: joins a BARb game
-#            on game-host at 1x (PORT, default 18496) and waits for each segment
+#            on the test host at 1x (PORT, default 18496) and waits for each segment
+#   HOST_ON  live: game-host (default) or mac (testhost.sh). A BARb game wants about 6G,
+#            above the game-host slot's cap, so a live run goes on the Mac
 #   PLAN     plan file to use instead of the default for MODE
 #   DEMO     demo file in $ASSETS (default the BAR Mobile 0.12 reference demo). A demo
 #            replays only with its exact game archive in the app's content
@@ -25,7 +27,8 @@ MODE=${MODE:-demo} MVKPERF=${MVKPERF:-1} HUD=${HUD:-0} TIMEOUT=${TIMEOUT:-1500}
 ASSETS=${ASSETS:-$HOME/build/bar/ios/perf/assets}
 HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=$HOME/build/bar/ios/perf/$NAME
-HOST=game-host IP=203.0.113.161 PORT=${PORT:-18496}
+PORT=${PORT:-18496}
+. "$HERE/testhost.sh"
 W="Library/Application Support/bar"
 DEMO=${DEMO:-redcomet-mobile-barb-mobile012.sdfz}
 [ -e "$OUT" ] && { echo "$OUT exists; pick another NAME" >&2; exit 2; }
@@ -98,14 +101,13 @@ put "$OUT/empty" LuaUI/Config/bar-perf.log || exit 1
 [ "$MODE" = demo ] && { put "$ASSETS/$DEMO" $DEMO || exit 1; }
 
 if [ "$MODE" = live ]; then
-  RUN=bar-tests/runs/$NAME
-  ssh $HOST "test ! -e $RUN" || { echo "$RUN exists on $HOST" >&2; exit 2; }
-  GAME=${GAME:-$(ssh $HOST 'ls /opt/bar/data/games/' | sed -nE 's/^bar-mobile-([0-9]+\.[0-9]+)-(.*)\.sdz$/\1 \2/p' \
-      | sort -V | tail -1 | awk '{print "BAR Mobile " $1 " (" $2 ")"}')}
-  echo "host: $GAME at 1x on port $PORT"
-  ssh $HOST "cd ~; TIMEOUT=$TIMEOUT nohup bar-tests/bin/live-host /opt/bar/engine/recoil_2026.09.03 /opt/bar/data $RUN $IP $PORT --speed 1 --game \"$GAME\" > $RUN.out 2>&1 < /dev/null &"
-  sleep 3
-  ssh $HOST "grep -h 'test-slot: busy' $RUN/run.log 2>/dev/null" && { echo "host not started: the game-host test slot is busy" >&2; exit 3; }
+  host_prepare "$TIMEOUT"
+  RUN=$HRUNS/$NAME
+  hsh "test ! -e $RUN" || { echo "$RUN exists on $HOST" >&2; exit 2; }
+  GAME=${GAME:-$(newest_game)}
+  echo "host: $GAME at 1x on port $PORT ($HOST)"
+  hsh "cd ~; TIMEOUT=$TIMEOUT nohup $HLIVE $RUN $IP $PORT --speed 1 --game \"$GAME\" > $RUN.out 2>&1 < /dev/null &"
+  host_started "$RUN"
 fi
 
 launch
@@ -131,7 +133,7 @@ sleep 8; pull
 put "$OUT/plan-off.txt" LuaUI/Config/bar-perf-plan.txt > /dev/null   # the widget stays off in later games
 kill $CONPID 2>/dev/null
 [ -z "${DEVICE:-}" ] && xcrun simctl terminate "$SIMDEV" "$BUNDLE" 2>/dev/null
-if [ "$MODE" = live ]; then ssh $HOST "pkill -f '[w]rite-dir .*$RUN'"; fi
+if [ "$MODE" = live ]; then hsh "pkill -f '[w]rite-dir .*$RUN'"; host_report "$RUN"; fi
 echo "logs in $OUT"
 echo
 python3 "$HERE/perf-report.py" "$OUT"
