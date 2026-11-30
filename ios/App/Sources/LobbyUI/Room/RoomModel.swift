@@ -1,0 +1,299 @@
+import BarLobby
+import Foundation
+import Observation
+import UIKit
+
+/// What the room screens need from the app. The shell builds one; the harness builds its
+/// own (docs/lobby-design.md, Implementation notes).
+struct RoomEnvironment {
+    var service: LobbyService
+    /// nil until loaded, or when the content host is out of reach.
+    var gameData: () async -> GameData?
+    /// This phone's launch quality tier ("low", "medium", "high"; quality.md).
+    var tier: String
+    /// The player left the room, or was removed from it: back to Home.
+    var onLeave: @MainActor (String) -> Void = { _ in }
+    /// The game is starting: hand it to the engine (EngineLaunch(GameLaunch)).
+    var onGameStarting: @MainActor (GameLaunch) -> Void = { _ in }
+    /// Opens the Chat tab on a conversation (the room's, or a direct one).
+    var openChat: @MainActor (ChatTarget) -> Void = { _ in }
+}
+
+/// The room the player is in, kept current from the lobby's events, and every action
+/// the room and game setup screens take.
+@MainActor @Observable
+final class RoomModel {
+    let env: RoomEnvironment
+
+    private(set) var battle: Battle
+    private(set) var me: User?
+    private(set) var gameData: GameData?
+    /// The room's chat, oldest first; the strip shows the last two.
+    private(set) var chat: [ChatMessage] = []
+    /// A line for the error strip; cleared after a few seconds.
+    var error: String?
+    /// The team builder's choice; nil follows the room.
+    var chosenTeams: Int?
+    var chosenSlots: Int?
+    /// The autohost's name, from the rooms list (a Battle carries only its id).
+    private(set) var founderName: String?
+    private var listening: Task<Void, Never>?
+
+    init(env: RoomEnvironment, battle: Battle) {
+        self.env = env
+        self.battle = battle
+    }
+
+    // MARK: Feed
+
+    func start() {
+        guard listening == nil else { return }
+        let stream = env.service.events()
+        listening = Task { [weak self] in
+            for await e in stream { self?.apply(e) }
+        }
+        Task {
+            me = await env.service.me
+            gameData = await env.gameData()
+            if let h = try? await env.service.history(.battle(battle.id)) { chat = h }
+            founderName = (try? await env.service.battles())?.first { $0.id == battle.id }?.founderName
+        }
+    }
+
+    func stop() { listening?.cancel(); listening = nil }
+
+    private func apply(_ e: LobbyEvent) {
+        switch e {
+        case .battle(let b) where b.id == battle.id: battle = b
+        case .leftBattle(let why):
+            stop()
+            env.onLeave(why)
+        case .chat(let m):
+            if case .battle(let id) = m.target, id == battle.id { chat.append(m) }
+        case .gameStarting(let g): env.onGameStarting(g)
+        default: break
+        }
+    }
+
+    // MARK: What the screens show
+
+    var isBoss: Bool { RoomRules.isBoss(me?.id, battle) }
+    var mine: BattleUser? { me.flatMap { battle.user($0.id) } }
+    var amSpectator: Bool { mine?.isSpectator ?? true }
+    var amReady: Bool { mine?.status.ready ?? false }
+
+    var teams: Int { RoomRules.teamCount(battle, chosen: chosenTeams) }
+    var layout: (teams: [TeamBlock], spectators: [BattleUser]) {
+        RoomRules.layout(battle, teams: chosenTeams, slotsPerTeam: chosenSlots)
+    }
+
+    var map: GameMap? { gameData?.maps.maps.first { $0.name == battle.map } }
+    var options: OptionsState? { gameData.map { OptionsState(data: $0.modOptions, values: battle.modOptions) } }
+    var changedOptions: Int { options?.changed().count ?? 0 }
+
+    var maxUnits: Int {
+        guard let o = options, let opt = o.data.option("maxunits") else { return Pace.defaultUnitCap }
+        return Int(Double(o.value(opt)) ?? Double(Pace.defaultUnitCap))
+    }
+    var speed: SpeedRating { SpeedRating.rate(battle, map: map, maxUnits: maxUnits, tier: env.tier) }
+
+    /// "BarHost3, boss ollie, unranked".
+    var hostLine: String {
+        let host = founderName ?? "Autohost"
+        let bosses = battle.bosses.compactMap { id in battle.user(id)?.user.name ?? (id == me?.id ? me?.name : nil) }
+        var parts = [host]
+        if !bosses.isEmpty { parts.append("boss " + bosses.joined(separator: ", ")) }
+        let ranked = OptionsState.truthy(battle.modOptions["ranked_game"] ?? "0")
+        parts.append(ranked ? "ranked" : "unranked")
+        return parts.joined(separator: ", ")
+    }
+
+    /// "3 v 3" from the human ally teams' sizes.
+    var teamLine: String {
+        layout.teams.filter { $0.pve == nil }.map { "\($0.members.count)" }.joined(separator: " v ")
+    }
+
+    /// Others who are not ready (the boss's Start asks once when there are any).
+    var notReady: [String] {
+        battle.players.filter { !$0.status.ready && $0.id != me?.id }.map(\.user.name)
+    }
+
+    func isMe(_ m: RoomMember) -> Bool { m.user?.id == me?.id }
+    func canMove(_ m: RoomMember) -> Bool { RoomRules.canMove(m, me: me?.id, in: battle) }
+
+    var barb: AIList.Skirmish? { gameData.flatMap(BotRules.barb) }
+    func profileLine(_ bot: BattleBot) -> String? {
+        if bot.shortName == "BARb" { return BotProfile.label(bot.options["profile"] ?? barb?.defaultProfile, ai: barb) }
+        if let ai = gameData?.ais.lua.first(where: { $0.name == bot.shortName }) {
+            if let opt = gameData.flatMap({ BotRules.difficultyOption(ai, $0) }), let o = options {
+                return OptionsState.display(opt, o.value(opt))
+            }
+            return ai.title
+        }
+        return nil
+    }
+
+    func displayName(_ bot: BattleBot) -> String {
+        if RoomRules.isPvE(bot) { return gameData?.ais.lua.first { $0.name == bot.shortName }?.title ?? bot.name }
+        return bot.name
+    }
+
+    func pveTitle(_ shortName: String) -> String {
+        gameData?.ais.lua.first { $0.name == shortName }?.title ?? shortName
+    }
+
+    // MARK: Actions
+
+    func leave() async {
+        await run { try await self.env.service.leaveBattle() }
+    }
+
+    func toggleReady() async {
+        guard var s = mine?.status, s.isPlayer else { return }
+        s.ready.toggle()
+        await run { try await self.env.service.setMyStatus(s, colour: nil) }
+    }
+
+    /// Spectate, or take a seat on the emptiest team.
+    func toggleSpectate() async {
+        guard let m = mine else { return }
+        if m.isSpectator {
+            let target = layout.teams.filter { $0.pve == nil }.max { $0.freeSlots < $1.freeSlots }?.allyTeam ?? 0
+            await move(.user(m), to: target)
+        } else {
+            await move(.user(m), to: nil)
+        }
+    }
+
+    func move(_ m: RoomMember, to allyTeam: Int?) async {
+        guard canMove(m) else { return }
+        if m.status.isPlayer, m.status.allyTeam == allyTeam { return }
+        if !m.status.isPlayer, allyTeam == nil { return }
+        await run { try await RoomRules.applyMove(m, to: allyTeam, in: self.battle, me: self.me?.id, lobby: self.env.service) }
+    }
+
+    func start() async {
+        await run { try await self.env.service.start() }
+    }
+
+    func setMySide(_ side: Int) async {
+        guard var s = mine?.status else { return }
+        s.side = side
+        await run {
+            if self.isBoss, let d = self.gameData {
+                let need = BotRules.neededOptions(side: side, d, in: self.battle)
+                if !need.isEmpty { try await self.env.service.setModOptions(need) }
+            }
+            try await self.env.service.setMyStatus(s, colour: nil)
+        }
+    }
+
+    func setMyColour(_ c: TeamColour) async {
+        guard let s = mine?.status else { return }
+        await run { try await self.env.service.setMyStatus(s, colour: c) }
+    }
+
+    func setHandicap(_ u: BattleUser, _ h: Int) async {
+        var s = u.status
+        s.handicap = max(0, min(100, h))
+        await run {
+            if u.id == self.me?.id { try await self.env.service.setMyStatus(s, colour: nil) }
+            else { try await self.env.service.force(u.user.name, status: s) }
+        }
+    }
+
+    func kick(_ u: BattleUser) async { await run { try await self.env.service.kick(u.user.name) } }
+
+    func addBARb(allyTeam: Int, profile: String, side: Int) async {
+        guard let barb, let d = gameData else { return }
+        await run {
+            let need = BotRules.neededOptions(side: side, d, in: self.battle)
+            if !need.isEmpty { try await self.env.service.setModOptions(need) }
+            _ = try await self.env.service.addBot(shortName: barb.shortName, version: barb.version,
+                                                  options: ["profile": profile],
+                                                  status: BotRules.status(allyTeam: allyTeam, side: side, in: self.battle))
+        }
+    }
+
+    func addLuaAI(_ ai: AIList.LuaAI, allyTeam: Int) async {
+        await run {
+            _ = try await self.env.service.addBot(shortName: ai.name, version: nil, options: [:],
+                                                  status: BotRules.status(allyTeam: allyTeam, side: 0, in: self.battle))
+        }
+    }
+
+    func addPvE(_ ai: AIList.LuaAI, difficulty: String?) async {
+        guard let d = gameData else { return }
+        await run { try await BotRules.addPvE(ai, difficulty: difficulty, teams: self.teams, in: self.battle, d,
+                                              lobby: self.env.service) }
+    }
+
+    func removeBot(_ bot: BattleBot) async { await run { try await self.env.service.removeBot(name: bot.name) } }
+
+    func updateBot(_ bot: BattleBot) async {
+        await run {
+            if let d = self.gameData {
+                let need = BotRules.neededOptions(side: bot.status.side, d, in: self.battle)
+                if !need.isEmpty, self.isBoss { try await self.env.service.setModOptions(need) }
+            }
+            try await self.env.service.updateBot(bot)
+        }
+    }
+
+    func setMap(_ m: GameMap) async {
+        await run {
+            try await self.env.service.setMap(m.name)
+            try await StartBoxes.apply(StartBoxes.forTeams(self.teams, map: m), over: self.battle.startBoxes,
+                                       lobby: self.env.service)
+        }
+    }
+
+    /// Sends only what differs from what the room has.
+    func setOptions(_ values: [String: String]) async {
+        let diff = values.filter { k, v in battle.modOptions[k] != v }
+        guard !diff.isEmpty else { return }
+        await run { try await self.env.service.setModOptions(diff) }
+    }
+
+    /// The team builder: ally teams, seats, start boxes from the map's set.
+    func setTeams(_ n: Int, slots: Int) async {
+        chosenTeams = n
+        chosenSlots = slots
+        let boxes = StartBoxes.forTeams(n, map: map)
+        let pve = Set(battle.bots.filter(RoomRules.isPvE).map(\.status.allyTeam))
+        await run {
+            try await StartBoxes.apply(boxes, over: self.battle.startBoxes.filter { !pve.contains($0.key) },
+                                       lobby: self.env.service)
+            // Anyone left on a team that no longer exists goes to the last one.
+            for block in self.layout.teams where block.pve == nil && block.allyTeam >= n {
+                for m in block.members { try await RoomRules.applyMove(m, to: n - 1, in: self.battle, me: self.me?.id,
+                                                                     lobby: self.env.service) }
+            }
+        }
+    }
+
+    func balance() async {
+        await run { try await BotRules.balance(self.battle, teams: self.teams, me: self.me?.id, lobby: self.env.service) }
+    }
+
+    func fill(profile: String) async {
+        guard let d = gameData else { return }
+        let slots = chosenSlots ?? layout.teams.first?.slots ?? 1
+        await run { try await BotRules.fill(self.battle, teams: self.teams, slots: slots, profile: profile, d,
+                                            lobby: self.env.service) }
+    }
+
+    func addFriend(_ u: User) async { await run { try await self.env.service.addFriend(name: u.name) } }
+
+    private func run(_ body: @escaping @MainActor () async throws -> Void) async {
+        do { try await body() } catch {
+            self.error = (error as? LobbyError)?.description ?? "\(error)"
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+            let shown = self.error
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                if self?.error == shown { self?.error = nil }
+            }
+        }
+    }
+}
