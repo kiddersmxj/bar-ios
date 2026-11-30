@@ -1,0 +1,41 @@
+stash@{0}: WIP on (no branch): 89f53879 shared patches
+diff --git a/rts/Net/Protocol/NetProtocol.cpp b/rts/Net/Protocol/NetProtocol.cpp
+index 3e4f676d..c09a5a01 100644
+--- a/rts/Net/Protocol/NetProtocol.cpp
++++ b/rts/Net/Protocol/NetProtocol.cpp
+@@ -42,6 +42,22 @@ CNetProtocol::~CNetProtocol()
+ 	// the server cleans up its corresponding connection to the
+ 	// client
+ 	Send(CBaseNetProtocol::Get().SendQuit(__func__));
++
++	// The quit is a reliable chunk, delivered in order: if any chunk before it was
++	// lost, the server cannot read the quit until that one is resent, and closing
++	// at once leaves it waiting for its timeout with the player still counted in
++	// (seen on a phone over a lossy link). So stay up to 1.5 s for the acks.
++	if (auto* udp = dynamic_cast<netcode::UDPConnection*>(serverConnPtr); udp != nullptr) {
++		udp->Flush(true);
++		const spring_time end = spring_gettime() + spring_msecs(1500);
++
++		while (udp->AwaitingAcks() && spring_gettime() < end) {
++			spring_sleep(spring_msecs(10));
++			udp->Update();
++		}
++		if (udp->AwaitingAcks())
++			LOG_L(L_WARNING, "[NetProto::%s] quit not acknowledged by the server within 1.5 s", __func__);
++	}
+ 	Close(true);
+ 
+ 	LOG("[NetProto::%s] %s",__func__, serverConnPtr->Statistics().c_str());
+diff --git a/rts/System/Net/UDPConnection.h b/rts/System/Net/UDPConnection.h
+index efd39867..a43b83ac 100644
+--- a/rts/System/Net/UDPConnection.h
++++ b/rts/System/Net/UDPConnection.h
+@@ -103,6 +103,8 @@ public:
+ 	/// true when the other end keeps sending but has acknowledged nothing of
+ 	/// ours for ONE_WAY_SECS: our packets no longer reach it
+ 	bool OneWay() const;
++	/// still open and waiting for the other end to acknowledge chunks we sent
++	bool AwaitingAcks() const { return !closed && !muted && !unackedChunks.empty(); }
+ 	static constexpr int ONE_WAY_SECS = 20;
+ 
+ 	void ReconnectTo(CConnection& conn) override;
