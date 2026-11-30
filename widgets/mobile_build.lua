@@ -177,8 +177,33 @@ end
 --------------------------------------------------------------------------------
 -- the grid's content
 
+-- Before the game starts there are no units: the grid is the start unit's (BAR's pregame
+-- build, gui_pregame_build.lua), and placements go into that widget's queue, which BAR
+-- hands to the commander at the start.
+local function pregameBuild()
+	if Spring.GetGameFrame() > 0 or Spring.GetSpectatingState() then
+		return nil
+	end
+	return WG["pregame-build"]
+end
+
+local function pregameStartDef()
+	local pb = pregameBuild()
+	if not pb then
+		return nil
+	end
+	local def = Spring.GetTeamRulesParam(Spring.GetMyTeamID(), "startUnit")
+	return def and UnitDefs[def] and def or nil
+end
+
 local function refreshEnabled()
 	enabled = {}
+	local start = pregameStartDef()
+	if start and builderDefID == start then
+		for _, b in ipairs(UnitDefs[start].buildOptions or {}) do
+			enabled[b] = true
+		end
+	end
 	for _, d in ipairs(spGetActiveCmdDescs() or {}) do
 		if d.id < 0 and not d.disabled then
 			enabled[-d.id] = true
@@ -194,6 +219,15 @@ end
 
 local function refreshQueued()
 	queued, queuedRects = {}, {}
+	local pb = pregameBuild()
+	if pb and #builders == 0 then
+		for _, q in ipairs(pb.getBuildQueue() or {}) do
+			if q[1] and q[1] > 0 then
+				queued[q[1]] = (queued[q[1]] or 0) + 1
+			end
+		end
+		return
+	end
 	for i = 1, math.min(#builders, 12) do
 		for _, c in ipairs(spGetUnitCommands(builders[i], 60) or {}) do
 			if c.id < 0 then
@@ -382,7 +416,45 @@ end
 -- orders
 
 -- queue the valid ones of pts with the armed builders; returns how many were queued
+local function pregameOrder(pb, udid, pts)
+	-- always added (no selection, so no Queue button yet); First puts it in front
+	local q = pb.getBuildQueue() or {}
+	local n = 0
+	for _, p in ipairs(pts) do
+		if p.valid then
+			n = n + 1
+			local item = { udid, p.x, p.y, p.z, p.facing or 0 }
+			if frontOfQueue() then
+				table.insert(q, n, item)
+			else
+				q[#q + 1] = item
+			end
+		end
+	end
+	pb.setBuildQueue(q)
+	if pb.forceRefresh then
+		pb.forceRefresh()
+	end
+	return n
+end
+
 local function order(udid, pts)
+	local pb = pregameBuild()
+	if pb and #builders == 0 then
+		local n = pregameOrder(pb, udid, pts)
+		if n > 0 then
+			sound("add")
+			haptic("success")
+			first = false
+			if WG.mobileQueue and WG.mobileQueue.clearFirst then
+				WG.mobileQueue.clearFirst()
+			end
+			refreshQueued()
+		else
+			haptic("error")
+		end
+		return n
+	end
 	local units = buildersFor(udid)
 	if #units == 0 then
 		return 0
@@ -854,6 +926,9 @@ local function refreshSelection()
 		end
 	end
 	local def = builders[1] and spGetUnitDefID(builders[1])
+	if not def then
+		def = pregameStartDef()
+	end
 	disarm()
 	first = false
 	if def ~= builderDefID then
@@ -1144,6 +1219,10 @@ function widget:Update()
 	end
 	if t > nextRefresh then
 		nextRefresh = t + 0.25
+		-- pregame: the start unit can change (faction pick) and the game can start
+		if #builders == 0 and builderDefID ~= pregameStartDef() and not armedDefID then
+			refreshSelection()
+		end
 		if builderDefID then
 			refreshEnabled()
 			refreshQueued()
