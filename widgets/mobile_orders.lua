@@ -1159,9 +1159,9 @@ function widget:Initialize()
 				end
 			end
 		end,
-		moreCell = function(name)
+		moreCell = function(idOrName)
 			for _, c in ipairs(more) do
-				if c.d.name == name or (c.d.params and c.d.type == CMDTYPE.ICON_MODE and c.d.name == name) then
+				if c.d.id == idOrName or c.d.name == idOrName then
 					return centreOf(c)
 				end
 			end

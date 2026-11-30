@@ -1,0 +1,307 @@
+-- Live test of Mobile Orders and Mobile Selection (not shipped). A user widget: copy it
+-- to <write dir>/LuaUI/Widgets/ and start a BAR Mobile skirmish (one human player,
+-- Armada) at the phone's view. It gives units with cheats, plays touches through
+-- /touchsim (and the UI kit's pointer for a long hold), checks the result through
+-- the Lua API, takes screenshots, logs [orderstest] PASS or FAIL lines and quits.
+-- Docs: docs/mobile-ui-design.md, docs/touch-controls.md (Testing).
+
+function widget:GetInfo()
+	return { name = "Mobile Orders Test", desc = "", author = "test", layer = 0, enabled = true }
+end
+
+local t0, co
+local waitUntil = 0
+local pass, fail = 0, 0
+local unitCmds = {} -- unitID -> list of cmdIDs given since the last reset
+
+local function now()
+	return Spring.DiffTimers(Spring.GetTimer(), t0)
+end
+
+local function log(fmt, ...)
+	Spring.Echo("[orderstest] " .. string.format(fmt, ...))
+end
+
+local function check(name, ok, detail)
+	if ok then pass = pass + 1 else fail = fail + 1 end
+	log("%s %s%s", ok and "PASS" or "FAIL", name, detail and (": " .. detail) or "")
+end
+
+local function wait(s)
+	waitUntil = now() + s
+	coroutine.yield()
+end
+
+local function shot(name)
+	log("shot %s", name)
+	Spring.SendCommands("screenshot png")
+	wait(0.4)
+end
+
+local function sim(name, fx, fy, secs)
+	if not fx then
+		log("FAIL no point for %s", name)
+		fail = fail + 1
+		return
+	end
+	Spring.SendCommands(string.format("touchsim %s %.4f %.4f", name, fx, fy))
+	wait(secs or 0.8)
+end
+
+local function orders()
+	return WG.mobileOrders
+end
+
+local function strip()
+	return WG.mobileSelection
+end
+
+function widget:UnitCommand(unitID, unitDefID, unitTeam, cmdID, cmdParams)
+	local l = unitCmds[unitID] or {}
+	l[#l + 1] = { id = cmdID, n = #cmdParams }
+	unitCmds[unitID] = l
+end
+
+local function gotCmd(u, id, nParams)
+	for _, c in ipairs(unitCmds[u] or {}) do
+		if c.id == id and (not nParams or c.n == nParams) then
+			return true
+		end
+	end
+	return false
+end
+
+local function countCmds(u, id)
+	local n = 0
+	for _, c in ipairs(Spring.GetUnitCommands(u, -1) or {}) do
+		if c.id == id then
+			n = n + 1
+		end
+	end
+	return n
+end
+
+local function queued(fac, udid)
+	local n = 0
+	for _, e in ipairs(Spring.GetFullBuildQueue(fac) or {}) do
+		n = n + (e[udid] or 0)
+	end
+	return n
+end
+
+local function sameSet(a, b)
+	if #a ~= #b then
+		return false
+	end
+	local s = {}
+	for _, u in ipairs(a) do s[u] = true end
+	for _, u in ipairs(b) do
+		if not s[u] then return false end
+	end
+	return true
+end
+
+local function list(t)
+	local out = {}
+	for _, v in ipairs(t or {}) do out[#out + 1] = tostring(v) end
+	return table.concat(out, " ")
+end
+
+local function run()
+	local com
+	while not com do
+		wait(1)
+		for _, u in ipairs(Spring.GetTeamUnits(Spring.GetMyTeamID()) or {}) do
+			local ud = UnitDefs[Spring.GetUnitDefID(u)]
+			if ud and ud.customParams and ud.customParams.iscommander then
+				com = u
+			end
+		end
+	end
+	wait(3)
+	local cx, cy, cz = Spring.GetUnitPosition(com)
+	Spring.SetCameraTarget(cx + 150, cy, cz + 150, 0)
+	Spring.SendCommands("cheat 1")
+	wait(0.3)
+	Spring.SendCommands(string.format("give 6 armpw @%d,%d,%d", cx + 250, cy, cz - 80))
+	Spring.SendCommands(string.format("give 2 armck @%d,%d,%d", cx - 150, cy, cz + 250))
+	Spring.SendCommands(string.format("give 1 armlab @%d,%d,%d", cx + 380, cy, cz + 320))
+	Spring.SendCommands("cheat 0")
+	wait(3)
+	local pawns, cks, lab = {}, {}, nil
+	for _, u in ipairs(Spring.GetTeamUnits(Spring.GetMyTeamID())) do
+		local name = UnitDefs[Spring.GetUnitDefID(u)].name
+		if name == "armpw" then pawns[#pawns + 1] = u
+		elseif name == "armck" then cks[#cks + 1] = u
+		elseif name == "armlab" then lab = u end
+	end
+	log("gave %d armpw, %d armck, lab %s; kit %s gestures %s", #pawns, #cks, tostring(lab),
+		tostring(WG.barMobileUI ~= nil), tostring(WG.touchGestures ~= nil))
+	for _, u in ipairs(pawns) do Spring.SetUnitGroup(u, 1) end
+	for _, u in ipairs(cks) do Spring.SetUnitGroup(u, 2) end
+	Spring.SelectUnitArray({})
+	wait(0.5)
+
+	-- 1 nothing selected: groups 1, 2 and an empty 3
+	local cells = strip() and strip().cells() or {}
+	local kinds = {}
+	for _, c in ipairs(cells) do kinds[#kinds + 1] = c.kind .. (c.gid or "") end
+	check("groups strip with nothing selected", table.concat(kinds, ",") == "group1,group2,store3", table.concat(kinds, ","))
+	check("no column with nothing selected", #orders().shown() == 0)
+	shot("none")
+
+	-- 2 a group chip selects its units
+	sim("tap", strip().cell("group", 1))
+	check("group 1 chip selects the pawns", sameSet(Spring.GetSelectedUnits(), pawns))
+
+	-- 3 the army column
+	check("army column", list(orders().shown()) == "queue Fight Move Attack stop more", list(orders().shown()))
+	check("Queue starts red for army", WG.mobileQueue.on() == false)
+
+	-- 4 Fight armed, then a drawn line: every pawn gets Fight, one shot disarms
+	sim("tap", orders().button("Fight"))
+	check("Fight armed", orders().armed() == CMD.FIGHT)
+	local b = WG.barMobileUI.currentBanner and WG.barMobileUI.currentBanner()
+	check("banner names Fight", b and b[1] and b[1][1] == "Fight", b and b[1] and b[1][1])
+	unitCmds = {}
+	Spring.SendCommands("touchsim draw 0.35 0.55")
+	wait(0.25)
+	shot("fight-line")
+	wait(0.6)
+	local n = 0
+	for _, u in ipairs(pawns) do if gotCmd(u, CMD.FIGHT) then n = n + 1 end end
+	check("line gives Fight to all 6", n == #pawns, n .. " of " .. #pawns)
+	local tx = {}
+	local distinct = 0
+	for _, u in ipairs(pawns) do
+		local c = (Spring.GetUnitCommands(u, 1) or {})[1]
+		if c and c.params[1] then
+			local k = math.floor(c.params[1]) .. ":" .. math.floor(c.params[3])
+			if not tx[k] then distinct = distinct + 1 end
+			tx[k] = true
+		end
+	end
+	check("formation: 6 distinct points", distinct == #pawns, tostring(distinct))
+	check("one shot: Fight disarmed after the line", orders().armed() == nil)
+	shot("fight-after")
+
+	-- 5 Attack held: locked; a circle gives area attack and it stays armed
+	sim("long", orders().button("Attack"), nil, 1.0)
+	check("held Attack is armed and locked", orders().armed() == CMD.ATTACK and orders().locked())
+	unitCmds = {}
+	Spring.SendCommands("touchsim draw 0.40 0.45")
+	wait(0.25)
+	shot("attack-circle")
+	wait(0.6)
+	n = 0
+	for _, u in ipairs(pawns) do if gotCmd(u, CMD.ATTACK, 4) then n = n + 1 end end
+	check("circle gives area Attack (4 params)", n == #pawns, n .. " of " .. #pawns)
+	check("locked Attack still armed after the order", orders().armed() == CMD.ATTACK)
+	sim("tap", orders().button("Attack"))
+	check("tap on the white button disarms", orders().armed() == nil)
+
+	-- 6 Queue: Move to A replaces, Queue green, Move to B adds
+	sim("tap", orders().button("stop"))
+	sim("tap", orders().button("Move"))
+	sim("tap", 0.45, 0.6)
+	sim("tap", orders().button("queue"))
+	check("Queue latched green", WG.mobileQueue.on() == true)
+	sim("tap", orders().button("Move"))
+	sim("tap", 0.55, 0.6)
+	check("Move with Queue green adds (2 moves)", countCmds(pawns[1], CMD.MOVE) == 2, tostring(countCmds(pawns[1], CMD.MOVE)))
+	shot("queue-green")
+
+	-- 7 More: fire state cycles
+	sim("tap", orders().button("more"))
+	check("More opens", orders().moreOpen())
+	local fs0 = Spring.GetUnitStates(pawns[1]).firestate
+	shot("more")
+	sim("tap", orders().moreCell(CMD.FIRE_STATE))
+	local fs1 = Spring.GetUnitStates(pawns[1]).firestate
+	check("fire state cycles from More", fs0 ~= fs1, fs0 .. " to " .. fs1)
+	sim("tap", orders().button("more"))
+
+	-- 8 cards: tap keeps a type, hold drops one
+	local mixed = {}
+	for _, u in ipairs(pawns) do mixed[#mixed + 1] = u end
+	for _, u in ipairs(cks) do mixed[#mixed + 1] = u end
+	Spring.SelectUnitArray(mixed)
+	wait(0.5)
+	check("mixed column", list(orders().shown()) == "queue Fight Move Reclaim stop more", list(orders().shown()))
+	shot("cards")
+	sim("tap", strip().cell("card", UnitDefNames.armck.id))
+	check("tap card keeps only constructors", sameSet(Spring.GetSelectedUnits(), cks))
+	check("builder column, Queue green", list(orders().shown()) == "queue Reclaim Repair stop more"
+		and WG.mobileQueue.on() == true, list(orders().shown()))
+	Spring.SelectUnitArray(mixed)
+	wait(0.5)
+	sim("long", strip().cell("card", UnitDefNames.armpw.id), nil, 1.0)
+	check("hold card drops the pawns", sameSet(Spring.GetSelectedUnits(), cks))
+	Spring.SelectUnitArray(mixed)
+	wait(0.5)
+	sim("tap", strip().cell("store", 3))
+	check("+ 3 stores the selection as group 3", #(Spring.GetGroupUnits(3) or {}) == #mixed)
+
+	-- 9 factory: +1, +5, +20, repeat on, remove, rally
+	Spring.SelectUnitArray({ lab })
+	wait(0.6)
+	check("factory column", list(orders().shown()) == "queue repeat Fight stop more", list(orders().shown()))
+	local st = Spring.GetUnitStates(lab)
+	check("new factory starts on repeat", st and st["repeat"] == true)
+	local ck, pw = UnitDefNames.armck.id, UnitDefNames.armpw.id
+	sim("tap", orders().factoryCell(ck))
+	check("tap +1", queued(lab, ck) == 1, tostring(queued(lab, ck)))
+	sim("long", orders().factoryCell(pw), nil, 1.0)
+	check("hold +5", queued(lab, pw) == 5, tostring(queued(lab, pw)))
+	local fx, fy = orders().factoryCell(pw)
+	local vsx, vsy = Spring.GetViewGeometry()
+	WG.barMobileUI.pointerDown(fx * vsx, fy * vsy, "test")
+	wait(1.5)
+	WG.barMobileUI.pointerUp(fx * vsx, fy * vsy, "test")
+	wait(0.3)
+	check("hold longer +20", queued(lab, pw) == 25, tostring(queued(lab, pw)))
+	check("repeat icon on the queue segment", strip().repeating())
+	shot("factory")
+	sim("tap", strip().cell("queued", pw))
+	check("tap a queue cell removes one", queued(lab, pw) == 24, tostring(queued(lab, pw)))
+	sim("long", strip().cell("queued", ck), nil, 1.0)
+	check("hold a queue cell removes all", queued(lab, ck) == 0, tostring(queued(lab, ck)))
+	unitCmds = {}
+	sim("tap", 0.4, 0.55)
+	check("tap ground with the factory: rally (move)", gotCmd(lab, CMD.MOVE), list((function()
+		local o = {}
+		for _, c in ipairs(unitCmds[lab] or {}) do o[#o + 1] = c.id end
+		return o
+	end)()))
+	shot("factory-rally")
+
+	Spring.SelectUnitArray({})
+	wait(0.5)
+	shot("groups")
+	log("done: %d pass, %d fail", pass, fail)
+	wait(1)
+	Spring.SendCommands("quitforce")
+end
+
+function widget:Initialize()
+	t0 = Spring.GetTimer()
+	co = coroutine.create(run)
+	log("loaded")
+end
+
+function widget:Update()
+	if not co or now() < waitUntil then
+		return
+	end
+	if Spring.GetGameFrame() < 1 then
+		return
+	end
+	local ok, err = coroutine.resume(co)
+	if not ok then
+		log("FAIL error: %s", tostring(err))
+		co = nil
+		Spring.SendCommands("quitforce")
+	elseif coroutine.status(co) == "dead" then
+		co = nil
+	end
+end
