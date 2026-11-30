@@ -28,8 +28,11 @@ local function hud()
 	return WG.mobileHud
 end
 
-local function tap(name, kind)
+-- dx: a few pixels off, so a second tap on the same control is not the same command
+-- text (the engine drops an identical action sent again so soon: seen 2026-11-30)
+local function tap(name, kind, dx)
 	local x, y = hud().button(name)
+	x = x and (x + (dx or 0))
 	if not x then
 		log("no control " .. name)
 		return
@@ -84,10 +87,15 @@ local steps = {
 	{ 10.1, function()
 		check("a tap on metal shows BAR's metal info", hud().infoShown() == "metal")
 		shot("info-metal")
-		tap("metal")
 	end },
+	-- a screenshot stalls the next frames: the tap goes in a step of its own
 	{ 10.4, function()
+		tap("metal", nil, 3)
+	end },
+	{ 10.55, function()
 		check("a second tap closes it", hud().infoShown() == nil)
+	end },
+	{ 10.6, function()
 		tap("menu")
 	end },
 	{ 11, function()
