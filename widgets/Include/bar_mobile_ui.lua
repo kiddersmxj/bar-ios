@@ -116,7 +116,12 @@ M.HOLD_TIME = 0.4
 M.DRAG_POINTS = 10
 
 local floor, max, min = math.floor, math.max, math.min
-local osClock = os.clock
+-- wall clock seconds (os.clock is CPU time, which runs fast on a busy multi-threaded engine)
+local timerStart = Spring.GetTimer()
+local function osClock()
+	return Spring.DiffTimers(Spring.GetTimer(), timerStart)
+end
+M.now = osClock
 
 --------------------------------------------------------------------------------
 -- units

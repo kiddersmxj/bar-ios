@@ -3,9 +3,6 @@
 --   luajit widgets/tests/bar_mobile_ui_test.lua
 
 local clock = 0
-os.clock = function()
-	return clock
-end
 LUAUI_DIRNAME = "widgets/"
 WG = {}
 VFS = {
@@ -27,6 +24,12 @@ Spring = {
 		return d
 	end,
 	Echo = print,
+	GetTimer = function()
+		return clock
+	end,
+	DiffTimers = function(a, b)
+		return a - b
+	end,
 	PlaySoundFile = function() end,
 }
 

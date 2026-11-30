@@ -84,7 +84,7 @@ local cursorCheckAt = 0
 local readoutsOffAt
 
 local function now()
-	return os.clock()
+	return ui.now()
 end
 
 --------------------------------------------------------------------------------
@@ -523,7 +523,7 @@ local function menuLayout()
 end
 
 local function openMenu()
-	menu = { page = "main" }
+	menu = { page = "main", changedAt = now() }
 	ui.sound("click")
 end
 
@@ -675,10 +675,19 @@ local function registerPanels()
 			menuPressed = c and c.item.id .. (c.item.speed or "")
 		end,
 		tap = function(x, y)
+			-- a doubled tap (an app build with SDL's touch mouse sends some) must not act
+			-- on the page the first one opened
+			if now() - (menu.changedAt or 0) < 0.3 then
+				return
+			end
 			local m = menuLayout()
 			local c = cellAt(m.cells, x, y)
 			if c then
+				local page = menu.page
 				menuAction(c.item)
+				if menu and menu.page ~= page then
+					menu.changedAt = now()
+				end
 			end
 		end,
 		release = function()
