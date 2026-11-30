@@ -81,6 +81,8 @@
 --   ui.text(s, x, y, sizePt, { font = 1|2, color, align = "l"|"c"|"r", vcenter })
 --   ui.textWidth(s, sizePt, font) -> pixels
 --   ui.glow(x0, y0, x1, y1, color, sizePt)  soft outer glow (idle alert, selected)
+--   ui.cached(key, sig, fn) draw fn through a display list kept per key, rebuilt when
+--     the sig string changes (panel backgrounds); ui.uncache(key)
 --
 -- LOOKS AND SOUNDS
 --   ui.color.gold, .white, .stop, .income, .expense, .storage, .metal, .energy,
@@ -210,7 +212,7 @@ function M.sound(kind)
 end
 
 function M.haptic(kind)
-	if Spring.TouchHaptic then
+	if Spring.TouchHaptic and Spring.GetConfigInt("TouchHaptics", 1) == 1 then
 		Spring.TouchHaptic(kind or "light")
 	end
 end
@@ -335,6 +337,30 @@ function M.panel(x0, y0, x1, y1, opts)
 	end
 end
 
+-- Draw through a display list kept per key, rebuilt when sig changes. For backgrounds that
+-- only move on a layout change (FlowUI elements are many small quads):
+--   ui.cached("rail.bg", x0 .. ":" .. y0, function() ui.panel(...) end)
+local lists = {}
+function M.cached(key, sig, fn)
+	local l = lists[key]
+	if not l or l.sig ~= sig then
+		if l then
+			gl.DeleteList(l.list)
+		end
+		l = { sig = sig, list = gl.CreateList(fn) }
+		lists[key] = l
+	end
+	gl.CallList(l.list)
+end
+
+function M.uncache(key)
+	local l = lists[key]
+	if l then
+		gl.DeleteList(l.list)
+		lists[key] = nil
+	end
+end
+
 -- soft outer glow: a few widening chamfered rings, fading out
 function M.glow(x0, y0, x1, y1, color, sizePt)
 	local s = M.pt(sizePt or 6)
@@ -408,7 +434,7 @@ function M.button(x0, y0, x1, y1, opts)
 			-- rim, then darken inside (ordermenu without the GUI shader)
 			f.Draw.RectRound(x0, y0, x1, y1, (x1 - x0) * 0.04, c[1], c[2], c[3], c[4], { 0.33, 0.33, 0.33, 0.3 }, { 1, 1, 1, 0.3 })
 			if opts.danger then
-				c1, c2 = { 0.28, 0.05, 0.05, 0.9 }, { 0.42, 0.12, 0.12, 0.9 }
+				c1, c2 = { 0.16, 0.05, 0.06, 0.9 }, { 0.3, 0.12, 0.13, 0.9 }
 			elseif state == "lit" then
 				c1, c2 = { 0.35, 0.28, 0.05, 0.9 }, { 0.55, 0.45, 0.12, 0.9 }
 			else
@@ -477,6 +503,10 @@ function M.unitCell(x0, y0, x1, y1, opts)
 		gl.TexRect(x0, y0, x1, y1)
 		gl.Texture(false)
 	end
+	if opts.dim then
+		gl.Color(0.05, 0.05, 0.05, 0.55)
+		gl.Rect(x0, y0, x1, y1)
+	end
 	if opts.selected then
 		local s = M.color.selected
 		gl.Color(s[1], s[2], s[3], s[4])
@@ -508,7 +538,7 @@ function M.unitCell(x0, y0, x1, y1, opts)
 		end
 	end
 	if opts.count then
-		M.text(tostring(opts.count), x1 - M.pt(3), y0 + M.pt(9), 14, { font = 1, align = "r" })
+		M.text(tostring(opts.count), x1 - M.pt(3), y0 + M.pt(9), 15, { font = 2, align = "r" })
 	end
 	gl.Color(1, 1, 1, 1)
 end

@@ -1,58 +1,53 @@
--- BAR's HUD laid out for a phone held in landscape.
+-- BAR Mobile's HUD frame for a phone held in landscape (design v2, docs/mobile-ui-design.md).
 --
--- Works with BAR's own widgets and the BAR Mobile copies of a few of them, which
--- read the safe area from Include/mobile_safe.lua. This widget adds what BAR has
--- no switch for:
---   * Chat folds into a Chat button with an unread count. Tap opens the chat
---     lines (BAR's chat widget, WG.chat.setHide), tap again folds it.
---   * The player list folds into a Players button, under the Chat one. Tap
---     brings back BAR's list, its clock line and music bar; tap again folds them.
---   * The build menu is a drawer (the BAR Mobile grid menu asks
---     WG.mobileHud.buildMenuOpen): it slides up when a builder or factory is
---     selected and goes down when none is; the Build touch button lowers and
---     raises it in between, to clear the map.
---   * BAR's minimap is made smaller (MinimapMaxHeight); the BAR Mobile copy of
---     gui_minimap.lua places it in the safe area. If the PIP minimap runs instead
---     (phone_widget_set.lua keeps it off), it is placed through its own
---     WG.minimap.setExternalFrame.
---   * The engine's clock, speed and fps readouts (top right corner) are off.
---   * The mouse cursor is hidden: on a touch screen it only marks where the
---     last finger lifted.
---   * TouchNotchMask 1 (island on the left) or 2 (right) draws the iPhone 15's
---     Dynamic Island, rounded corners and home indicator over everything, so a
---     desktop test shows what the phone would hide.
+-- Draws with the BAR Mobile UI kit (Include/bar_mobile_ui.lua) and owns:
+--   * The top bar: BAR's slanted resource bar look, hanging from the top edge. Metal and
+--     energy (stored over a bar, storage, income green, spend red), wind, game speed
+--     (games against AI only) and Menu, with an unread chat count on Menu.
+--   * The minimap, top left in the safe area (BAR's Minimap widget, given a frame).
+--   * The rail under the minimap: Commander, Idle builders (count, gold alert), Army,
+--     Factories. Tap and hold as in the design's rail table.
+--   * The banner: one line under the top bar; any widget sets it through the kit.
+--   * The game menu: speed row (against AI), Resume, Players, Chat, Settings, Resign,
+--     Leave. Resign and Leave ask once more. No explanation lines (2026-11-30).
+--   * Chat and the player list folded; the menu's Chat and Players open them.
+--   * The cursor hidden, the engine's clock, speed and fps readouts off.
+--   * TouchNotchMask 1 (island left) or 2 (right) draws the iPhone 15's island, rounded
+--     corners and home indicator over everything, for desktop tests.
 --
--- TouchHUD 0 turns all of it off. Sizes and the reasons: docs/touch-controls.md,
--- Phone layout.
+-- BAR's Top Bar, Top Bar Buttons, Idle Builders and unit Info panel are replaced (BAR's
+-- `replaces`): this frame and the selection strip do their jobs. TouchHUD 0 turns all of
+-- it off.
 
 local widget = widget ---@type Widget
 
 function widget:GetInfo()
 	return {
 		name = "Mobile HUD",
-		desc = "Phone layout: folds chat and the player list into buttons, makes the build menu a drawer, hides the cursor",
+		desc = "Phone frame: BAR style top bar, minimap, rail of commander, idle builders, army, factories, game menu",
 		author = "kiddersmxj",
-		date = "2026-11-29",
+		date = "2026-11-30",
 		license = "GNU GPL, v2 or later",
-		layer = -1999997, -- input before BAR's panels, just behind the touch buttons
+		layer = -1999997, -- input before BAR's panels
 		enabled = true,
 		handler = true, -- the real widget handler: folding the player list switches widgets
-
+		replaces = { "Top Bar", "Top Bar Buttons", "Idle Builders", "Info" },
 	}
 end
 
+local ui = VFS.Include(LUAUI_DIRNAME .. "Include/bar_mobile_ui.lua")
 local mobileSafe = VFS.Include(LUAUI_DIRNAME .. "Include/mobile_safe.lua")
 
 local spGetConfigInt = Spring.GetConfigInt
 local spGetSelectedUnits = Spring.GetSelectedUnits
 local spGetUnitDefID = Spring.GetUnitDefID
+local spGetUnitPosition = Spring.GetUnitPosition
+local spGetTeamResources = Spring.GetTeamResources
+local spGetMyTeamID = Spring.GetMyTeamID
+local floor, max, min = math.floor, math.max, math.min
 
--- folded with the player list; BAR's list and the clock line that stacks on it.
--- (Player-TV is kept off on the phone by phone_widget_set.lua.)
 local PLAYER_WIDGETS = { "AdvPlayersList", "AdvPlayersList Game Info" }
 
--- every cursor file BAR and its gadgets load (luaui/widgets/gui_cursor.lua and
--- the cursor gadgets); each is swapped for a transparent one
 local CURSORS = {
 	"cursornormal", "uiresizev", "uiresizeh", "uiresized1", "uiresized2", "uimove",
 	"cursorareaattack", "cursorattack", "cursorbuildbad", "cursorbuildgood",
@@ -64,40 +59,61 @@ local CURSORS = {
 }
 local BLANK_CURSOR = "mobileblank" -- anims/mobileblank_0.png in the archive
 
--- Bump when the once-per-write-dir defaults change, so they apply again.
-local DEFAULTS_VERSION = 1
+local IMG = {
+	metal = "LuaUI/Images/metal.png",
+	energy = "LuaUI/Images/energy.png",
+	wind = "LuaUI/Images/wind-blades.png",
+	pause = "LuaUI/Images/music/pause.png",
+	play = "LuaUI/Images/music/play.png",
+}
+
+local DEFAULTS_VERSION = 2
 
 local enabled = spGetConfigInt("TouchHUD", 1) == 1
 local hideCursor = spGetConfigInt("TouchHideCursor", 1) == 1
 
 local vsx, vsy = Spring.GetViewGeometry()
-local safe = mobileSafe.get()
-
--- state kept in the widget config
 local appliedVersion = 0
 
--- state for this game: every game starts with chat and the player list folded
 local playersOpen = false
 local chatOpen = false
 local unread = 0
 local buildOpen = false
-local buttons = {}
-local pressed, pressedAt
-local cursorCheckAt = 0
 local started = false
+local cursorCheckAt = 0
+local readoutsOffAt
 
 local function now()
 	return os.clock()
 end
 
 --------------------------------------------------------------------------------
--- player list
+-- the game: who we play against
 
--- The engine's own clock, speed and fps readouts sit in the top right corner, under
--- the rounded corner and the menu button. BAR's Game Info turns them off while it runs
--- and back on when it stops, which folding the list does; so they go off again just
--- after (widget switches are queued). The app shows fps already.
-local readoutsOffAt
+local vsAI = false
+local aiName
+local function readGame()
+	local humans = 0
+	for _, pid in ipairs(Spring.GetPlayerList() or {}) do
+		local _, _, spec = Spring.GetPlayerInfo(pid, false)
+		if not spec then
+			humans = humans + 1
+		end
+	end
+	aiName = nil
+	for _, tid in ipairs(Spring.GetTeamList() or {}) do
+		local _, _, _, isAI = Spring.GetTeamInfo(tid, false)
+		if isAI then
+			local _, name, _, shortName = Spring.GetAIInfo(tid)
+			aiName = aiName or shortName or name
+		end
+	end
+	-- pause and speed only against AI with one person playing (design: Top bar)
+	vsAI = aiName ~= nil and humans <= 1
+end
+
+--------------------------------------------------------------------------------
+-- player list and chat (folded; the menu opens them)
 
 local function setPlayers(open)
 	playersOpen = open
@@ -109,14 +125,10 @@ local function setPlayers(open)
 			widgetHandler:DisableWidget(name)
 		end
 	end
-	-- the music keeps playing; only its bar on the list is folded (BAR's own switch)
 	if WG.music and WG.music.SetShowGui then
 		WG.music.SetShowGui(open)
 	end
 end
-
---------------------------------------------------------------------------------
--- chat
 
 local function setChat(open)
 	chatOpen = open
@@ -128,7 +140,6 @@ local function setChat(open)
 	end
 end
 
--- lines a player would want to know about: chat from people and map marks
 local COUNTED = { [1] = true, [2] = true, [3] = true }
 local function chatProcessor(_, lineType, _, _, text)
 	if not chatOpen and COUNTED[lineType] then
@@ -138,8 +149,21 @@ local function chatProcessor(_, lineType, _, _, text)
 end
 
 --------------------------------------------------------------------------------
--- build drawer
+-- unit kinds for the rail
 
+local isCommander, isBuilder, isFactory, isArmy = {}, {}, {}, {}
+for udid, ud in pairs(UnitDefs) do
+	local cp = ud.customParams or {}
+	if cp.iscommander then
+		isCommander[udid] = true
+	elseif ud.isFactory then
+		isFactory[udid] = true
+	elseif ud.canMove and ud.buildOptions and #ud.buildOptions > 0 and not ud.isFactory then
+		isBuilder[udid] = true
+	elseif ud.canMove and ud.weapons and #ud.weapons > 0 and not ud.isBuilding then
+		isArmy[udid] = true
+	end
+end
 local canBuild = {}
 for udid, ud in pairs(UnitDefs) do
 	if ud.buildOptions and #ud.buildOptions > 0 then
@@ -147,139 +171,780 @@ for udid, ud in pairs(UnitDefs) do
 	end
 end
 
-local function selectionCanBuild()
-	for _, uid in ipairs(spGetSelectedUnits()) do
-		if canBuild[spGetUnitDefID(uid) or -1] then
-			return true
+local own = { com = {}, builder = {}, factory = {}, army = {} }
+local myTeam = spGetMyTeamID()
+
+local function kindOf(udid)
+	if isCommander[udid] then
+		return "com"
+	elseif isBuilder[udid] then
+		return "builder"
+	elseif isFactory[udid] then
+		return "factory"
+	elseif isArmy[udid] then
+		return "army"
+	end
+end
+
+local function track(uid, udid, team)
+	if team ~= myTeam then
+		return
+	end
+	local k = kindOf(udid)
+	if k then
+		own[k][uid] = udid
+	end
+end
+
+local function untrack(uid)
+	for _, set in pairs(own) do
+		set[uid] = nil
+	end
+end
+
+local function rescan()
+	myTeam = spGetMyTeamID()
+	own = { com = {}, builder = {}, factory = {}, army = {} }
+	for _, uid in ipairs(Spring.GetTeamUnits(myTeam) or {}) do
+		track(uid, spGetUnitDefID(uid), myTeam)
+	end
+end
+
+local function finished(uid)
+	local _, _, _, _, bp = Spring.GetUnitHealth(uid)
+	return bp == nil or bp >= 1
+end
+
+-- idle builders, the commander included (BAR's Idle Builders counts it too)
+local idle = {}
+local idleCount = 0
+local idleAlertUntil = 0
+local idleBannerAt = -100
+local idleCursor = 0
+
+local function refreshIdle()
+	local list = {}
+	for _, set in ipairs({ own.com, own.builder }) do
+		for uid in pairs(set) do
+			if finished(uid) and (Spring.GetUnitCommandCount and Spring.GetUnitCommandCount(uid) or #(Spring.GetUnitCommands(uid, 1) or {})) == 0 then
+				list[#list + 1] = uid
+			end
 		end
 	end
-	return false
-end
-
--- up when a selection that can build is made, down when it is gone; the Build
--- touch button lowers and raises it in between
-local couldBuild = false
-function widget:SelectionChanged()
-	local can = selectionCanBuild()
-	if can ~= couldBuild then
-		buildOpen = can
-	end
-	couldBuild = can
-end
-
---------------------------------------------------------------------------------
--- cursor
-
-local function blankCursors()
-	for _, name in ipairs(CURSORS) do
-		Spring.ReplaceMouseCursor(name, BLANK_CURSOR, false)
+	table.sort(list)
+	local before = idleCount
+	idle, idleCount = list, #list
+	if idleCount > before then
+		idleAlertUntil = now() + 4
+		ui.haptic("light")
+		if now() - idleBannerAt > 20 then
+			idleBannerAt = now()
+			ui.setBanner("hud.idle", { { idleCount == 1 and "1 builder idle" or (idleCount .. " builders idle"), ui.color.gold } }, -1)
+		end
 	end
 end
 
+local function commonest(set)
+	local n, best, bestN = {}, nil, 0
+	local total = 0
+	for uid, udid in pairs(set) do
+		if finished(uid) then
+			total = total + 1
+			n[udid] = (n[udid] or 0) + 1
+			if n[udid] > bestN then
+				best, bestN = udid, n[udid]
+			end
+		end
+	end
+	return best, total
+end
+
+local function centreOn(uids)
+	local sx, sz, c = 0, 0, 0
+	for _, uid in ipairs(uids) do
+		local x, _, z = spGetUnitPosition(uid)
+		if x then
+			sx, sz, c = sx + x, sz + z, c + 1
+		end
+	end
+	if c > 0 then
+		local x, z = sx / c, sz / c
+		Spring.SetCameraTarget(x, Spring.GetGroundHeight(x, z), z, 0.3)
+	end
+end
+
+local function keys(set)
+	local out = {}
+	for uid in pairs(set) do
+		if finished(uid) then
+			out[#out + 1] = uid
+		end
+	end
+	table.sort(out)
+	return out
+end
+
+local function selectUnits(uids, centre)
+	Spring.SelectUnitArray(uids)
+	if centre then
+		centreOn(uids)
+	end
+end
+
+local cycle = { factory = 0 }
+
+local function sameSelection(uids)
+	local sel = spGetSelectedUnits()
+	if #sel ~= #uids then
+		return false
+	end
+	local s = {}
+	for _, u in ipairs(sel) do
+		s[u] = true
+	end
+	for _, u in ipairs(uids) do
+		if not s[u] then
+			return false
+		end
+	end
+	return true
+end
+
+local railActions = {
+	com = {
+		tap = function()
+			local uids = keys(own.com)
+			if #uids > 0 then
+				selectUnits({ uids[1] }, true)
+			end
+		end,
+	},
+	idle = {
+		tap = function()
+			if idleCount == 0 then
+				return
+			end
+			idleCursor = idleCursor % idleCount + 1
+			selectUnits({ idle[idleCursor] }, true)
+			buildOpen = true
+		end,
+		hold = function()
+			if idleCount > 0 then
+				selectUnits(idle, false)
+			end
+		end,
+	},
+	army = {
+		tap = function()
+			local uids = keys(own.army)
+			if #uids == 0 then
+				return
+			end
+			if sameSelection(uids) then
+				centreOn(uids)
+			else
+				selectUnits(uids, false)
+			end
+		end,
+	},
+	factory = {
+		tap = function()
+			local uids = keys(own.factory)
+			if #uids == 0 then
+				return
+			end
+			cycle.factory = cycle.factory % #uids + 1
+			selectUnits({ uids[cycle.factory] }, true)
+		end,
+		hold = function()
+			local uids = keys(own.factory)
+			if #uids > 0 then
+				selectUnits(uids, false)
+			end
+		end,
+	},
+}
+
 --------------------------------------------------------------------------------
--- buttons: 44 pt tall (Apple's minimum target, 7.3 mm), labels 16 pt (cap height
--- about 2 mm on the phone)
+-- layout, in pixels from the design's points
+
+local L = {} -- topbar blocks, minimap, rail cells, banner, menu
+local menu -- nil when closed, else { page = "main" | "leave" | "resign" | "settings" }
 
 local function layout()
 	vsx, vsy = Spring.GetViewGeometry()
-	safe = mobileSafe.get()
-	local ppp = safe.ppp
-	local h = math.floor(44 * ppp + 0.5)
-	local fontSize = 16 * ppp
-	local font = WG.fonts and WG.fonts.getFont(2)
-	local function width(label)
-		local tw = font and font:GetTextWidth(label) * fontSize or #label * fontSize * 0.55
-		return math.max(h, math.floor(tw + 24 * ppp + 0.5))
-	end
-	local margin = math.floor(6 * ppp + 0.5)
-	buttons = {}
+	local s = ui.safe()
+	local pt = ui.pt
+	L = {}
 
-	-- Chat: top left, right of the minimap, level with its top
-	local mmRight = safe.left
-	if minimapFrame then
-		mmRight = minimapFrame[3]
-	else
-		local mmx, _, mmw = Spring.GetMiniMapGeometry()
-		if mmx and mmw then
-			mmRight = math.max(mmRight, mmx + mmw)
+	-- top bar: 27 pt, blocks from the right edge of the safe area leftwards
+	local h = pt(27)
+	local gap = pt(3)
+	local right = vsx - s.right
+	local widths = { { "menu", 62 }, { "speed", 62 }, { "wind", 55 }, { "energy", 155 }, { "metal", 155 } }
+	local x1 = right
+	L.blocks = {}
+	for _, b in ipairs(widths) do
+		if b[1] ~= "speed" or vsAI then
+			local w = pt(b[2])
+			L.blocks[b[1]] = { x1 - w, vsy - h, x1, vsy }
+			x1 = x1 - w - gap
 		end
 	end
-	-- Chat and Players: a column right of the minimap, from the top. The bottom right
-	-- belongs to the idle builders icon and the touch buttons, the left column under
-	-- the minimap to the build drawer.
-	local x0 = mmRight + margin
-	local top = vsy - safe.top
-	buttons.chat = {
-		x0 = x0, y0 = top - h, x1 = x0 + width("Chat"), y1 = top,
-		label = "Chat", fontSize = fontSize,
-	}
-	buttons.players = {
-		x0 = x0, y0 = top - 2 * h - margin, x1 = x0 + math.max(width("Players"), width("Hide")), y1 = top - h - margin,
-		label = playersOpen and "Hide" or "Players", fontSize = fontSize,
-	}
+	L.topbar = { x1 + gap, vsy - h, right, vsy }
+
+	-- minimap: hangs from the top at 5 pt in from the safe edge, 128 x 82 pt at most
+	local mmL = s.left + pt(5)
+	local maxW, maxH = pt(128), pt(82)
+	local ratio = Game.mapX / Game.mapY
+	local mw, mh = maxW, floor(maxW / ratio)
+	if mh > maxH then
+		mh, mw = maxH, floor(maxH * ratio)
+	end
+	local pad = pt(3)
+	L.minimapFrame = { mmL, vsy - mh - pad * 2, mmL + mw + pad * 2, vsy }
+	L.minimap = { mmL + pad, vsy - mh - pad, mmL + pad + mw, vsy - pad }
+
+	-- rail: 1 x 4 cells under the minimap
+	local cell, cg = ui.cell(), ui.gap()
+	local rx = mmL
+	local top = L.minimapFrame[2] - pt(6)
+	L.rail = {}
+	local names = { "com", "idle", "army", "factory" }
+	local rp = pt(3)
+	for i, n in ipairs(names) do
+		local y1 = top - rp - (i - 1) * (cell + cg)
+		L.rail[i] = { rx + rp, y1 - cell, rx + rp + cell, y1, name = n }
+	end
+	L.railPanel = { rx, L.rail[4][2] - rp, rx + cell + rp * 2, top }
+
+	-- banner: centred under the top bar, 20 pt tall
+	L.bannerY1 = vsy - h - pt(3)
+	L.bannerY0 = L.bannerY1 - pt(20)
+
+	ui.anchor("topbar", L.topbar)
+	ui.anchor("minimap", L.minimapFrame)
+	ui.anchor("rail", L.railPanel)
+	ui.anchor("banner", { L.topbar[1], L.bannerY0, L.topbar[3], L.bannerY1 })
 end
 
 --------------------------------------------------------------------------------
--- minimap: BAR's PIP minimap fills a frame another widget gives it
+-- minimap: BAR's Minimap widget in our frame
 
-local minimapFrame -- { l, b, r, t } as last given
-local engineMinimapAt -- when to place the engine minimap ourselves (no minimap widget)
+local placedFrame
 local function placeMinimap()
 	local mm = WG.minimap
-	local pip = mm and mm.setExternalFrame and mm.isPipMinimapActive and mm.isPipMinimapActive()
-	if not pip and mm then
-		-- BAR's Minimap widget (the BAR Mobile copy) places it
-		minimapFrame = nil
+	if not (mm and mm.setExternalFrame) then
 		return
 	end
-	local ppp = safe.ppp
-	local maxH = Spring.GetConfigFloat("MinimapMaxHeight", 0.22) * vsy
-	local ratio = Game.mapX / Game.mapY
-	local maxW = 0.25 * vsx
-	if WG.topbar and WG.topbar.GetPosition then
-		local tb = WG.topbar.GetPosition()
-		if tb and tb[1] then
-			maxW = math.min(maxW, tb[1] - safe.left - 6 * ppp)
-		end
-	end
-	local w = math.floor(math.min(maxH * ratio, maxW))
-	local h = math.floor(w / ratio)
-	local l, t = safe.left, vsy - safe.top
-	local f = minimapFrame
-	if f and f[1] == l and f[2] == t - h and f[3] == l + w and f[4] == t then
+	local r = L.minimap
+	local sig = table.concat(r, ",")
+	if placedFrame == sig then
 		return
 	end
-	if not pip then
-		-- No minimap widget at all: a write dir from before the phone widget set has
-		-- BAR's Minimap switched off (the PIP minimap turned it off when it ran, and
-		-- that is saved), so the engine draws its own at the top left corner. Place
-		-- that one, once the widgets have had a few frames to start.
-		if not engineMinimapAt or now() < engineMinimapAt then
-			return
-		end
-		minimapFrame = { l, t - h, l + w, t }
-		Spring.SendCommands(string.format("minimap geometry %d %d %d %d", l, vsy - t, w, h))
-		return
-	end
-	minimapFrame = { l, t - h, l + w, t }
-	mm.setExternalFrame(l, t - h, l + w, t, h)
+	placedFrame = sig
+	mm.setExternalFrame(r[1], r[2], r[3], r[4], vsy - L.minimapFrame[2])
 end
 
-local function hit(x, y)
-	for name, b in pairs(buttons) do
-		if x >= b.x0 and x <= b.x1 and y >= b.y0 and y <= b.y1 then
-			return name, b
+--------------------------------------------------------------------------------
+-- game menu
+
+local SPEEDS = { 0.5, 1, 2, 3 }
+
+local function menuEntries()
+	if menu.page == "leave" then
+		return "Leave the game?", nil, { { id = "leaveYes", label = "Leave", danger = true }, { id = "back", label = "Back" } }
+	elseif menu.page == "resign" then
+		return "Resign and watch?", nil, { { id = "resignYes", label = "Resign", danger = true }, { id = "back", label = "Back" } }
+	elseif menu.page == "settings" then
+		local cell52 = ui.cellPoints() == 52
+		return "Settings", nil, {
+			{ id = "cellsize", label = cell52 and "Cells 52 pt" or "Cells 44 pt", lights = { count = 2, on = cell52 and 2 or 1, colors = { { 0.1, 1, 0.1 }, { 0.1, 1, 0.1 } } } },
+			{ id = "haptics", label = "Haptics", lights = { count = 2, on = spGetConfigInt("TouchHaptics", 1) == 1 and 2 or 1 } },
+			{ id = "rotate", label = "Rotation", lights = { count = 2, on = spGetConfigInt("TouchCameraRotate", 0) == 1 and 2 or 1 } },
+			{ id = "options", label = "Game settings" },
+			{ id = "back", label = "Back" },
+		}
+	end
+	local spec = Spring.GetSpectatingState()
+	local items = {
+		{ id = "resume", label = "Resume" },
+		{ id = "players", label = "Players", lit = playersOpen },
+		{ id = "chat", label = unread > 0 and ("Chat " .. unread) or "Chat", lit = chatOpen },
+		{ id = "settings", label = "Settings" },
+		{ id = "resign", label = "Resign", danger = true, dim = spec or Spring.GetGameFrame() == 0 },
+		{ id = "leave", label = "Leave", danger = true },
+	}
+	return nil, vsAI, items
+end
+
+local function menuLayout()
+	local pt = ui.pt
+	local title, speedRow, items = menuEntries()
+	local w = pt(380)
+	local pad = pt(20)
+	local titleH = pt(34)
+	local bh = pt(48)
+	local gap = pt(6)
+	local cols = 3
+	local rows = math.ceil(#items / cols)
+	local speedH = speedRow and (pt(40) + pt(14)) or 0
+	local h = pad + titleH + speedH + rows * bh + (rows - 1) * gap + pad
+	local s = ui.safe()
+	local cx = (s.left + vsx - s.right) / 2
+	local cy = (s.bottom + vsy) / 2 - pt(6)
+	local x0, y0 = floor(cx - w / 2), floor(cy - h / 2)
+	local out = { panel = { x0, y0, x0 + w, y0 + h }, titleY = y0 + h - pad - titleH / 2, title = title, cells = {} }
+	local top = y0 + h - pad - titleH
+	local iw = w - pad * 2
+	if speedRow then
+		local n = #SPEEDS + 1
+		local sg = pt(6)
+		local sw = (iw - sg * (n - 1)) / n
+		for i = 1, n do
+			local bx = x0 + pad + (i - 1) * (sw + sg)
+			out.cells[#out.cells + 1] = { floor(bx), top - pt(40), floor(bx + sw), top, item = { id = "speed", speed = i == 1 and 0 or SPEEDS[i - 1] } }
+		end
+		top = top - speedH
+	end
+	local bw = (iw - gap * (cols - 1)) / cols
+	if #items == 2 then
+		bw = (iw - gap) / 2
+		cols = 2
+	end
+	for i, item in ipairs(items) do
+		local c = (i - 1) % cols
+		local r = floor((i - 1) / cols)
+		local bx = x0 + pad + c * (bw + gap)
+		local by1 = top - r * (bh + gap)
+		out.cells[#out.cells + 1] = { floor(bx), by1 - bh, floor(bx + bw), by1, item = item }
+	end
+	return out
+end
+
+local function openMenu()
+	menu = { page = "main" }
+	ui.sound("click")
+end
+
+local function closeMenu()
+	menu = nil
+end
+
+local function setSpeed(sp)
+	local _, _, paused = Spring.GetGameSpeed()
+	if sp == 0 then
+		Spring.SendCommands("pause " .. (paused and "0" or "1"))
+		return
+	end
+	Spring.SendCommands("setminspeed " .. sp, "setmaxspeed " .. sp)
+	if paused then
+		Spring.SendCommands("pause 0")
+	end
+end
+
+local function menuAction(item)
+	ui.sound("click")
+	local id = item.id
+	if id == "speed" then
+		setSpeed(item.speed)
+	elseif id == "resume" then
+		closeMenu()
+	elseif id == "players" then
+		setPlayers(not playersOpen)
+		closeMenu()
+	elseif id == "chat" then
+		setChat(not chatOpen)
+		closeMenu()
+	elseif id == "settings" then
+		menu.page = "settings"
+	elseif id == "resign" then
+		if not item.dim then
+			menu.page = "resign"
+		end
+	elseif id == "leave" then
+		menu.page = "leave"
+	elseif id == "back" then
+		menu.page = "main"
+	elseif id == "resignYes" then
+		closeMenu()
+		Spring.SendCommands("spectator")
+	elseif id == "leaveYes" then
+		closeMenu()
+		Spring.Echo("[BAR Mobile] leaving the game")
+		Spring.SendCommands("QuitForce")
+	elseif id == "cellsize" then
+		Spring.SetConfigInt("TouchCellSize", ui.cellPoints() == 52 and 44 or 52)
+		layout()
+	elseif id == "haptics" then
+		Spring.SetConfigInt("TouchHaptics", spGetConfigInt("TouchHaptics", 1) == 1 and 0 or 1)
+	elseif id == "rotate" then
+		Spring.SetConfigInt("TouchCameraRotate", spGetConfigInt("TouchCameraRotate", 0) == 1 and 0 or 1)
+	elseif id == "options" then
+		closeMenu()
+		if WG.options and WG.options.toggle then
+			WG.options.toggle(true)
 		end
 	end
+end
+
+local function cellAt(cells, x, y)
+	for _, c in ipairs(cells) do
+		if x >= c[1] and x <= c[3] and y >= c[2] and y <= c[4] then
+			return c
+		end
+	end
+end
+
+--------------------------------------------------------------------------------
+-- panels in the registry
+
+local menuPressed -- the menu cell under the finger
+local railPressed
+local topPressed
+
+local function registerPanels()
+	ui.registerPanel({
+		name = "hud.topbar",
+		z = 10,
+		rect = function()
+			return L.topbar
+		end,
+		press = function(x, y)
+			for name, r in pairs(L.blocks) do
+				if x >= r[1] and x <= r[3] then
+					topPressed = name
+				end
+			end
+		end,
+		tap = function(x)
+			local hit
+			for name, r in pairs(L.blocks) do
+				if x >= r[1] and x <= r[3] then
+					hit = name
+				end
+			end
+			if hit == "menu" then
+				openMenu()
+			elseif hit == "speed" then
+				ui.sound("click")
+				setSpeed(0)
+			end
+		end,
+		release = function()
+			topPressed = nil
+		end,
+	})
+	ui.registerPanel({
+		name = "hud.rail",
+		z = 10,
+		rect = function()
+			return L.railPanel
+		end,
+		press = function(x, y)
+			local c = cellAt(L.rail, x, y)
+			railPressed = c and c.name
+		end,
+		tap = function(x, y)
+			local c = cellAt(L.rail, x, y)
+			if c and railActions[c.name].tap then
+				ui.sound("click")
+				railActions[c.name].tap()
+			end
+		end,
+		hold = function(x, y)
+			local c = cellAt(L.rail, x, y)
+			if c and railActions[c.name].hold then
+				ui.sound("click")
+				railActions[c.name].hold()
+			end
+		end,
+		release = function()
+			railPressed = nil
+		end,
+	})
+	ui.registerPanel({
+		name = "hud.menu",
+		z = 100,
+		modal = true,
+		rect = function()
+			return menu and { 0, 0, vsx, vsy } or nil
+		end,
+		press = function(x, y)
+			local c = cellAt(menuLayout().cells, x, y)
+			menuPressed = c and c.item.id .. (c.item.speed or "")
+		end,
+		tap = function(x, y)
+			local m = menuLayout()
+			local c = cellAt(m.cells, x, y)
+			if c then
+				menuAction(c.item)
+			end
+		end,
+		release = function()
+			menuPressed = nil
+		end,
+	})
+end
+
+--------------------------------------------------------------------------------
+-- drawing
+
+local function short(v)
+	if v >= 10000 then
+		return string.format("%dk", floor(v / 1000))
+	elseif v >= 1000 then
+		return string.format("%.1fk", v / 1000)
+	end
+	return tostring(floor(v))
+end
+
+local function slantPanel(r, key)
+	local h = r[4] - r[2]
+	local sl = ui.slant(h) * 0.5
+	ui.cached("hud.tb." .. key, table.concat(r, ","), function()
+		ui.panel(r[1], r[2], r[3], r[4], { hang = true, skew = { tlx = 0, trx = 0, blx = sl, brx = -sl } })
+	end)
+	return sl
+end
+
+local function icon(tex, cx, cy, half, a)
+	gl.Color(1, 1, 1, a or 1)
+	gl.Texture(tex)
+	gl.TexRect(cx - half, cy - half, cx + half, cy + half)
+	gl.Texture(false)
+end
+
+local function drawResource(res, r)
+	local pt = ui.pt
+	local cur, stor, _, inc, exp = spGetTeamResources(myTeam, res)
+	cur, stor, inc, exp = cur or 0, stor or 0, inc or 0, exp or 0
+	local sl = slantPanel(r, res)
+	local h = r[4] - r[2]
+	local x0 = r[1] + sl
+	local x1 = r[3] - sl
+	local rowTop = r[4] - h * 0.36
+	local rowBot = r[2] + h * 0.3
+	icon(IMG[res], x0 + pt(10), r[2] + h * 0.5, pt(7), 0.9)
+	ui.text("-" .. short(exp), x0 + pt(34), rowTop, 8.5, { font = 1, color = ui.color.expense, align = "r" })
+	ui.text("+" .. short(inc), x0 + pt(34), rowBot, 8.5, { font = 1, color = ui.color.income, align = "r" })
+	local bx0, bx1 = x0 + pt(38), x1 - pt(4)
+	ui.text(short(cur), (bx0 + bx1) / 2, rowTop, 11, { font = 1, color = ui.color.white, align = "c" })
+	ui.text(short(stor), bx1, rowTop, 7.5, { font = 1, color = ui.color.storage, align = "r" })
+	local by0, by1 = rowBot - pt(1.5), rowBot + pt(1.5)
+	gl.Color(0, 0, 0, 0.4)
+	gl.Rect(bx0, by0, bx1, by1)
+	local f = stor > 0 and min(1, cur / stor) or 0
+	local c = res == "metal" and ui.color.metal or ui.color.energy
+	gl.Color(c[1], c[2], c[3], 0.9)
+	gl.Rect(bx0, by0, bx0 + (bx1 - bx0) * f, by1)
+	gl.Color(1, 1, 1, 1)
+end
+
+local function drawTopBar()
+	local pt = ui.pt
+	local b = L.blocks
+	drawResource("metal", b.metal)
+	drawResource("energy", b.energy)
+	do
+		local r = b.wind
+		slantPanel(r, "wind")
+		local _, _, _, strength = Spring.GetWind()
+		local cy = (r[2] + r[4]) / 2
+		icon(IMG.wind, r[1] + pt(18), cy, pt(7), 0.9)
+		ui.text(string.format("%.1f", strength or 0), r[1] + pt(28), cy, 11, { font = 1 })
+	end
+	if b.speed then
+		local r = b.speed
+		slantPanel(r, "speed")
+		local sp, _, paused = Spring.GetGameSpeed()
+		local cy = (r[2] + r[4]) / 2
+		if topPressed == "speed" then
+			gl.Color(1, 1, 1, 0.12)
+			gl.Rect(r[1] + pt(8), r[2] + pt(2), r[3] - pt(8), r[4])
+		end
+		icon(paused and IMG.play or IMG.pause, r[1] + pt(21), cy, pt(6), 0.9)
+		local label = paused and "II" or (sp == floor(sp) and string.format("%dx", sp) or string.format("%.1fx", sp))
+		ui.text(label, r[1] + pt(32), cy, 11, { font = 1, color = paused and ui.color.gold or ui.color.text })
+	end
+	do
+		local r = b.menu
+		slantPanel(r, "menu")
+		if topPressed == "menu" or menu then
+			gl.Color(1, 1, 1, 0.12)
+			gl.Rect(r[1] + pt(8), r[2] + pt(2), r[3] - pt(8), r[4])
+		end
+		local cy = (r[2] + r[4]) / 2
+		ui.text("Menu", (r[1] + r[3]) / 2, cy, 12, { font = 2, align = "c", color = menu and ui.color.dimText or ui.color.text })
+		if unread > 0 and not chatOpen then
+			local s = unread > 9 and "9+" or tostring(unread)
+			local bx, by = r[3] - pt(14), r[4] - pt(8)
+			gl.Color(0.85, 0.15, 0.12, 1)
+			gl.Rect(bx - pt(6), by - pt(6), bx + pt(6), by + pt(6))
+			ui.text(s, bx, by, 8, { font = 1, align = "c" })
+		end
+	end
+	gl.Color(1, 1, 1, 1)
+end
+
+local function drawMinimapFrame()
+	local r = L.minimapFrame
+	ui.cached("hud.minimap", table.concat(r, ","), function()
+		ui.panel(r[1], r[2], r[3], r[4], { hang = true })
+	end)
+end
+
+local function drawRail()
+	local p = L.railPanel
+	ui.cached("hud.rail", table.concat(p, ","), function()
+		ui.panel(p[1], p[2], p[3], p[4])
+	end)
+	local t = now()
+	for _, c in ipairs(L.rail) do
+		local n = c.name
+		local opts = {}
+		if n == "com" then
+			local uid = next(own.com)
+			local udid = uid and own.com[uid]
+			opts.unitDefID = udid or UnitDefNames["armcom"] and UnitDefNames["armcom"].id
+			opts.dim = udid == nil
+			opts.groupIcon = false
+		elseif n == "idle" then
+			local udid = idleCount > 0 and spGetUnitDefID(idle[1]) or commonest(own.builder) or (UnitDefNames["armck"] and UnitDefNames["armck"].id)
+			opts.unitDefID = udid
+			opts.count = idleCount > 0 and idleCount or nil
+			opts.dim = idleCount == 0
+			opts.zzz = true
+			opts.groupIcon = false
+			opts.selected = idleCount > 0 and t < idleAlertUntil
+		elseif n == "army" then
+			local udid, total = commonest(own.army)
+			opts.unitDefID = udid or (UnitDefNames["armpw"] and UnitDefNames["armpw"].id)
+			opts.count = total > 0 and total or nil
+			opts.dim = total == 0
+		elseif n == "factory" then
+			local udid, total = commonest(own.factory)
+			opts.unitDefID = udid or (UnitDefNames["armlab"] and UnitDefNames["armlab"].id)
+			opts.count = total > 0 and total or nil
+			opts.dim = total == 0
+			opts.groupIcon = UnitDefs[opts.unitDefID or -1] and "LuaUI/Images/groupicons/builder.png" or false
+		end
+		if opts.unitDefID then
+			ui.unitCell(c[1], c[2], c[3], c[4], opts)
+		end
+		if railPressed == n then
+			gl.Color(1, 1, 1, 0.18)
+			gl.Rect(c[1], c[2], c[3], c[4])
+			gl.Color(1, 1, 1, 1)
+		end
+	end
+end
+
+local function drawBanner()
+	local segs = ui.currentBanner()
+	if not segs then
+		return
+	end
+	local pt = ui.pt
+	local size = 11.5
+	local sp = pt(10)
+	local w = 0
+	for i, s in ipairs(segs) do
+		w = w + ui.textWidth(s[1], size, 2) + (i > 1 and sp or 0)
+	end
+	local pad = pt(10)
+	local cx = (L.topbar[1] + L.topbar[3]) / 2
+	local x0 = floor(cx - w / 2 - pad)
+	local x1 = floor(cx + w / 2 + pad)
+	ui.panel(x0, L.bannerY0, x1, L.bannerY1)
+	local x = x0 + pad
+	local cy = (L.bannerY0 + L.bannerY1) / 2
+	for i, s in ipairs(segs) do
+		ui.text(s[1], x, cy, size, { font = 2, color = s[2] or ui.color.text })
+		x = x + ui.textWidth(s[1], size, 2) + sp
+	end
+end
+
+local function clock()
+	local s = floor(Spring.GetGameFrame() / 30)
+	return string.format("%d:%02d", floor(s / 60), s % 60)
+end
+
+local function drawMenu()
+	local m = menuLayout()
+	gl.Color(0, 0, 0, 0.45)
+	gl.Rect(0, 0, vsx, vsy)
+	local p = m.panel
+	ui.panel(p[1], p[2], p[3], p[4], { opacity = 0.92 })
+	local cx = (p[1] + p[3]) / 2
+	if m.title then
+		ui.text(m.title, cx, m.titleY, 14, { font = 2, align = "c", color = ui.color.gold })
+	else
+		local _, _, paused = Spring.GetGameSpeed()
+		local segs = {}
+		if paused then
+			segs[#segs + 1] = { "Paused", ui.color.gold }
+		end
+		segs[#segs + 1] = { clock(), ui.color.text }
+		if aiName then
+			segs[#segs + 1] = { "vs " .. aiName, ui.color.text }
+		end
+		local sp = ui.pt(10)
+		local w = 0
+		for i, s in ipairs(segs) do
+			w = w + ui.textWidth(s[1], 14, 2) + (i > 1 and sp or 0)
+		end
+		local x = cx - w / 2
+		for _, s in ipairs(segs) do
+			ui.text(s[1], x, m.titleY, 14, { font = 2, color = s[2] })
+			x = x + ui.textWidth(s[1], 14, 2) + sp
+		end
+	end
+	local userSpeed, _, paused = Spring.GetGameSpeed()
+	for _, c in ipairs(m.cells) do
+		local it = c.item
+		local key = it.id .. (it.speed or "")
+		local state
+		if menuPressed == key then
+			state = "pressed"
+		elseif it.id == "speed" then
+			if (it.speed == 0 and paused) or (it.speed ~= 0 and not paused and math.abs(userSpeed - it.speed) < 0.01) then
+				state = "armed"
+			end
+		elseif it.lit then
+			state = "lit"
+		elseif it.dim then
+			state = "dim"
+		end
+		local label = it.label
+		local iconTex
+		if it.id == "speed" then
+			if it.speed == 0 then
+				iconTex = IMG.pause
+			else
+				label = (it.speed == floor(it.speed) and string.format("%dx", it.speed) or string.format("%.1fx", it.speed))
+			end
+		end
+		ui.button(c[1], c[2], c[3], c[4], {
+			label = label,
+			icon = iconTex,
+			iconAlpha = state == "armed" and 0.7 or 0.9,
+			state = state,
+			danger = it.danger,
+			lights = it.lights,
+			fontSize = 15,
+		})
+	end
+	gl.Color(1, 1, 1, 1)
 end
 
 --------------------------------------------------------------------------------
 -- notch mask for desktop tests: the iPhone 15 in landscape, in points
 
 local function drawMask(side)
+	local safe = ui.safe()
 	local ppp = mobileSafe.pixelsPerPoint(vsy)
 	local function circleFan(cx, cy, r, a0, a1, outer)
-		-- fills between the arc and the square corner `outer` sits in
 		gl.BeginEnd(GL.TRIANGLE_FAN, function()
 			gl.Vertex(outer[1], outer[2])
 			for i = 0, 16 do
@@ -289,12 +954,11 @@ local function drawMask(side)
 		end)
 	end
 	gl.Color(0, 0, 0, 1)
-	local r = 55 * ppp -- the display's corner radius
+	local r = 55 * ppp
 	circleFan(r, r, r, math.pi, math.pi * 1.5, { 0, 0 })
 	circleFan(vsx - r, r, r, math.pi * 1.5, math.pi * 2, { vsx, 0 })
 	circleFan(vsx - r, vsy - r, r, 0, math.pi * 0.5, { vsx, vsy })
 	circleFan(r, vsy - r, r, math.pi * 0.5, math.pi, { 0, vsy })
-	-- Dynamic Island: 37 x 126 pt in landscape, 11 pt in from the edge, centred
 	local iw, ih, edge = 37 * ppp, 126 * ppp, 11 * ppp
 	local ix0 = side == 2 and (vsx - edge - iw) or edge
 	local iy0 = (vsy - ih) / 2
@@ -309,10 +973,8 @@ local function drawMask(side)
 			end
 		end)
 	end
-	-- home indicator: 134 x 5 pt, 8 pt above the bottom edge
 	gl.Color(1, 1, 1, 0.8)
 	gl.Rect(vsx / 2 - 67 * ppp, 8 * ppp, vsx / 2 + 67 * ppp, 13 * ppp)
-	-- the safe area's edges, thin, so a test screenshot shows the line nothing may cross
 	gl.Color(0.2, 1, 0.4, 0.5)
 	gl.LineWidth(1)
 	gl.BeginEnd(GL.LINE_LOOP, function()
@@ -325,19 +987,78 @@ local function drawMask(side)
 end
 
 --------------------------------------------------------------------------------
+-- cursor
+
+local function blankCursors()
+	for _, name in ipairs(CURSORS) do
+		Spring.ReplaceMouseCursor(name, BLANK_CURSOR, false)
+	end
+end
+
+--------------------------------------------------------------------------------
 -- call-ins
+
+local function selectionCanBuild()
+	for _, uid in ipairs(spGetSelectedUnits()) do
+		if canBuild[spGetUnitDefID(uid) or -1] then
+			return true
+		end
+	end
+	return false
+end
+
+local couldBuild = false
+function widget:SelectionChanged()
+	local can = selectionCanBuild()
+	if can ~= couldBuild then
+		buildOpen = can
+	end
+	couldBuild = can
+end
+
+function widget:UnitCreated(uid, udid, team)
+	track(uid, udid, team)
+end
+
+function widget:UnitGiven(uid, udid, team)
+	untrack(uid)
+	track(uid, udid, team)
+end
+
+function widget:UnitTaken(uid)
+	untrack(uid)
+end
+
+function widget:UnitDestroyed(uid)
+	untrack(uid)
+end
+
+function widget:PlayerChanged()
+	if spGetMyTeamID() ~= myTeam then
+		rescan()
+	end
+	readGame()
+	layout()
+end
 
 function widget:Initialize()
 	if not enabled then
 		widgetHandler:RemoveWidget()
 		return
 	end
+	readGame()
+	rescan()
+	layout()
+	registerPanels()
 	WG.mobileHud = {
 		buildMenuOpen = function()
 			return buildOpen
 		end,
 		toggleBuildMenu = function()
 			buildOpen = not buildOpen and selectionCanBuild()
+		end,
+		setBuildMenuOpen = function(open)
+			buildOpen = open and true or false
 		end,
 		safeArea = function()
 			return mobileSafe.get()
@@ -353,14 +1074,67 @@ function widget:Initialize()
 		unread = function()
 			return unread
 		end,
-		-- for scripted tests: a button's centre in pixels
+		menuOpen = function()
+			return menu ~= nil
+		end,
+		openMenu = openMenu,
+		closeMenu = closeMenu,
+		idleBuilders = function()
+			return idle
+		end,
+		-- for scripted tests: a control's centre in pixels ("menu", "speed", "com",
+		-- "idle", "army", "factory", or a menu entry id while the menu is open)
 		button = function(name)
-			local b = buttons[name]
-			if b then
-				return (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2
+			local r
+			if menu then
+				-- the menu covers the screen: its entries first ("speed" is its pause cell)
+				for _, c in ipairs(menuLayout().cells) do
+					if not r and c.item.id == name then
+						r = c
+					end
+				end
+				if not r then
+					return nil
+				end
+			end
+			r = r or (L.blocks and L.blocks[name])
+			if not r then
+				for _, c in ipairs(L.rail or {}) do
+					if c.name == name then
+						r = c
+					end
+				end
+			end
+			if r then
+				return (r[1] + r[3]) / 2, (r[2] + r[4]) / 2
 			end
 		end,
 	}
+	-- BAR widgets ask the top bar whether its quit screen shows and where it is; with BAR's
+	-- Top Bar replaced, answer for it
+	if not WG.topbar then
+		WG.topbar = {
+			mobileHud = true,
+			showingQuit = function()
+				return false
+			end,
+			hideWindows = function() end,
+			GetPosition = function()
+				local r = L.topbar
+				return { r[1], r[2], r[3], r[4], ui.safe().ppp }
+			end,
+			GetFreeArea = function()
+				local r = L.topbar
+				return { L.minimapFrame[3], r[2], r[1], r[4], ui.safe().ppp }
+			end,
+			getShowButtons = function()
+				return false
+			end,
+			phoneMenuOpen = function()
+				return menu ~= nil
+			end,
+		}
+	end
 	if WG.chat and WG.chat.addChatProcessor then
 		WG.chat.addChatProcessor("mobile_hud", chatProcessor)
 	end
@@ -368,12 +1142,22 @@ function widget:Initialize()
 	if hideCursor then
 		blankCursors()
 	end
-	layout()
+	-- what BAR's Top Bar and Info panel turned off: the engine's resource bar, unit
+	-- tooltip and selected units count
+	Spring.SendCommands("tooltip 0", "resbar 0")
+	Spring.SetDrawSelectionInfo(false)
+	local s = ui.safe()
 	Spring.Echo(string.format("Mobile HUD: safe area left %d right %d top %d bottom %d px (%.2f px per pt)",
-		safe.left, safe.right, safe.top, safe.bottom, safe.ppp))
+		s.left, s.right, s.top, s.bottom, s.ppp))
 end
 
 function widget:Shutdown()
+	for _, n in ipairs({ "hud.topbar", "hud.rail", "hud.menu" }) do
+		ui.unregisterPanel(n)
+	end
+	for _, k in ipairs({ "hud.minimap", "hud.rail", "hud.tb.metal", "hud.tb.energy", "hud.tb.wind", "hud.tb.speed", "hud.tb.menu" }) do
+		ui.uncache(k)
+	end
 	if WG.chat then
 		if WG.chat.removeChatProcessor then
 			WG.chat.removeChatProcessor("mobile_hud")
@@ -387,41 +1171,38 @@ function widget:Shutdown()
 			widgetHandler:EnableWidget(name)
 		end
 	end
-	if minimapFrame and WG.minimap and WG.minimap.setExternalFrame then
-		WG.minimap.setExternalFrame() -- back to its own place
+	if placedFrame and WG.minimap and WG.minimap.setExternalFrame then
+		WG.minimap.setExternalFrame()
 	end
-	if hideCursor and WG.cursors and WG.cursors.setcursor then
-		WG.cursors.setcursor(WG.cursors.getcursor()) -- BAR's cursor set back
+	if WG.topbar and WG.topbar.mobileHud then
+		WG.topbar = nil
 	end
+	Spring.SendCommands("tooltip 1")
+	Spring.SetDrawSelectionInfo(true)
 	WG.mobileHud = nil
 end
 
 function widget:ViewResize()
-	minimapFrame = nil
+	placedFrame = nil
 	layout()
 	cursorCheckAt = 0
 end
 
+local idleCheckAt = 0
 function widget:Update()
 	local t = now()
+	ui.update()
 	if not started then
-		-- after every widget has loaded: the list's widgets save their own on/off
-		-- state, so fold them for this game
 		started = true
 		setPlayers(playersOpen)
-		-- see placeMinimap: bring BAR's Minimap back if a saved config has it off
 		if not WG.minimap then
 			widgetHandler:EnableWidget("Minimap")
 		end
-		engineMinimapAt = now() + 1
 	end
-	-- BAR's Cursor widget swaps its set in over several frames after a resize or a
-	-- settings change; a swap to the same file is free, so check twice a second
 	if hideCursor and t >= cursorCheckAt then
 		cursorCheckAt = t + 0.5
 		blankCursors()
 	end
-	-- BAR's chat may start after this widget; keep it folded
 	if WG.chat and WG.chat.getHide and WG.chat.getHide() == chatOpen then
 		WG.chat.setHide(not chatOpen)
 		if WG.chat.addChatProcessor then
@@ -430,107 +1211,75 @@ function widget:Update()
 	end
 	if readoutsOffAt and t >= readoutsOffAt then
 		readoutsOffAt = nil
-		Spring.SendCommands("clock 0", "speed 0", "fps 0")
+		-- and the engine's own unit tooltip, which BAR's Info panel turned off
+		Spring.SendCommands("clock 0", "speed 0", "fps 0", "tooltip 0")
 	end
 	if WG.music and WG.music.GetShowGui and WG.music.GetShowGui() ~= playersOpen then
 		WG.music.SetShowGui(playersOpen)
 	end
 	if appliedVersion < DEFAULTS_VERSION then
-		-- a smaller minimap: 0.22 of the view tall instead of BAR's 0.32 (14 mm on the phone)
-		Spring.SetConfigFloat("MinimapMaxHeight", 0.22)
 		appliedVersion = DEFAULTS_VERSION
 	end
+	if t >= idleCheckAt then
+		idleCheckAt = t + 0.5
+		refreshIdle()
+	end
+	if idleBannerAt > 0 and t - idleBannerAt > 4 then
+		ui.clearBanner("hud.idle")
+	end
 	placeMinimap()
-	layout()
 end
 
+-- desktop tests and SDL's touch mouse: real mouse presses go through the registry
 function widget:IsAbove(x, y)
-	return hit(x, y) ~= nil
+	return ui.isAbove(x, y)
 end
 
 function widget:MousePress(x, y, button)
-	local name = hit(x, y)
-	if not name then
-		return false
+	if button ~= 1 or ui.touching() then
+		return ui.isAbove(x, y)
 	end
-	pressed, pressedAt = name, now()
-	return true
+	return ui.pointerDown(x, y, "mouse")
 end
 
-function widget:MouseRelease(x, y, button)
-	local name = hit(x, y)
-	if name and name == pressed then
-		if name == "chat" then
-			setChat(not chatOpen)
-		elseif name == "players" then
-			setPlayers(not playersOpen)
-		end
-	end
+function widget:MouseMove(x, y)
+	ui.pointerMove(x, y, "mouse")
+end
+
+function widget:MouseRelease(x, y)
+	ui.pointerUp(x, y, "mouse")
 	return false
 end
 
-local function drawButton(b, lit, isPressed, ppp)
-	local x0, y0, x1, y1 = b.x0, b.y0, b.x1, b.y1
-	if isPressed then
-		gl.Color(1, 1, 1, 0.45)
-	elseif lit then
-		gl.Color(0.95, 0.72, 0.15, 0.75)
-	else
-		gl.Color(0.05, 0.06, 0.08, 0.55)
-	end
-	gl.Rect(x0, y0, x1, y1)
-	gl.Color(1, 1, 1, lit and 0.6 or 0.22)
-	gl.LineWidth(1.5 * ppp)
-	gl.BeginEnd(GL.LINE_LOOP, function()
-		gl.Vertex(x0, y0)
-		gl.Vertex(x1, y0)
-		gl.Vertex(x1, y1)
-		gl.Vertex(x0, y1)
-	end)
-	gl.LineWidth(1)
-	local font = WG.fonts and WG.fonts.getFont(2)
-	if font then
-		font:Begin()
-		font:SetTextColor(1, 1, 1, 1)
-		font:Print(b.label, (x0 + x1) / 2, (y0 + y1) / 2, b.fontSize, "cvo")
-		font:End()
+function widget:KeyPress(key)
+	-- Esc closes the menu
+	if menu and key == 27 then
+		closeMenu()
+		return true
 	end
 end
 
 function widget:DrawScreen()
-	local ppp = safe.ppp
-	local t = now()
-	if buttons.chat then
-		local b = buttons.chat
-		drawButton(b, chatOpen, pressed == "chat" and t - pressedAt < 0.18, ppp)
-		if unread > 0 and not chatOpen then
-			-- unread count: a red dot on the top right corner
-			local r = 11 * ppp
-			local cx, cy = b.x1 - r * 0.6, b.y1 - r
-			gl.Color(0.85, 0.15, 0.12, 1)
-			gl.BeginEnd(GL.TRIANGLE_FAN, function()
-				gl.Vertex(cx, cy)
-				for i = 0, 20 do
-					local a = i / 20 * math.pi * 2
-					gl.Vertex(cx + math.cos(a) * r, cy + math.sin(a) * r)
-				end
-			end)
-			local font = WG.fonts and WG.fonts.getFont(2)
-			if font then
-				font:Begin()
-				font:SetTextColor(1, 1, 1, 1)
-				font:Print(unread > 9 and "9+" or tostring(unread), cx, cy, 13 * ppp, "cvo")
-				font:End()
-			end
-		end
+	if Spring.IsGUIHidden() then
+		return
 	end
-	if buttons.players then
-		drawButton(buttons.players, playersOpen, pressed == "players" and t - pressedAt < 0.18, ppp)
+	drawTopBar()
+	drawRail()
+	drawBanner()
+	if menu then
+		drawMenu()
 	end
 	gl.Color(1, 1, 1, 1)
 end
 
--- the mask goes over everything, BAR's own panels included
+-- the minimap's frame goes under BAR's minimap, which draws in its own DrawScreen
+function widget:DrawScreenEffects()
+	if not Spring.IsGUIHidden() then
+		drawMinimapFrame()
+		gl.Color(1, 1, 1, 1)
+	end
+end
+
 function widget:DrawScreenPost()
 	local side = spGetConfigInt("TouchNotchMask", 0)
 	if side > 0 then
