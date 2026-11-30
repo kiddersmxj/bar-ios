@@ -87,7 +87,13 @@ final class FakeLobby: @unchecked Sendable {
         case "FRIENDREQUESTLIST": send(c, "FRIENDREQUESTLISTBEGIN", "FRIENDREQUESTLIST userName=newbie", "FRIENDREQUESTLISTEND")
         case "FRIENDREQUEST":
             if rest.contains("nobody") { send(c, "SERVERMSG No such user.") }
-        case "JOIN": send(c, "JOIN \(rest)", "CLIENTS \(rest) \(name)")
+        case "JOIN":
+            send(c, "JOIN \(rest)", "CLIENTS \(rest) \(name)")
+            if rest == "bar_rooms" {
+                // bar-room says its list line again for whoever joins.
+                send(c, "SAID bar_rooms barhost ROOM {\"boss\":[\"pcfriend\"],\"bots\":1,\"id\":1,\"maxunits\":500,"
+                     + "\"players\":1,\"pve\":\"RaptorsAI\",\"ranked\":false,\"specs\":0,\"started\":1764500000}")
+            }
         case "SAY":
             let (ch, text) = SpringLobby.split(rest)
             send(c, "SAID \(ch) \(name) \(text)")
@@ -176,11 +182,22 @@ final class SpringLobbyTests: XCTestCase {
         let log = Log(l.events())
         let me = try await l.signIn(name: "kestrel", password: "")
         XCTAssertEqual(me.name, "kestrel")
-        let list = try await l.battles()
+        // The room list line: boss, unit cap, PvE AI, bots and start time for a room we are not in.
+        let line = await log.wait { if case .battles(let s) = $0 { return s.first?.pveAI != nil }; return false }
+        guard case .battles(let list)? = line else { return XCTFail("no room list line") }
         XCTAssertEqual(list.map(\.founderName), ["barhost"])
-        XCTAssertEqual(list.first?.players, 1)
+        XCTAssertEqual(list.first?.players, 3)
+        XCTAssertEqual(list.first?.bosses, ["pcfriend"])
+        XCTAssertEqual(list.first?.unitCap, 500)
+        XCTAssertEqual(list.first?.pveAI, "RaptorsAI")
+        XCTAssertEqual(list.first?.bots, 1)
+        XCTAssertEqual(list.first?.ranked, false)
+        XCTAssertEqual(list.first?.startedAt, Date(timeIntervalSince1970: 1764500000))
+        XCTAssertTrue(f.lines().contains("JOIN bar_rooms"))
+        let channels = try await l.history(.channel("bar_rooms"))
+        XCTAssertTrue(channels.isEmpty, "the list line is not chat")
         let people = try await l.people()
-        XCTAssertEqual(people.map(\.name), ["kestrel", "pcfriend"])
+        XCTAssertEqual(people.filter(\.online).map(\.name), ["kestrel", "pcfriend"])
         XCTAssertEqual(people.first { $0.name == "pcfriend" }?.isPC, true)
 
         var b = try await l.joinBattle(1, password: nil)
@@ -265,7 +282,8 @@ final class SpringLobbyTests: XCTestCase {
 }
 
 /// Against the running lobby over the tailnet. BAR_LOBBY_LIVE=1, and BAR_LOBBY_NAME (default
-/// kestrel): a name the test lobby knows. BAR_LOBBY_START=1 also starts a
+/// kestrel): a name the test lobby knows. BAR_LOBBY_HOST and
+/// BAR_LOBBY_PORT point them at a test lobby instead. BAR_LOBBY_START=1 also starts a
 /// game on the host and stops it again. BAR_LOBBY_SECOND=<name> (a second name of the same
 /// login) runs the invite and private chat between two clients.
 final class SpringLobbyLiveTests: XCTestCase {
@@ -273,7 +291,14 @@ final class SpringLobbyLiveTests: XCTestCase {
 
     func live(_ name: String? = nil) throws -> (SpringLobby, String) {
         try XCTSkipUnless(env["BAR_LOBBY_LIVE"] == "1", "BAR_LOBBY_LIVE=1 runs against the lobby")
-        return (SpringLobby(), name ?? env["BAR_LOBBY_NAME"] ?? "kestrel")
+        return (lobby(), name ?? env["BAR_LOBBY_NAME"] ?? "kestrel")
+    }
+
+    func lobby() -> SpringLobby {
+        var o = SpringLobby.Options()
+        if let h = env["BAR_LOBBY_HOST"] { o.host = h }
+        if let p = env["BAR_LOBBY_PORT"].flatMap(Int.init) { o.port = p }
+        return SpringLobby(options: o)
     }
 
     func testRoomLikeLobbyTry() async throws {
@@ -327,7 +352,7 @@ final class SpringLobbyLiveTests: XCTestCase {
         let (a, name) = try live()
         let second = try XCTUnwrap(env["BAR_LOBBY_SECOND"].flatMap { $0.isEmpty ? nil : $0 },
                                    "BAR_LOBBY_SECOND=<name>")
-        let b = SpringLobby()
+        let b = lobby()
         let logB = SpringLobbyTests.Log(b.events())
         _ = try await a.signIn(name: name, password: "")
         _ = try await b.signIn(name: second, password: "")

@@ -25,9 +25,8 @@ enum RoomPvE: String, Sendable, Hashable {
     }
 }
 
-/// What a room row shows beyond BattleSummary. Filled from the full Battle where the app
-/// has it (the room it is in); nil fields are unknown and never fail a filter except
-/// where noted. BattleSummary should carry these (lobby-design.md, Implementation notes).
+/// What a room row shows beyond the counts, from BattleSummary's room fields (on our
+/// lobby the room bot's list line, docs/lobby-protocol.md, Room list).
 struct RoomExtras: Sendable, Hashable {
     var bossNames: [String] = []
     var ranked: Bool = false
@@ -40,13 +39,14 @@ struct RoomExtras: Sendable, Hashable {
 
     init() {}
 
-    init(_ b: Battle, userName: (UserID) -> String?, friends: Set<UserID>) {
-        bossNames = b.bosses.compactMap(userName)
-        ranked = (b.modOptions["ranked_game"].map { $0 == "1" || $0 == "true" }) ?? false
-        unitCap = b.modOptions["maxunits"].flatMap { Int($0) }
-        pve = b.bots.lazy.compactMap { RoomPvE(botShortName: $0.shortName) }.first
-        botCount = b.bots.filter { RoomPvE(botShortName: $0.shortName) == nil }.count
-        friendNames = b.users.filter { friends.contains($0.id) }.map(\.user.name)
+    init(_ s: BattleSummary, friendNames: [String]) {
+        bossNames = s.bosses
+        ranked = s.ranked
+        unitCap = s.unitCap
+        pve = s.pveAI.flatMap(RoomPvE.init(botShortName:))
+        botCount = s.bots
+        startedAt = s.startedAt
+        self.friendNames = friendNames
     }
 }
 

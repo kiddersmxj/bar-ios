@@ -127,7 +127,11 @@ struct RoomRow: View {
                     BarIcon(stateIcon, size: 22)
                 }
                 HStack(spacing: 8) {
-                    if s.inGame { Text(runningLine).barText(10.5, .regular, Bar.orange) }
+                    if s.inGame {
+                        TimelineView(.periodic(from: .now, by: 1)) { _ in
+                            Text(runningLine).barText(10.5, .regular, Bar.orange)
+                        }
+                    }
                     HStack(spacing: 2) {
                         Text("\(s.players)/\(s.maxPlayers)").barText(13, .medium)
                         if s.spectators > 0 { Text("+\(s.spectators)").barText(10, .regular, Bar.grey) }

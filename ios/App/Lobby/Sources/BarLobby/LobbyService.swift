@@ -143,6 +143,8 @@ public struct Battle: Codable, Sendable, Hashable, Identifiable {
     public var modOptions: [String: String]
     /// By ally team.
     public var startBoxes: [Int: StartBox]
+    /// When the running game's host came up; nil while the room is in the lobby.
+    public var startedAt: Date? = nil
 
     public var players: [BattleUser] { users.filter { $0.status.isPlayer } }
     public var spectators: [BattleUser] { users.filter(\.isSpectator) }
@@ -153,19 +155,58 @@ public struct Battle: Codable, Sendable, Hashable, Identifiable {
     }
 }
 
-/// What the battle list shows (Spring protocol: BATTLEOPENED and UPDATEBATTLEINFO).
+/// What the battle list shows (Spring protocol: BATTLEOPENED and UPDATEBATTLEINFO; on
+/// our lobby the room's own list line for the rest, docs/lobby-protocol.md, Room list).
 public struct BattleSummary: Codable, Sendable, Hashable, Identifiable {
     public var id: BattleID
     public var title: String
     public var founderName: String
     public var map: String
     public var game: String
+    /// Humans playing plus bots.
     public var players: Int
     public var maxPlayers: Int
     public var spectators: Int
     public var passworded: Bool
     public var locked: Bool
     public var inGame: Bool
+    /// The room's bosses (SPADS: !boss), by name.
+    public var bosses: [String]
+    public var ranked: Bool
+    /// modoptions maxunits, per player; nil when the room has not set it.
+    public var unitCap: Int?
+    /// The PvE Lua AI in the room ("RaptorsAI", "ScavengersAI"), if any.
+    public var pveAI: String?
+    /// Bots other than the PvE AI.
+    public var bots: Int
+    /// When the running game started; nil in the lobby or when not known.
+    public var startedAt: Date?
+
+    public init(id: BattleID, title: String, founderName: String, map: String, game: String, players: Int,
+                maxPlayers: Int, spectators: Int, passworded: Bool, locked: Bool, inGame: Bool,
+                bosses: [String] = [], ranked: Bool = false, unitCap: Int? = nil, pveAI: String? = nil,
+                bots: Int = 0, startedAt: Date? = nil) {
+        self.id = id; self.title = title; self.founderName = founderName; self.map = map; self.game = game
+        self.players = players; self.maxPlayers = maxPlayers; self.spectators = spectators
+        self.passworded = passworded; self.locked = locked; self.inGame = inGame
+        self.bosses = bosses; self.ranked = ranked; self.unitCap = unitCap; self.pveAI = pveAI
+        self.bots = bots; self.startedAt = startedAt
+    }
+
+    /// The fields a full Battle carries (the room the player is in, and LocalLobby).
+    public init(_ b: Battle, founderName: String, userName: (UserID) -> String) {
+        let pve = b.bots.first { Self.pveAIs.contains($0.shortName) }
+        self.init(id: b.id, title: b.title, founderName: founderName, map: b.map, game: b.game,
+                  players: b.playerCount, maxPlayers: b.maxPlayers, spectators: b.spectators.count,
+                  passworded: b.passworded, locked: b.locked, inGame: b.inGame,
+                  bosses: b.bosses.map(userName),
+                  ranked: b.modOptions["ranked_game"].map { $0 == "1" || $0 == "true" } ?? false,
+                  unitCap: b.modOptions["maxunits"].flatMap { Double($0) }.map { Int($0) },
+                  pveAI: pve?.shortName, bots: b.bots.filter { !Self.pveAIs.contains($0.shortName) }.count,
+                  startedAt: b.startedAt)
+    }
+
+    public static let pveAIs: Set<String> = ["RaptorsAI", "ScavengersAI"]
 }
 
 public enum ChatTarget: Codable, Sendable, Hashable {

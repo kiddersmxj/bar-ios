@@ -107,6 +107,7 @@ public actor LocalLobby: LobbyService {
         var b3 = Battle(id: 3, title: "nia vs BARb", founder: "host-4", bosses: ["u-nia"], map: "Avalanche 3.4 Mobile",
                         game: options.game, engine: options.engine, maxPlayers: 2, passworded: false, locked: false,
                         inGame: true, users: [], bots: [], modOptions: [:], startBoxes: Self.defaultBoxes)
+        b3.startedAt = now.addingTimeInterval(-14 * 60)
         b3.users = [BattleUser(user: users["u-nia"]!, status: BattleStatus(ready: true), colour: Self.colours[0])]
         b3.bots = [BattleBot(shortName: "BARb", version: "stable", name: "BARb1", owner: "u-nia",
                              status: BattleStatus(ready: true, team: 1, allyTeam: 1, side: 1),
@@ -325,6 +326,7 @@ public actor LocalLobby: LobbyService {
         guard unsynced.isEmpty else { throw LobbyError.unsynced(unsynced) }
         guard b.allyTeams.count >= 2 else { throw LobbyError.refused("A game needs two ally teams") }
         b.inGame = true
+        b.startedAt = Date()
         battlesByID[b.id] = b
         users[b.founder]?.inGame = true
         changed(b.id)
@@ -621,9 +623,7 @@ public actor LocalLobby: LobbyService {
 
     private func summaries() -> [BattleSummary] {
         battlesByID.values.sorted { $0.id < $1.id }.map { b in
-            BattleSummary(id: b.id, title: b.title, founderName: users[b.founder]?.name ?? "?", map: b.map, game: b.game,
-                          players: b.playerCount, maxPlayers: b.maxPlayers, spectators: b.spectators.count,
-                          passworded: b.passworded, locked: b.locked, inGame: b.inGame)
+            BattleSummary(b, founderName: users[b.founder]?.name ?? "?", userName: { self.users[$0]?.name ?? $0 })
         }
     }
 

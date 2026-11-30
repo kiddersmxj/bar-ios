@@ -27,6 +27,8 @@ public actor SpringLobby: LobbyService {
         /// Whether this phone has the battle's game and map, for the sync bit. The app
         /// downloads what the host plays, so the default says yes.
         public var hasContent: @Sendable (_ map: String, _ game: String) -> Bool = { _, _ in true }
+        /// The channel where room bots say their room list line (bar-room's ROOMS_CHANNEL).
+        public var roomsChannel = "bar_rooms"
         public init() {}
     }
 
@@ -35,6 +37,22 @@ public actor SpringLobby: LobbyService {
         var ip: String
         var port: Int
         var spectatorCount = 0
+        /// The room bot's own list line, for rooms we are not in.
+        var info: RoomInfo?
+    }
+
+    /// bar-room's "ROOM {json}" line in the rooms channel (docs/lobby-protocol.md, Room list).
+    struct RoomInfo: Decodable, Equatable {
+        var id: Int
+        var boss: [String]
+        var ranked: Bool
+        var maxunits: Int?
+        var pve: String?
+        var bots: Int
+        var players: Int
+        var specs: Int
+        var started: Double?
+        var password: Bool?
     }
 
     fileprivate enum Match { case ok, fail(LobbyError) }
@@ -149,6 +167,8 @@ public actor SpringLobby: LobbyService {
         hub.send(.people(peopleList()))
         c.send("FRIENDLIST")
         c.send("FRIENDREQUESTLIST")
+        // The room bots' list lines; they say them again for whoever joins.
+        c.send("JOIN \(options.roomsChannel)")
     }
 
     private func disconnect() async {
@@ -711,6 +731,7 @@ public actor SpringLobby: LobbyService {
         case "SAID", "SAIDEX":
             let w = rest.split(separator: " ", maxSplits: 2).map(String.init)
             guard w.count == 3 else { break }
+            if w[0] == options.roomsChannel { roomLine(from: w[1], w[2]); break }
             post(ChatMessage(id: nextID("m"), target: .channel(w[0]), from: users[w[1]] ?? User(id: w[1], name: w[1]),
                              text: w[2], at: Date(), isAction: cmd == "SAIDEX", isSystem: false))
         case "SAIDPRIVATE", "SAIDPRIVATEEX":
@@ -727,7 +748,7 @@ public actor SpringLobby: LobbyService {
                                  isAction: cmd == "SAYPRIVATEEX", isSystem: false))
             }
         case "JOIN":
-            channels.insert(rest)
+            if rest != options.roomsChannel { channels.insert(rest) }
         case "LEFT":
             let w = rest.split(separator: " ")
             if w.count >= 2, String(w[1]) == myself?.name { channels.remove(String(w[0])) }
@@ -839,6 +860,17 @@ public actor SpringLobby: LobbyService {
             return true
         }
         return false
+    }
+
+    /// A room bot's list line: boss, bots, PvE AI, unit cap, counts, start time.
+    private func roomLine(from: String, _ text: String) {
+        guard text.hasPrefix("ROOM "), let data = text.dropFirst(5).data(using: .utf8),
+              let info = try? JSONDecoder().decode(RoomInfo.self, from: data),
+              rooms[info.id]?.battle.founder == from else { return }
+        rooms[info.id]!.info = info
+        rooms[info.id]!.battle.startedAt = info.started.map { Date(timeIntervalSince1970: $0) }
+        if let pw = info.password { rooms[info.id]!.battle.passworded = pw }
+        changed(info.id)
     }
 
     private func setProfile(_ bot: String, _ profile: String, in id: BattleID) {
@@ -1005,11 +1037,20 @@ public actor SpringLobby: LobbyService {
     private func summaries() -> [BattleSummary] {
         rooms.values.sorted { $0.battle.id < $1.battle.id }.map { r in
             let b = r.battle
+            // The room we are in: from what we hold. Others: from the room's list line.
+            if b.id == myBattle { return BattleSummary(b, founderName: b.founder, userName: { $0 }) }
             let people = b.users.count
-            let specs = b.id == myBattle ? b.spectators.count : min(people, r.spectatorCount)
+            guard let i = r.info else {
+                let specs = min(people, r.spectatorCount)
+                return BattleSummary(id: b.id, title: b.title, founderName: b.founder, map: b.map, game: b.game,
+                                     players: people - specs, maxPlayers: b.maxPlayers, spectators: specs,
+                                     passworded: b.passworded, locked: b.locked, inGame: b.inGame)
+            }
             return BattleSummary(id: b.id, title: b.title, founderName: b.founder, map: b.map, game: b.game,
-                                 players: people - specs + b.bots.count, maxPlayers: b.maxPlayers, spectators: specs,
-                                 passworded: b.passworded, locked: b.locked, inGame: b.inGame)
+                                 players: i.players + i.bots + (i.pve == nil ? 0 : 1), maxPlayers: b.maxPlayers,
+                                 spectators: i.specs, passworded: b.passworded, locked: b.locked, inGame: b.inGame,
+                                 bosses: i.boss, ranked: i.ranked, unitCap: i.maxunits, pveAI: i.pve, bots: i.bots,
+                                 startedAt: b.startedAt)
         }
     }
 

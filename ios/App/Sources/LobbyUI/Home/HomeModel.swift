@@ -88,7 +88,7 @@ final class HomeModel {
     /// The Create room sheet is up (Home and Rooms share it).
     var showCreate = false
 
-    private var extrasByRoom: [BattleID: RoomExtras] = [:]
+    private var summaries: [BattleSummary] = []
     private var listening: Task<Void, Never>?
 
     init(env: HomeEnvironment) {
@@ -130,23 +130,21 @@ final class HomeModel {
         switch e {
         case .connection(let c): connection = c
         case .battles(let s): setRooms(s)
-        case .battle(let b):
-            current = b
-            let friendIDs = Set(friends.filter { $0.status == .friend }.map(\.id))
-            let names = Dictionary(b.users.map { ($0.id, $0.user.name) }, uniquingKeysWith: { a, _ in a })
-            extrasByRoom[b.id] = RoomExtras(b, userName: { names[$0] ?? (self.me?.id == $0 ? self.me?.name : nil) },
-                                            friends: friendIDs)
-            rooms = rooms.map { var r = $0; if r.id == b.id { r.extras = extrasByRoom[b.id]! }; return r }
+        case .battle(let b): current = b
         case .leftBattle: current = nil
-        case .friends(let f): friends = f
-        case .people(let p): people = p
+        case .friends(let f): friends = f; setRooms(summaries)
+        case .people(let p): people = p; setRooms(summaries)
         case .party(let p): party = p
         default: break
         }
     }
 
     private func setRooms(_ s: [BattleSummary]) {
-        rooms = s.map { Room(summary: $0, extras: extrasByRoom[$0.id] ?? RoomExtras()) }
+        summaries = s
+        let friendIDs = Set(friends.filter { $0.status == .friend }.map(\.id))
+        var inRoom: [BattleID: [String]] = [:]
+        for u in people where friendIDs.contains(u.id) { if let b = u.battleID { inRoom[b, default: []].append(u.name) } }
+        rooms = s.map { Room(summary: $0, extras: RoomExtras($0, friendNames: inRoom[$0.id]?.sorted() ?? [])) }
     }
 
     // MARK: What the screens show
