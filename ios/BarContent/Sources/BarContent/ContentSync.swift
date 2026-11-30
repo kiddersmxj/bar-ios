@@ -198,6 +198,40 @@ public final class ContentSync: Sendable {
         return report
     }
 
+    /// Brings only `paths` (manifest paths, such as `maps/x.sd7`) up to date, for one map
+    /// the room wants before the next full sync. Paths the manifest does not list are
+    /// returned as missing; nothing is deleted and the last full sync stays recorded.
+    @discardableResult
+    public func fetch(paths: Set<String>, progress: (@Sendable (SyncProgress) -> Void)? = nil) async throws -> (downloaded: Int, missing: [String]) {
+        let cfg = configuration
+        let fm = FileManager.default
+        try fm.createDirectory(at: cfg.contentDirectory, withIntermediateDirectories: true)
+        try fm.createDirectory(at: partialDir, withIntermediateDirectories: true)
+        let tracker = ProgressTracker(callback: progress)
+        tracker.update(force: true) { $0.phase = .manifest }
+        let (manifest, _) = try await fetchManifest()
+        let wanted = manifest.files.filter { paths.contains($0.path) }
+        let missing = paths.subtracting(wanted.map(\.path)).sorted()
+        let book = StateBook(url: stateFile, state: SyncState.load(from: stateFile))
+        let state = book.snapshot()
+        let root = cfg.contentDirectory
+        let todo = wanted.filter { f in
+            guard let l = LocalFS.stat(root.appendingPathComponent(f.path)), l.size == f.size,
+                  let r = state.files[f.path] else { return true }
+            return !(r.size == l.size && r.mtime == l.mtime && r.sha256 == f.sha256)
+        }
+        tracker.update(force: true) {
+            $0 = SyncProgress(phase: .downloading, bytesDone: 0, bytesTotal: todo.reduce(0) { $0 + $1.size },
+                              filesDone: 0, filesTotal: todo.count)
+        }
+        defer { try? book.save() }
+        let failed = todo.isEmpty ? [:] : try await downloadAll(todo, book: book, tracker: tracker)
+        try book.save()
+        if !failed.isEmpty { throw SyncError.filesFailed(failed) }
+        tracker.update(force: true) { $0.phase = .done }
+        return (todo.count, missing)
+    }
+
     // MARK: Manifest
 
     private func fetchManifest() async throws -> (Manifest, Bool) {

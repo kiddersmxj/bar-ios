@@ -17,7 +17,13 @@ struct RoomEnvironment {
     var onGameStarting: @MainActor (GameLaunch) -> Void = { _ in }
     /// Opens the Chat tab on a conversation (the room's, or a direct one).
     var openChat: @MainActor (ChatTarget) -> Void = { _ in }
+    /// Whether the map's archive is on the phone, and fetching it (Map download).
+    var hasMap: (GameMap) -> Bool = { _ in true }
+    var downloadMap: (GameMap, @escaping @Sendable (Double) -> Void) async throws -> Void = { _, _ in }
 }
+
+/// The room's map on this phone: there, coming down (0 to 1), or the download failed.
+enum MapState: Equatable { case ready, downloading(Double), failed(String) }
 
 /// The room the player is in, kept current from the lobby's events, and every action
 /// the room and game setup screens take.
@@ -37,6 +43,9 @@ final class RoomModel {
     var chosenSlots: Int?
     /// The autohost's name, from the rooms list (a Battle carries only its id).
     private(set) var founderName: String?
+    /// The room's map on this phone; Ready waits for it.
+    private(set) var mapState: MapState = .ready
+    private var mapTask: (name: String, task: Task<Void, Never>)?
     private var listening: Task<Void, Never>?
 
     init(env: RoomEnvironment, battle: Battle) {
@@ -55,16 +64,50 @@ final class RoomModel {
         Task {
             me = await env.service.me
             gameData = await env.gameData()
+            checkMap()
             if let h = try? await env.service.history(.battle(battle.id)) { chat = h }
             founderName = (try? await env.service.battles())?.first { $0.id == battle.id }?.founderName
         }
     }
 
-    func stop() { listening?.cancel(); listening = nil }
+    func stop() { listening?.cancel(); listening = nil; mapTask?.task.cancel(); mapTask = nil }
+
+    /// Fetches the room's map when the phone lacks it, as Chobby downloads before Ready,
+    /// then sends our status again so the room sees us synced.
+    func checkMap() {
+        guard let m = map else { mapState = .ready; return }
+        if env.hasMap(m) { mapState = .ready; return }
+        if let t = mapTask, t.name == m.name { return }
+        mapTask?.task.cancel()
+        mapState = .downloading(0)
+        let task = Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await self.env.downloadMap(m) { f in
+                    Task { @MainActor [weak self] in
+                        if case .downloading = self?.mapState { self?.mapState = .downloading(f) }
+                    }
+                }
+                guard !Task.isCancelled else { return }
+                self.mapState = .ready
+                if let s = self.mine?.status { try? await self.env.service.setMyStatus(s, colour: nil) }
+            } catch {
+                guard !Task.isCancelled else { return }
+                self.mapState = .failed((error as? LobbyError)?.description ?? "Map download failed")
+            }
+            if self.mapTask?.name == m.name { self.mapTask = nil }
+        }
+        mapTask = (m.name, task)
+    }
+
+    func retryMap() { mapTask = nil; checkMap() }
 
     private func apply(_ e: LobbyEvent) {
         switch e {
-        case .battle(let b) where b.id == battle.id: battle = b
+        case .battle(let b) where b.id == battle.id:
+            let newMap = b.map != battle.map
+            battle = b
+            if newMap { checkMap() }
         case .leftBattle(let why):
             stop()
             env.onLeave(why)
@@ -151,6 +194,7 @@ final class RoomModel {
 
     func toggleReady() async {
         guard var s = mine?.status, s.isPlayer else { return }
+        guard mapState == .ready || s.ready else { return }
         s.ready.toggle()
         await run { try await self.env.service.setMyStatus(s, colour: nil) }
     }

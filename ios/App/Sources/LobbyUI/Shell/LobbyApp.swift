@@ -51,7 +51,7 @@ final class LobbyApp {
 
     @ObservationIgnored lazy var home: HomeModel = HomeModel(env: HomeEnvironment(
         service: service,
-        gameData: { try? await Lobby.gameData.load() },
+        gameData: { await Lobby.loadGameData() },
         serverName: "our server",
         tier: tier,
         openRoom: { [weak self] b in self?.openRoom(b) },
@@ -67,14 +67,16 @@ final class LobbyApp {
         room?.stop()
         let r = RoomModel(env: RoomEnvironment(
             service: service,
-            gameData: { try? await Lobby.gameData.load() },
+            gameData: { await Lobby.loadGameData() },
             tier: tier,
             onLeave: { [weak self] why in
                 self?.closeRoom()
                 if !why.isEmpty { self?.say(why) }
             },
             onGameStarting: { [weak self] g in self?.play(g) },
-            openChat: { [weak self] t in self?.openChat(t) }), battle: b)
+            openChat: { [weak self] t in self?.openChat(t) },
+            hasMap: { MapFiles.shared.has($0) },
+            downloadMap: { m, p in try await MapFiles.shared.download(m, progress: p) }), battle: b)
         room = r
         return r
     }

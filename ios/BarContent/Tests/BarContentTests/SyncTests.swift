@@ -136,6 +136,21 @@ final class SyncTests: XCTestCase {
         XCTAssertTrue(FakeServer.with { $0.requests.isEmpty })
     }
 
+    func testFetchOneMap() async throws {
+        let r = try await makeSync().fetch(paths: ["maps/small map.sd7", "maps/gone.sd7"])
+        XCTAssertEqual(r.downloaded, 1)
+        XCTAssertEqual(r.missing, ["maps/gone.sd7"])
+        XCTAssertEqual(Set(FakeServer.with { $0.requests.map(\.path) }).filter { $0 != "manifest.json" }, ["maps/small map.sd7"])
+        XCTAssertEqual(content("maps/small map.sd7"), FakeServer.with { $0.files["maps/small map.sd7"] })
+        XCTAssertNil(content("pool/00/one.gz"))
+        // Recorded, so a second fetch and the full sync do not download it again.
+        FakeServer.with { $0.requests = [] }
+        let again = try await makeSync().fetch(paths: ["maps/small map.sd7"])
+        XCTAssertEqual(again.downloaded, 0)
+        let full = try await makeSync().sync()
+        XCTAssertEqual(full.downloadedFiles, 4)
+    }
+
     func testChangedManifestFetchesOnlyTheDifferenceAndDeletesStale() async throws {
         _ = try await makeSync().sync()
         // A file outside every manifest directory must survive.

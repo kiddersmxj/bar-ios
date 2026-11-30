@@ -330,6 +330,16 @@ struct RoomScreen: View {
         } else if model.amSpectator {
             BarButton("Watching", kind: .default, size: 14, height: Bar.primaryTouch) {}
                 .disabled(true)
+        } else if case .downloading(let f) = model.mapState {
+            // Chobby's download state: no Ready until the map is here.
+            VStack(spacing: 4) {
+                Text("Downloading map \(Int(f * 100))%").barText(12.5, .medium)
+                BarProgress(fraction: f, height: 14)
+            }
+            .frame(height: Bar.primaryTouch)
+        } else if case .failed(let why) = model.mapState {
+            BarButton("Map failed: retry", kind: .negative, size: 13, height: Bar.primaryTouch) { model.retryMap() }
+                .accessibilityHint(why)
         } else if model.amReady {
             BarButton("Ready", kind: .positive, icon: .ready(true), iconSize: 20, focused: true, size: 16, face: .heading,
                       height: Bar.primaryTouch) { Task { await model.toggleReady() } }

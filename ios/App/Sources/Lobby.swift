@@ -1,3 +1,4 @@
+import BarContent
 import BarLobby
 import Foundation
 
@@ -21,8 +22,55 @@ enum Lobby {
         o.host = Settings.lobbyHost
         o.port = Settings.lobbyPort
         o.agent = "BAR-iOS \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0")"
+        // The sync bit: unsynced while the room's map is not on the phone.
+        o.hasContent = { map, _ in MapFiles.shared.has(mapNamed: map) }
         return SpringLobby(options: o)
     }()
+
+    /// The lobby data, and the map archives it names for MapFiles.
+    static func loadGameData() async -> GameData? {
+        guard let d = try? await gameData.load() else { return nil }
+        MapFiles.shared.learn(d)
+        return d
+    }
+}
+
+/// Whether a map's archive is in the content dir, and fetching just that one archive
+/// before Ready (lobby-ui.md, Map download). The launch sync fetches every map the host
+/// has, so this matters when the host gained a map since, or the sync was skipped.
+final class MapFiles: @unchecked Sendable {
+    static let shared = MapFiles()
+    private let lock = NSLock()
+    private var archives: [String: String] = [:]
+
+    func learn(_ d: GameData) {
+        lock.lock(); defer { lock.unlock() }
+        for m in d.maps.maps { archives[m.name] = m.archive }
+    }
+
+    /// A map the lobby data does not name counts as present: nothing to fetch it by.
+    func has(mapNamed name: String) -> Bool {
+        lock.lock()
+        let archive = archives[name]
+        lock.unlock()
+        return archive.map(has(archive:)) ?? true
+    }
+
+    func has(_ m: GameMap) -> Bool { has(archive: m.archive) }
+
+    private func has(archive: String) -> Bool {
+        FileManager.default.fileExists(atPath: AppPaths.contentDir.appendingPathComponent("maps/\(archive)").path)
+    }
+
+    /// Downloads the map's archive from the content server; progress is 0 to 1.
+    func download(_ m: GameMap, progress: @escaping @Sendable (Double) -> Void) async throws {
+        let cfg = SyncConfiguration(manifestURL: Settings.contentURL, contentDirectory: AppPaths.contentDir)
+        let r = try await ContentSync(configuration: cfg).fetch(paths: ["maps/\(m.archive)"]) { p in
+            if p.bytesTotal > 0 { progress(Double(p.bytesDone) / Double(p.bytesTotal)) }
+        }
+        if !r.missing.isEmpty { throw LobbyError.refused("The content server does not have \(m.name)") }
+        AppLog.write("map download: \(m.archive), \(r.downloaded) file")
+    }
 }
 
 extension EngineLaunch {
