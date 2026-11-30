@@ -1,4 +1,6 @@
--- Touch camera for BAR on iPhone: two finger pan, pinch zoom, twist rotate.
+-- Touch camera for BAR on iPhone: one and two finger pan, pinch zoom with the
+-- camera tilting as it zooms, two finger tilt, twist rotate (v2 gestures,
+-- docs/mobile-ui-design.md).
 --
 -- Driven by touch_input.lua through WG.touchCamera. Moves are collected as
 -- they arrive and applied once per frame in Update, because several finger
@@ -36,6 +38,28 @@ local mapX, mapZ = Game.mapSizeX, Game.mapSizeZ
 local panFrom, panTo        -- {x, y} screen points
 local zoomScale, zoomX, zoomY
 local twist = 0
+local tiltPx = 0
+
+local PI = math.pi
+local RX_MIN, RX_MAX = PI * 0.51, PI * 0.99 -- the spring controller's own clamp
+
+-- Zoom tilt: the spring camera's pitch follows its distance, flatter close in
+-- and closer to overhead far out, like a phone map. Applied as a change, so a
+-- tilt the player set by hand is kept as an offset. TouchZoomTilt 0 turns it off.
+local TILT_NEAR_DIST, TILT_FAR_DIST = 600, 4000
+local TILT_NEAR_RX, TILT_FAR_RX = PI * 0.70, PI * 0.86
+local function zoomPitch(d)
+	if d <= TILT_NEAR_DIST then return TILT_NEAR_RX end
+	if d >= TILT_FAR_DIST then return TILT_FAR_RX end
+	local f = math.log(d / TILT_NEAR_DIST) / math.log(TILT_FAR_DIST / TILT_NEAR_DIST)
+	return TILT_NEAR_RX + (TILT_FAR_RX - TILT_NEAR_RX) * f
+end
+
+local function clampRx(rx)
+	if rx < RX_MIN then return RX_MIN end
+	if rx > RX_MAX then return RX_MAX end
+	return rx
+end
 
 -- the ground point under a screen point. Off the map edge the ray hits
 -- nothing, so fall back to the plane at height 0; without it a pinch or pan
@@ -96,6 +120,13 @@ local function applyZoom(scale, x, y)
 	cs[field] = before / scale
 	spSetCameraState(cs, 0)
 
+	-- the camera tilts as it zooms (spring camera only: "ta" has its own angle)
+	if cs.name == "spring" and cs.rx and spGetConfigInt("TouchZoomTilt", 1) == 1 then
+		local now = spGetCameraState()
+		now.rx = clampRx(now.rx + zoomPitch(now.dist) - zoomPitch(before))
+		spSetCameraState(now, 0)
+	end
+
 	-- the controller clamps the distance; use what it kept
 	cs = spGetCameraState()
 	local k = cs[field] / before
@@ -108,10 +139,21 @@ local function applyZoom(scale, x, y)
 	end
 end
 
-local function applyTwist(radians)
-	if spGetConfigInt("TouchTwist", 1) == 0 then
-		return
+-- fingers moving up flatten the view toward the horizon, down looks overhead
+local function applyTilt(dy)
+	local cs = spGetCameraState()
+	local _, vsy = Spring.GetViewGeometry()
+	if cs.name == "spring" and cs.rx then
+		cs.rx = clampRx(cs.rx - dy / vsy * 1.2)
+		spSetCameraState(cs, 0)
+	elseif cs.name == "ta" and cs.angle then
+		cs.angle = math.max(0.01, math.min(PI * 0.5, cs.angle + dy / vsy * 1.2))
+		spSetCameraState(cs, 0)
 	end
+end
+
+-- rotation is gated by the recogniser (TouchRotate, off by default)
+local function applyTwist(radians)
 	local cs = spGetCameraState()
 	if cs.name ~= "spring" then
 		return
@@ -129,6 +171,7 @@ function api.begin(cx, cy)
 	panFrom, panTo = nil, nil
 	zoomScale = nil
 	twist = 0
+	tiltPx = 0
 end
 
 function api.pan(x0, y0, x1, y1)
@@ -147,6 +190,25 @@ function api.rotate(radians)
 	twist = twist + radians
 end
 
+function api.tilt(dy)
+	tiltPx = tiltPx + dy
+end
+
+-- north up again (the minimap's north marker)
+function api.resetRotation()
+	local cs = spGetCameraState()
+	if cs.name == "spring" and cs.ry and cs.ry ~= 0 then
+		cs.ry = 0
+		spSetCameraState(cs, 0.3)
+	end
+end
+
+-- the camera's turn from north, radians (0 = north up), for the minimap marker
+function api.rotation()
+	local cs = spGetCameraState()
+	return cs.name == "spring" and cs.ry or 0
+end
+
 function api.finish()
 	-- whatever is still pending goes out on the next Update
 end
@@ -163,6 +225,10 @@ function widget:Update()
 	if twist ~= 0 then
 		applyTwist(twist)
 		twist = 0
+	end
+	if tiltPx ~= 0 then
+		applyTilt(tiltPx)
+		tiltPx = 0
 	end
 end
 

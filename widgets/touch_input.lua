@@ -1,24 +1,73 @@
--- Touch input for BAR on iPhone.
+-- Touch input for BAR on iPhone (v2 gestures: docs/mobile-ui-design.md, Map gestures;
+-- docs/touch-controls.md).
 --
 -- Takes finger events from the engine's touch call-ins (TouchDown, TouchMove,
--- TouchUp: added by our engine patch patches/recoil/touch-callins.patch, see
--- docs/touch-controls.md), runs them
--- through the gesture recogniser, and turns the result into:
---   * emulated mouse input (debug.emulateMouse*), so taps, drags and long
---     presses reach the engine and every BAR widget exactly as clicks would;
---   * camera moves through WG.touchCamera (touch_camera.lua) for two fingers.
+-- TouchUp: added by our engine patch patches/recoil/touch-callins.patch), and
+-- routes each finger once, at touch-down:
+--   * a finger on a phone panel (WG.barMobileUI registry) belongs to that panel
+--     until it lifts: record.touch("down"|"move"|"up", id, x, y). It never
+--     reaches the map, and other fingers stay free (hold Queue with one thumb,
+--     tap the map with the other hand);
+--   * every other finger goes to the gesture recogniser (Include/touch_gestures.lua),
+--     whose output becomes emulated mouse input (select, box, context order),
+--     shapes for an armed order (WG.touchGestures, below) and camera moves
+--     (WG.touchCamera, touch_camera.lua).
+--
+-- Map gestures (v2): one finger moving at once pans; held still 0.3 s (haptic
+-- tick, small gold ring) then dragged box-selects; two fingers pinch zoom (the
+-- camera tilts as it zooms), move together to pan, move up or down together to
+-- tilt, twist past 25 degrees to rotate (off by default). Decided in the first
+-- 10 pt and fixed until every finger lifts. A tap selects my unit or gives the
+-- context order; a double tap on my unit selects all of its type on screen.
+-- While an order or building is armed one finger draws it and two fingers move
+-- the camera.
+--
+-- WG.touchGestures (version 1), for the order and build widgets:
+--
+--   handle = WG.touchGestures.arm(spec)   arm an order or building; replaces (and
+--                                         onCancel()s) any spec armed before
+--   WG.touchGestures.disarm(handle)       gestures never disarm on their own
+--   WG.touchGestures.armed() -> spec or nil
+--   WG.touchGestures.drawing() -> what one finger is drawing now, for previews:
+--       { shape = "line", points = { {x, y, z}, ... }, held }
+--       { shape = "circle", x, y, z, radius, held }
+--       { shape = "ghost", x, y, z, held, x0, y0, z0 }  (x0.. = held start point)
+--       or nil
+--   spec = {
+--     owner = "mobile_orders",
+--     shape = "line" | "circle" | "point" | "ghost",
+--     onPoint(x, y, z, unitID, sx, sy)  a tap; unitID is any unit under the finger
+--                                       (9 pt forgiving) or nil; sx, sy screen px.
+--                                       Ghost: the ghost point, also on lifting a drag
+--     onLine(points, held)              one finger drag: world points along the path,
+--                                       at least 8 elmos apart. Ghost: held drags only,
+--                                       points = { start, end } (Row and Grid)
+--     onCircle(x, y, z, radius, held)   one finger drag, centred at touch-down
+--     onGhost(x, y, z, sx, sy)          ghost: every move while touching, the point
+--                                       44 pt above the finger (TouchGhostOffset)
+--     onCancel()                        replaced by another arm()
+--     onTwoTap()                        optional: two finger tap while armed
+--   }
+--   held is true when the finger waited 0.3 s before moving. World points come
+--   from a ground ray; past the map edge, the plane at height 0.
+--   WG.touchGestures.state() -> "idle" | "pending" | "held" | "pan" | "drag" | "camera"
+--   WG.touchGestures.setRotationEnabled(bool), .rotationEnabled()  (TouchRotate)
+--   WG.touchGestures.resetRotation()      camera north up (the minimap marker)
+--   WG.touchGestures.haptic(kind)
+--
+-- An order armed in the engine (Spring.SetActiveCommand) with no spec keeps the
+-- 0.10 behaviour: Move, Fight and Patrol draw a formation line (right drag), other
+-- orders an area (left drag), a building a ghost under the finger. The 0.10 touch
+-- buttons (WG.touchCommands) keep working until mobile_orders replaces them.
 --
 -- The iOS build turns SDL's own touch-to-mouse emulation off (config
--- TouchMouseEmulation 0), so nothing but this widget presses mouse buttons. On an engine without the touch call-ins
--- the widget only offers the /touchsim test action.
+-- TouchMouseEmulation 0), so nothing but this widget presses mouse buttons. On an
+-- engine without the touch call-ins the widget only offers the /touchsim test action.
 --
 -- An app build whose profile lacks TouchMouseEmulation 0 also sends each first
--- finger as a real left click (the "echo"). Then every tap on a button arrived
--- twice: the echo at touch-down and this widget's click at touch-up, so the
--- Menu opened and shut at once. When the echo shows up, the widget stops
--- clicking on interface itself (the echo does it) and writes
--- TouchMouseEmulation 0 to the settings, so from the next engine start there is
--- no echo (docs/touch-controls.md, Doubled taps).
+-- finger as a real left click (the "echo"). When the echo shows up, the widget
+-- stops clicking on interface itself (the echo does it) and writes
+-- TouchMouseEmulation 0 to the settings (docs/touch-controls.md, Doubled taps).
 --
 -- Ships inside the game archive (luaui/Widgets), not as a user widget: user
 -- widgets get a sandboxed debug table without the emulate functions.
@@ -38,6 +87,19 @@ function widget:GetInfo()
 end
 
 local Gestures = VFS.Include(LUAUI_DIRNAME .. "Include/touch_gestures.lua")
+
+-- the phone panel kit (panel registry, drawing); absent in archives before v2
+local ui
+do
+	local path = LUAUI_DIRNAME .. "Include/bar_mobile_ui.lua"
+	if VFS.FileExists(path) then
+		local ok, kit = pcall(VFS.Include, path)
+		ui = ok and kit or nil
+	end
+end
+local function UI()
+	return WG.barMobileUI or ui
+end
 
 local spGetTimer = Spring.GetTimer
 local spDiffTimers = Spring.DiffTimers
@@ -67,8 +129,8 @@ end
 
 local gestures
 local engineHasTouch = false
-local armX, armY, armT -- long press feedback ring
-local holdX, holdY, holdT -- hold feedback ring (box select, line build)
+local armX, armY, armT -- long press feedback ring (legacy profiles)
+local holdX, holdY, holdT -- hold feedback ring (box select, a row of buildings)
 
 -- Lua pixels per iOS point. The view is the screen at RenderScale (0.5 on the
 -- phone: 1278 x 590 px on an iPhone 15, whose screen is 393 pt tall in
@@ -82,15 +144,64 @@ local function pxPerPoint()
 	return vsy / Spring.GetConfigFloat("TouchScreenHeightPoints", 393)
 end
 
--- iOS haptics need an app hook (docs/touch-controls.md, Haptics). Until the
--- engine has Spring.TouchHaptic this does nothing.
 -- TouchDebug 1 logs each gesture event and its mode, for the Mac tests
 local debugLog = Spring.GetConfigInt("TouchDebug", 0) == 1
 
+-- iOS haptics need an app hook (docs/touch-controls.md, Haptics)
 local function haptic(kind)
-	if Spring.TouchHaptic then
+	local kit = UI()
+	if kit and kit.haptic then
+		kit.haptic(kind)
+	elseif Spring.TouchHaptic then
 		Spring.TouchHaptic(kind)
 	end
+end
+
+--------------------------------------------------------------------------------
+-- armed orders (WG.touchGestures.arm)
+
+local armedSpec -- the spec in force, or nil
+local drawn     -- what one finger is drawing now (WG.touchGestures.drawing)
+local heldDrag  -- the drag in progress started from a still hold
+
+local function call(fn, ...)
+	if fn then
+		local ok, err = pcall(fn, ...)
+		if not ok then
+			spEcho("Touch Input: armed order handler failed: " .. tostring(err))
+		end
+	end
+end
+
+-- the ground under a screen point; past the map edge the plane at height 0
+local function groundPoint(x, y)
+	local kind, pos = spTraceScreenRay(x, y, true)
+	if kind == "ground" and pos then
+		return pos[1], pos[2], pos[3]
+	end
+	local cx, cy, cz = Spring.GetCameraPosition()
+	local dx, dy, dz = Spring.GetPixelDir(x, y)
+	if cy and dy and dy < -1e-4 then
+		local t = -cy / dy
+		return cx + dx * t, 0, cz + dz * t
+	end
+end
+
+-- a finger is wide: look for a unit under the point and a little around it
+local PROBES = { { 0, 0 }, { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }
+local function pickUnit(x, y, mineOnly)
+	local r = 9 * pxPerPoint()
+	local myTeam = spGetMyTeamID()
+	for _, o in ipairs(PROBES) do
+		local kind, id = spTraceScreenRay(x + o[1] * r, y + o[2] * r)
+		if kind == "unit" and (not mineOnly or spGetUnitTeam(id) == myTeam) then
+			return id, x + o[1] * r, y + o[2] * r
+		end
+	end
+end
+
+local function pickMyUnit(x, y)
+	return pickUnit(x, y, true)
 end
 
 --------------------------------------------------------------------------------
@@ -104,8 +215,9 @@ local FORMATION = { [CMD.MOVE] = true, [CMD.FIGHT] = true, [CMD.PATROL] = true }
 local PROFILES = {
 	buttons = { drag = "hover", long = true },
 	ui = { drag = "left", long = true },
-	map = { drag = "pan", hold = "left", long = true },
+	map = { drag = "pan", hold = "left" },
 	boxmode = { drag = "left", long = true },
+	draw = { drag = "left", hold = "left" },        -- a spec armed: one finger draws
 	ghost = { drag = "hover", hold = "left", long = false },
 	armedLeft = { drag = "left", long = true },
 	armedRight = { drag = "right", long = true },
@@ -118,7 +230,7 @@ local mode = "map" -- the profile name of the touch in progress
 local fingersDown = 0
 local emitting = false
 local echoMode = false
-local ghostX, ghostY -- where the build ghost is parked (the cursor)
+local ghostX, ghostY -- where the legacy build ghost is parked (the cursor)
 
 local function commands()
 	return WG.touchCommands
@@ -142,6 +254,7 @@ local function phoneMenuOpen()
 end
 
 local function classify(x, y)
+	heldDrag = nil
 	local tc = commands()
 	if phoneMenuOpen() then
 		mode = "ui" -- the game menu covers everything, the touch buttons too
@@ -150,6 +263,8 @@ local function classify(x, y)
 		tc.press(x, y)
 	elseif overUI(x, y) then
 		mode = "ui"
+	elseif armedSpec then
+		mode = "draw"
 	else
 		local id = activeCmd()
 		if id and id < 0 then
@@ -170,8 +285,12 @@ local function ghostOffset()
 	return Spring.GetConfigFloat("TouchGhostOffset", 44) * pxPerPoint()
 end
 
+local function ghostShape()
+	return (mode == "ghost") or (mode == "draw" and armedSpec and armedSpec.shape == "ghost")
+end
+
 local function place(x, y)
-	if mode == "ghost" then
+	if ghostShape() then
 		return x, y + ghostOffset()
 	end
 	return x, y
@@ -204,16 +323,101 @@ local function echoDidIt()
 	return echoMode and (mode == "ui" or mode == "buttons")
 end
 
--- a finger is wide: look for one of my units under the tap and a little around it
-local function pickMyUnit(x, y)
-	local r = 9 * pxPerPoint()
-	local myTeam = spGetMyTeamID()
-	local probes = { { 0, 0 }, { r, 0 }, { -r, 0 }, { 0, r }, { 0, -r } }
-	for _, o in ipairs(probes) do
-		local kind, id = spTraceScreenRay(x + o[1], y + o[2])
-		if kind == "unit" and spGetUnitTeam(id) == myTeam then
-			return id, x + o[1], y + o[2]
+-- an armed spec: the finger is drawing its shape
+local LINE_STEP = 8 -- elmos between line points
+
+local function drawStart(x, y)
+	local spec = armedSpec
+	if not spec then
+		return
+	end
+	local sx, sy = place(x, y)
+	local wx, wy, wz = groundPoint(sx, sy)
+	if not wx then
+		return
+	end
+	if spec.shape == "circle" then
+		drawn = { shape = "circle", x = wx, y = wy, z = wz, radius = 0, held = heldDrag }
+	elseif spec.shape == "ghost" then
+		drawn = { shape = "ghost", x = wx, y = wy, z = wz, x0 = wx, y0 = wy, z0 = wz, held = heldDrag }
+		if not heldDrag then
+			call(spec.onGhost, wx, wy, wz, sx, sy)
 		end
+	elseif spec.shape == "point" then
+		drawn = { shape = "point", x = wx, y = wy, z = wz, held = heldDrag }
+	else
+		drawn = { shape = "line", points = { { wx, wy, wz } }, held = heldDrag }
+	end
+end
+
+local function drawMove(x, y)
+	local spec = armedSpec
+	if not (spec and drawn) then
+		return
+	end
+	local sx, sy = place(x, y)
+	local wx, wy, wz = groundPoint(sx, sy)
+	if not wx then
+		return
+	end
+	if drawn.shape == "circle" then
+		drawn.radius = math.sqrt((wx - drawn.x) ^ 2 + (wz - drawn.z) ^ 2)
+	elseif drawn.shape == "line" then
+		local last = drawn.points[#drawn.points]
+		if (wx - last[1]) ^ 2 + (wz - last[3]) ^ 2 >= LINE_STEP * LINE_STEP then
+			drawn.points[#drawn.points + 1] = { wx, wy, wz }
+		end
+		drawn.tail = { wx, wy, wz }
+	else
+		drawn.x, drawn.y, drawn.z = wx, wy, wz
+		if drawn.shape == "ghost" and not drawn.held then
+			call(spec.onGhost, wx, wy, wz, sx, sy)
+		end
+	end
+end
+
+local function drawEnd(x, y)
+	drawMove(x, y)
+	local spec, d = armedSpec, drawn
+	drawn = nil
+	if not (spec and d) then
+		return
+	end
+	local sx, sy = place(x, y)
+	if d.shape == "circle" then
+		call(spec.onCircle, d.x, d.y, d.z, d.radius, d.held)
+	elseif d.shape == "line" then
+		local last = d.points[#d.points]
+		if d.tail and (d.tail[1] ~= last[1] or d.tail[3] ~= last[3]) then
+			d.points[#d.points + 1] = d.tail
+		end
+		call(spec.onLine, d.points, d.held)
+	elseif d.shape == "ghost" then
+		if d.held then
+			call(spec.onLine, { { d.x0, d.y0, d.z0 }, { d.x, d.y, d.z } }, true)
+		else
+			call(spec.onPoint, d.x, d.y, d.z, nil, sx, sy)
+		end
+	else
+		call(spec.onPoint, d.x, d.y, d.z, nil, sx, sy)
+	end
+	haptic("light")
+end
+
+local function drawTap(x, y)
+	local spec = armedSpec
+	local sx, sy = place(x, y)
+	local wx, wy, wz = groundPoint(sx, sy)
+	local uid
+	if spec.shape ~= "ghost" then
+		uid = pickUnit(x, y, false)
+		if uid then
+			wx, wy, wz = Spring.GetUnitPosition(uid)
+		end
+	end
+	if wx then
+		call(spec.onPoint, wx, wy, wz, uid, sx, sy)
+		haptic("light")
 	end
 end
 
@@ -228,17 +432,23 @@ function handlers.hover(x, y)
 	cursorTo(x, y)
 	if mode == "ghost" then
 		ghostX, ghostY = x, y
+	elseif mode == "draw" and armedSpec and armedSpec.shape == "ghost" then
+		local wx, wy, wz = groundPoint(x, y)
+		if wx then
+			call(armedSpec.onGhost, wx, wy, wz, x, y)
+		end
 	end
 end
 
 -- A tap means, in order:
---   on a touch button or chip: that button
---   with a building armed: on the parked ghost, build it; elsewhere, move the ghost there
+--   on a touch button or chip (0.10 buttons): that button
+--   with a spec armed: onPoint
+--   with an engine building armed: on the parked ghost, build it; elsewhere, move the ghost
 --   on BAR's interface, with any other command armed, or with nothing selected:
 --     a left click (select, press, give the armed order)
 --   on one of my units: select it (a double tap selects all of its type on screen)
 --   anywhere else on the map with units selected: the context order (move,
---     attack, reclaim), as a right click
+--     attack, reclaim, rally), as a right click
 function handlers.tap(x, y)
 	if echoDidIt() then
 		return
@@ -249,6 +459,10 @@ function handlers.tap(x, y)
 			tc.tap(x, y)
 			haptic("light")
 		end
+		return
+	end
+	if mode == "draw" and armedSpec then
+		drawTap(x, y)
 		return
 	end
 	if mode == "ghost" then
@@ -269,7 +483,7 @@ function handlers.tap(x, y)
 		return
 	end
 	-- a second tap where the last one selected a single kind of unit selects
-	-- every one of mine of that kind on screen
+	-- every one of mine of that kind on screen (the desktop double click)
 	local t = now()
 	if lastTapT and t - lastTapT < 0.4 and math.abs(x - lastTapX) < 20 * pxPerPoint()
 		and math.abs(y - lastTapY) < 20 * pxPerPoint() then
@@ -306,25 +520,20 @@ end
 
 function handlers.holdarm(x, y)
 	holdX, holdY, holdT = x, y, now()
-	haptic("medium")
+	heldDrag = true
+	haptic("light") -- the tick: from here a drag boxes (or lays a row)
 end
 
--- A row of buildings, laid by Touch Input itself: the engine's own build drag
--- drops the armed building without ordering anything when driven by emulated
--- input (Mac test, 2026-11-29). Positions are snapped with Pos2BuildPos, one
--- footprint apart along the longer axis of the drag, as the engine's line does.
+-- A row of buildings with an engine-armed building (no spec), laid by Touch
+-- Input itself: the engine's own build drag drops the armed building without
+-- ordering anything when driven by emulated input (Mac test, 2026-11-29).
+-- Positions are snapped with Pos2BuildPos, one footprint apart along the longer
+-- axis of the drag, as the engine's line does.
 local row -- {udid, x0, z0, x1, z1, points}
 
 local function queueHeld()
 	local tc = commands()
 	return tc and tc.queueHeld and tc.queueHeld()
-end
-
-local function groundPoint(x, y)
-	local kind, pos = spTraceScreenRay(x, y, true)
-	if kind == "ground" and pos then
-		return pos[1], pos[2], pos[3]
-	end
 end
 
 local function rowPoints(udid, x0, z0, x1, z1)
@@ -393,7 +602,10 @@ local function rowFinish()
 end
 
 function handlers.lpress(x, y)
-	holdX = nil
+	if mode == "draw" then
+		drawStart(x, y)
+		return
+	end
 	x, y = place(x, y)
 	cursorTo(x, y)
 	if mode == "ghost" then
@@ -408,6 +620,10 @@ function handlers.lpress(x, y)
 end
 
 function handlers.ldrag(x, y)
+	if mode == "draw" then
+		drawMove(x, y)
+		return
+	end
 	x, y = place(x, y)
 	cursorTo(x, y)
 	if mode == "ghost" then
@@ -417,6 +633,11 @@ function handlers.ldrag(x, y)
 end
 
 function handlers.lrelease(x, y)
+	heldDrag = nil
+	if mode == "draw" then
+		drawEnd(x, y)
+		return
+	end
 	x, y = place(x, y)
 	cursorTo(x, y)
 	if mode == "ghost" then
@@ -492,12 +713,19 @@ function handlers.pinch(scale, cx, cy)
 	end
 end
 
--- with a building armed a twist turns the building a quarter at a time
+function handlers.tilt(dy)
+	local cam = camera()
+	if cam and cam.tilt then
+		cam.tilt(dy)
+	end
+end
+
+-- with an engine building armed a twist turns the building a quarter at a time
 -- instead of the camera
 local twistAcc = 0
 function handlers.twist(radians, cx, cy)
 	local id = activeCmd()
-	if id and id < 0 then
+	if id and id < 0 and not armedSpec then
 		twistAcc = twistAcc + radians
 		while twistAcc > math.pi / 4 do
 			spSendCommands("buildfacing inc")
@@ -523,14 +751,18 @@ function handlers.camend()
 	if cam then
 		cam.finish()
 	end
-	-- the ghost stays where it was parked
+	-- the legacy ghost stays where it was parked
 	if ghostX and activeCmd() and activeCmd() < 0 then
 		cursorTo(ghostX, ghostY)
 	end
 end
 
--- two finger tap: back out of whatever is in progress
+-- two finger tap: the armed order's owner decides; else back out of what is armed
 function handlers.twotap(cx, cy)
+	if armedSpec then
+		call(armedSpec.onTwoTap)
+		return
+	end
 	local activeIndex = spGetActiveCommand()
 	if activeIndex and activeIndex > 0 then
 		spSetActiveCommand(nil)
@@ -542,20 +774,57 @@ end
 
 -- TouchCameraOnly 1: drop one finger output, keep two finger camera moves.
 -- For a Mac trackpad, whose fingers also drive the real mouse.
-local cameraKinds = { camstart = true, pan = true, pinch = true, twist = true, camend = true }
+local cameraKinds = { camstart = true, pan = true, pinch = true, twist = true, tilt = true, camend = true, camlock = true }
 local cameraOnly = false
 
 local function emit(kind, ...)
 	if cameraOnly and not cameraKinds[kind] then
 		return
 	end
-	if debugLog and kind ~= "hover" and kind ~= "pan" and kind ~= "ldrag" and kind ~= "rdrag" then
-		spEcho(string.format("[touch] %s mode %s active %s", kind, mode, tostring(activeCmd())))
+	if debugLog and kind ~= "hover" and kind ~= "pan" and kind ~= "ldrag" and kind ~= "rdrag" and kind ~= "tilt" then
+		spEcho(string.format("[touch] %s mode %s active %s %s", kind, mode, tostring(activeCmd()),
+			kind == "camlock" and tostring((...)) or ""))
 	end
 	local h = handlers[kind]
 	if h then
 		h(...)
 	end
+end
+
+--------------------------------------------------------------------------------
+-- finger routing: a finger that lands on a phone panel belongs to it until it
+-- lifts; every other finger goes to the recogniser
+
+local panelFinger = {} -- finger id -> panel record
+
+local function fingerDown(id, x, y)
+	local kit = UI()
+	local p = kit and kit.panelAt and kit.panelAt(x, y)
+	if p and p.touch then
+		panelFinger[id] = p
+		p.touch("down", id, x, y)
+		return
+	end
+	gestures:down(id, x, y, now())
+end
+
+local function fingerMove(id, x, y)
+	local p = panelFinger[id]
+	if p then
+		p.touch("move", id, x, y)
+		return
+	end
+	gestures:move(id, x, y, now())
+end
+
+local function fingerUp(id, x, y)
+	local p = panelFinger[id]
+	if p then
+		panelFinger[id] = nil
+		p.touch("up", id, x, y)
+		return
+	end
+	gestures:up(id, x, y, now())
 end
 
 --------------------------------------------------------------------------------
@@ -566,16 +835,16 @@ end
 
 local function touchDown(id, x, y, pressure)
 	fingersDown = fingersDown + 1
-	gestures:down(id, x, y, now())
+	fingerDown(id, x, y)
 end
 
 local function touchMove(id, x, y, dx, dy, pressure)
-	gestures:move(id, x, y, now())
+	fingerMove(id, x, y)
 end
 
 local function touchUp(id, x, y)
 	fingersDown = math.max(0, fingersDown - 1)
-	gestures:up(id, x, y, now())
+	fingerUp(id, x, y)
 end
 
 -- A left press while a finger is down that this widget did not make is SDL's
@@ -594,15 +863,16 @@ end
 --------------------------------------------------------------------------------
 -- /touchsim: scripted finger sequences, for testing on a desktop build with no
 -- touch screen. Each step is {delay, "down"|"move"|"up", id, fx, fy} with fx,fy
--- as fractions of the view, so a script plays the same at any resolution.
+-- as fractions of the view, so a script plays the same at any resolution. The
+-- fingers go through the same routing as real ones (panels first).
 
 local scripts = {
 	tap = {
 		{ 0.00, "down", 1, 0.50, 0.50 },
 		{ 0.08, "up", 1, 0.50, 0.50 },
 	},
-	-- one finger drag: pans the map; with a command or a building armed, a
-	-- formation line, an area or the ghost following the finger
+	-- one finger drag: pans the map; with an order or a building armed, it
+	-- draws the order or moves the ghost
 	drag = {
 		{ 0.00, "down", 1, 0.40, 0.40 },
 		{ 0.05, "move", 1, 0.45, 0.45 },
@@ -610,7 +880,18 @@ local scripts = {
 		{ 0.10, "move", 1, 0.60, 0.50 },
 		{ 0.10, "up", 1, 0.60, 0.50 },
 	},
-	-- hold, then drag: box select on the map, a line of buildings with a ghost
+	-- a slow drag of many steps, for drawn lines and circles
+	draw = {
+		{ 0.00, "down", 1, 0.40, 0.40 },
+		{ 0.05, "move", 1, 0.43, 0.41 },
+		{ 0.05, "move", 1, 0.46, 0.42 },
+		{ 0.05, "move", 1, 0.49, 0.43 },
+		{ 0.05, "move", 1, 0.52, 0.44 },
+		{ 0.05, "move", 1, 0.55, 0.45 },
+		{ 0.05, "move", 1, 0.58, 0.46 },
+		{ 0.05, "up", 1, 0.58, 0.46 },
+	},
+	-- hold, then drag: box select on the map, a row of buildings with a ghost
 	holdbox = {
 		{ 0.00, "down", 1, 0.40, 0.40 },
 		{ 0.40, "move", 1, 0.45, 0.45 },
@@ -618,12 +899,18 @@ local scripts = {
 		{ 0.10, "move", 1, 0.60, 0.60 },
 		{ 0.10, "up", 1, 0.60, 0.60 },
 	},
+	-- hold still, then lift: a tap
+	holdtap = {
+		{ 0.00, "down", 1, 0.50, 0.50 },
+		{ 0.50, "up", 1, 0.50, 0.50 },
+	},
 	doubletap = {
 		{ 0.00, "down", 1, 0.50, 0.50 },
 		{ 0.06, "up", 1, 0.50, 0.50 },
 		{ 0.10, "down", 1, 0.50, 0.50 },
 		{ 0.06, "up", 1, 0.50, 0.50 },
 	},
+	-- a 90 degree twist about the first finger
 	twist = {
 		{ 0.00, "down", 1, 0.45, 0.50 },
 		{ 0.02, "down", 2, 0.55, 0.50 },
@@ -632,6 +919,19 @@ local scripts = {
 		{ 0.05, "move", 2, 0.50, 0.70 },
 		{ 0.05, "up", 1, 0.45, 0.50 },
 		{ 0.00, "up", 2, 0.50, 0.70 },
+	},
+	-- both fingers up together, spacing steady
+	tilt = {
+		{ 0.00, "down", 1, 0.45, 0.40 },
+		{ 0.02, "down", 2, 0.55, 0.40 },
+		{ 0.05, "move", 1, 0.45, 0.46 },
+		{ 0.00, "move", 2, 0.55, 0.46 },
+		{ 0.05, "move", 1, 0.45, 0.52 },
+		{ 0.00, "move", 2, 0.55, 0.52 },
+		{ 0.05, "move", 1, 0.45, 0.58 },
+		{ 0.00, "move", 2, 0.55, 0.58 },
+		{ 0.05, "up", 1, 0.45, 0.58 },
+		{ 0.00, "up", 2, 0.55, 0.58 },
 	},
 	box = {
 		{ 0.00, "down", 1, 0.40, 0.40 },
@@ -677,6 +977,14 @@ local scripts = {
 		{ 0.10, "up", 1, 0.45, 0.50 },
 		{ 0.00, "up", 2, 0.55, 0.50 },
 	},
+	-- finger 1 held on a point (a panel: hold Queue) while finger 2 taps the
+	-- map at fx + 0.2: two hands at once
+	holdandtap = {
+		{ 0.00, "down", 1, 0.50, 0.50 },
+		{ 0.30, "down", 2, 0.70, 0.50 },
+		{ 0.08, "up", 2, 0.70, 0.50 },
+		{ 0.30, "up", 1, 0.50, 0.50 },
+	},
 }
 
 local sim -- {steps, i, nextT}
@@ -712,12 +1020,13 @@ local function stepSim()
 	while sim and t >= sim.nextT do
 		local s = sim.steps[sim.i]
 		local x, y = (s[4] + sim.ox) * vsx, (s[5] + sim.oy) * vsy
+		local id = 100 + s[3] -- clear of real finger slots 0 to 9
 		if s[2] == "down" then
-			gestures:down(s[3], x, y, t)
+			fingerDown(id, x, y)
 		elseif s[2] == "move" then
-			gestures:move(s[3], x, y, t)
+			fingerMove(id, x, y)
 		else
-			gestures:up(s[3], x, y, t)
+			fingerUp(id, x, y)
 		end
 		sim.i = sim.i + 1
 		local nextStep = sim.steps[sim.i]
@@ -728,6 +1037,71 @@ local function stepSim()
 		end
 	end
 end
+
+--------------------------------------------------------------------------------
+-- WG.touchGestures (header)
+
+local api = { version = 1 }
+
+function api.arm(spec)
+	assert(type(spec) == "table", "touchGestures.arm needs a spec table")
+	local old = armedSpec
+	armedSpec = spec
+	drawn = nil
+	if old and old ~= spec then
+		call(old.onCancel)
+	end
+	return spec
+end
+
+function api.disarm(handle)
+	if handle == nil or handle == armedSpec then
+		armedSpec = nil
+		drawn = nil
+	end
+end
+
+function api.armed()
+	return armedSpec
+end
+
+function api.drawing()
+	return drawn
+end
+
+function api.state()
+	if not gestures then
+		return "idle"
+	end
+	local ph = gestures:phase()
+	if ph == "drag" and mode == "map" then
+		return "box"
+	end
+	if ph == "drag" and mode == "draw" then
+		return "draw"
+	end
+	return ph
+end
+
+function api.rotationEnabled()
+	return Spring.GetConfigInt("TouchRotate", 0) == 1
+end
+
+function api.setRotationEnabled(on)
+	Spring.SetConfigInt("TouchRotate", on and 1 or 0)
+	if gestures then
+		gestures.cfg.rotate = on and true or false
+	end
+end
+
+function api.resetRotation()
+	local cam = camera()
+	if cam and cam.resetRotation then
+		cam.resetRotation()
+	end
+end
+
+api.haptic = haptic
 
 --------------------------------------------------------------------------------
 
@@ -741,7 +1115,11 @@ function widget:Initialize()
 	timer0 = spGetTimer()
 	cameraOnly = Spring.GetConfigInt("TouchCameraOnly", 0) == 1
 	local ppp = pxPerPoint()
-	gestures = Gestures.new(emit, { slop = 10 * ppp }, classify)
+	gestures = Gestures.new(emit, {
+		slop = 10 * ppp,
+		stillSlop = 6 * ppp,
+		rotate = api.rotationEnabled(),
+	}, classify)
 
 	local callins = Script.GetCallInList and Script.GetCallInList() or {}
 	engineHasTouch = callins.TouchDown ~= nil and callins.TouchMove ~= nil and callins.TouchUp ~= nil
@@ -763,12 +1141,17 @@ function widget:Initialize()
 		ghost = function() return ghostX, ghostY end,
 		haptic = haptic,
 	}
+	WG.touchGestures = api
 end
 
 function widget:Shutdown()
 	if gestures then
 		gestures:cancel()
 	end
+	for id, p in pairs(panelFinger) do
+		p.touch("cancel", id)
+	end
+	panelFinger = {}
 	if clearEmulatedInput then
 		clearEmulatedInput()
 	end
@@ -780,6 +1163,9 @@ function widget:Shutdown()
 	end
 	widgetHandler:RemoveAction("touchsim")
 	WG.touchInput = nil
+	if WG.touchGestures == api then
+		WG.touchGestures = nil
+	end
 end
 
 -- a building picked in the build menu leaves the cursor on the menu, so park
@@ -791,7 +1177,9 @@ local function watchBuild()
 	if building and building ~= lastBuild then
 		local vsx, vsy = Spring.GetViewGeometry()
 		ghostX, ghostY = vsx * 0.5, vsy * 0.5
-		cursorTo(ghostX, ghostY)
+		if not armedSpec then
+			cursorTo(ghostX, ghostY)
+		end
 	elseif not building then
 		ghostX, ghostY = nil, nil
 	end
@@ -804,12 +1192,16 @@ function widget:Update()
 	if gestures then
 		gestures:update(now())
 	end
+	local kit = UI()
+	if kit and kit.update and not WG.mobileHud then
+		kit.update() -- panel hold timers, when Mobile HUD is not there to run them
+	end
 end
 
-local function ring(x, y, t, r, g, b)
+local function ring(x, y, t, r, g, b, maxPt, minPt)
 	local age = now() - t
 	local ppp = pxPerPoint()
-	local rad = (28 - math.min(age / 0.25, 1) * 10) * ppp
+	local rad = (maxPt - math.min(age / 0.25, 1) * (maxPt - minPt)) * ppp
 	gl.Color(r, g, b, 0.9)
 	gl.LineWidth(2 * ppp)
 	gl.BeginEnd(GL.LINE_LOOP, function()
@@ -821,17 +1213,22 @@ local function ring(x, y, t, r, g, b)
 	gl.LineWidth(1)
 end
 
--- feedback rings that close over the first quarter second: blue when a hold
--- is ready to box select (or draw a line of buildings), gold when a long press
--- gave the context order
+local GOLD = { 1, 0.85, 0.2 }
+
+-- feedback: a small gold ring that closes over the first quarter second when a
+-- hold is ready to box select (or lay a row), and stays round the start point
+-- while the box is dragged; the legacy long press ring
 function widget:DrawScreen()
-	if holdX and gestures and gestures.state == "held" then
-		ring(holdX, holdY, holdT, 0.35, 0.75, 1)
-	elseif holdX and gestures and gestures.state ~= "ldrag" then
+	local ph = gestures and gestures.state
+	if holdX and (ph == "held" or ph == "ldrag") then
+		local kit = UI()
+		local gold = kit and kit.color and kit.color.gold or GOLD
+		ring(holdX, holdY, holdT, gold[1], gold[2], gold[3], 18, 12)
+	elseif holdX then
 		holdX = nil
 	end
 	if armX then
-		ring(armX, armY, armT, 1, 0.85, 0.3)
+		ring(armX, armY, armT, 1, 0.85, 0.3, 28, 18)
 	end
 	-- a row of buildings being laid: a square per footprint
 	if row and row.points then
