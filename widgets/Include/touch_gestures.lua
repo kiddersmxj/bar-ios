@@ -28,7 +28,10 @@
 --
 -- Two fingers, decided in their first `slop` of movement:
 --   "zoompan"  the centroid pans and the spread zooms; a twist of twistLock
---              (25 degrees) from the start then also rotates, if cfg.rotate
+--              (12 degrees) from the start then also rotates, if cfg.rotate
+-- A second finger that lands during a one finger pan, within panJoin (0.35 s) of
+-- the pan starting, turns it into a two finger gesture: people rarely put both
+-- fingers of a twist or pinch down in the same instant.
 --   "tilt"     both fingers moving the same way vertically with steady
 --              spacing: the centroid's vertical movement tilts
 --
@@ -64,7 +67,8 @@ local DEFAULTS = {
 	longPress = 0.55,       -- s held still before it becomes a right press (legacy profiles)
 	twoFingerGrace = 0.09,  -- s to wait for a second finger before a one finger draw starts
 	twoTapMaxTime = 0.30,   -- s both fingers may be down for a two finger tap
-	twistLock = 25 * pi / 180, -- rad of twist before rotation starts
+	twistLock = 12 * pi / 180, -- rad of twist before rotation starts (25 until BAR Mobile 0.22)
+	panJoin = 0.35,         -- s after a one finger pan starts in which a second finger joins it
 	pinchDeadzone = 0.04,   -- fraction of spread change before zoom starts reporting
 	rotate = false,         -- two finger rotation on (Settings; off by default)
 }
@@ -153,6 +157,11 @@ function Gestures:down(id, x, y, t)
 	elseif self.count == 2 and (st == "pending" or st == "held") then
 		-- the first finger has not classified yet: two fingers it is
 		self:startCamera(t)
+	elseif self.count == 2 and st == "pan1" and self.panT0 and t - self.panT0 <= self.cfg.panJoin then
+		-- a one finger pan that just started: the second finger of a twist or pinch
+		-- landing a moment late. The pan has only moved the camera, so hand over.
+		self.emit("camend")
+		self:startCamera(t)
 	end
 	-- a finger landing once a gesture is decided (pan, box, a drawn order, a
 	-- right hold, a camera gesture, the wait for the last lift) changes nothing
@@ -171,9 +180,10 @@ function Gestures:startDrag(button)
 	end
 end
 
-function Gestures:startPan()
+function Gestures:startPan(t)
 	local f = self.fingers[self.primary]
 	self.state = "pan1"
+	self.panT0 = t
 	self.emit("camstart", f.x0, f.y0)
 	self.emit("pan", f.x0, f.y0, f.x, f.y)
 	self.panX, self.panY = f.x, f.y
@@ -201,7 +211,7 @@ function Gestures:move(id, x, y, t)
 		elseif st == "held" then
 			self:startDrag(p.hold)
 		elseif p.drag == "pan" then
-			self:startPan()
+			self:startPan(t)
 		elseif p.drag == "hover" then
 			self.emit("hover", x, y)
 		elseif t - f.t0 >= self.cfg.twoFingerGrace then
@@ -309,7 +319,7 @@ function Gestures:up(id, x, y, t)
 			self:startDrag(self.profile.hold)
 			self.emit(self.state == "ldrag" and "lrelease" or "rrelease", f.x, f.y)
 		elseif self.profile.drag == "pan" then
-			self:startPan()
+			self:startPan(t)
 			self.emit("camend")
 		elseif self.profile.drag ~= "hover" then
 			-- moved past slop and lifted inside the grace: a flick, still a drag

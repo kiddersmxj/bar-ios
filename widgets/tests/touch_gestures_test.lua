@@ -272,7 +272,8 @@ do -- map: a short hold then lift is still a tap
 	check("held tap", kinds(log), "holdarm tap")
 end
 
-do -- map: a second finger during a one finger pan becomes a two finger gesture
+do -- map: a second finger soon after a one finger pan starts joins it (0.22: twist and
+	-- pinch fingers rarely land together)
 	local log, g = withProfile(MAP)
 	g:down(1, 100, 100, 0)
 	g:move(1, 200, 100, 0.05)
@@ -281,7 +282,20 @@ do -- map: a second finger during a one finger pan becomes a two finger gesture
 	g:update(0.15)
 	g:up(2, 500, 100, 0.2)
 	g:up(1, 200, 100, 0.2)
-	check("pan then second finger: fixed until lift", kinds(log), "camstart pan camend")
+	check("pan then a quick second finger: two finger gesture", kinds(log), "camstart pan camend camstart camlock pan pinch camend")
+end
+
+do -- map: a second finger long after a pan started changes nothing
+	local log, g = withProfile(MAP)
+	g:down(1, 100, 100, 0)
+	g:move(1, 200, 100, 0.05)
+	g:move(1, 250, 100, 0.5)
+	g:down(2, 400, 100, 0.6)
+	g:move(2, 500, 100, 0.65)
+	g:update(0.65)
+	g:up(2, 500, 100, 0.7)
+	g:up(1, 250, 100, 0.7)
+	check("pan then a late second finger: fixed until lift", kinds(log), "camstart pan pan camend")
 end
 
 do -- build ghost: drag moves the cursor only, no press
@@ -364,12 +378,12 @@ do -- rotation off (the default): a big twist zooms and pans only
 	check("no twist with rotation off", tostring(find(log, "twist") == nil), "true")
 end
 
-do -- rotation on: a twist under 25 degrees does not rotate
+do -- rotation on: a twist under the 12 degree lock does not rotate
 	local log, emit = recorder()
 	local g = Gestures.new(emit, { rotate = true })
 	g:down(1, 200, 200, 0)
 	g:down(2, 300, 200, 0.01)
-	g:move(2, 300, 240, 0.05) -- 22 degrees
+	g:move(2, 300, 214, 0.05) -- 8 degrees
 	g:update(0.05)
 	g:up(1, 200, 200, 0.1)
 	g:up(2, 300, 240, 0.1)

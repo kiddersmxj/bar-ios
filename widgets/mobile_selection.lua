@@ -13,9 +13,12 @@
 --   * a selection: close (deselect), then one card per unit type with its BAR unit
 --     picture and count. Tap a card: keep only that type. Hold: drop that type.
 --     Then "+ n", which stores the selection as group n.
---   * one builder or one factory: close, its card, then its queue. Tap a queue cell
---     removes one of that entry, hold removes all of it. A factory on repeat shows
---     BAR's repeat icon over the segment.
+--   * one factory, or builders only: close, the cards, then the queue (for several
+--     builders, their queues together). Tap a queue cell removes one of that entry,
+--     hold removes all of it. A factory on repeat shows BAR's repeat icon over the
+--     segment.
+--   * before the game starts: BAR's pregame build queue instead of the groups, with
+--     the same tap and hold (BAR removes the last item on a right click there).
 -- BAR's unit info panel is hidden on phones (Mobile HUD); these cards replace it.
 
 local widget = widget ---@type Widget
@@ -49,7 +52,6 @@ local spGetTimer = Spring.GetTimer
 local spDiffTimers = Spring.DiffTimers
 
 local MAX_GROUP = 6
-local CROSS = "LuaUI/Images/ecostats/cross.png"
 local REPEAT = "LuaUI/Images/repeat.png"
 local MY_PANELS = { ["selection.strip"] = true }
 
@@ -158,18 +160,49 @@ local function factoryQueue(uid)
 	return out
 end
 
--- a builder's queue: runs of the same building, with their command tags
-local function builderQueue(uid)
+-- builders' queues: runs of the same building, each with its { unit, tag } entries.
+-- Several builders: their queues one after another, runs merged per building type.
+local function builderQueue(uids)
+	local out, byDef = {}, {}
+	for i = 1, math.min(#uids, 30) do
+		local uid = uids[i]
+		local last
+		for _, c in ipairs(spGetUnitCommands(uid, 60) or {}) do
+			if c.id < 0 then
+				local udid = -c.id
+				local run = (#uids > 1) and byDef[udid] or ((last and last.udid == udid) and last or nil)
+				if not run then
+					run = { udid = udid, count = 0, entries = {} }
+					out[#out + 1] = run
+					byDef[udid] = run
+				end
+				run.count = run.count + 1
+				run.entries[#run.entries + 1] = { uid, c.tag }
+				last = run
+			end
+		end
+	end
+	return out
+end
+
+-- BAR's pregame build queue (gui_pregame_build), as runs with their queue indices
+local function pregame()
+	if Spring.GetGameFrame() > 0 or Spring.GetSpectatingState() then
+		return nil
+	end
+	return WG["pregame-build"]
+end
+
+local function pregameQueue(pb)
 	local out = {}
-	for _, c in ipairs(spGetUnitCommands(uid, 60) or {}) do
-		if c.id < 0 then
-			local udid = -c.id
+	for i, it in ipairs(pb.getBuildQueue() or {}) do
+		if it[1] and it[1] > 0 then
 			local last = out[#out]
-			if last and last.udid == udid then
+			if last and last.udid == it[1] then
 				last.count = last.count + 1
-				last.tags[#last.tags + 1] = c.tag
+				last.indices[#last.indices + 1] = i
 			else
-				out[#out + 1] = { udid = udid, count = 1, tags = { c.tag } }
+				out[#out + 1] = { udid = it[1], count = 1, indices = { i } }
 			end
 		end
 	end
@@ -200,7 +233,8 @@ local function layout()
 	local segGap = ui.pt(8)
 	local y0 = safe.bottom + ui.pt(2) + pad
 	local y1 = y0 + size
-	local x = safe.left + ui.pt(65)
+	-- docked to the left edge, clear of the corner (BAR Mobile 0.22; was 124 pt in)
+	local x = safe.edge or safe.left
 	local limit = rightLimit(x, y0 - pad, y1 + pad)
 	segments = {}
 
@@ -243,7 +277,15 @@ local function layout()
 		end
 	end
 
-	if #selected == 0 then
+	local pb = #selected == 0 and pregame()
+	if pb then
+		-- before the start: no units, no groups; the start unit's queued buildings
+		local qcells = {}
+		for _, e in ipairs(pregameQueue(pb)) do
+			qcells[#qcells + 1] = { kind = "queued", udid = e.udid, count = e.count, indices = e.indices, pregame = true }
+		end
+		segment("queue", qcells)
+	elseif #selected == 0 then
 		local cells = {}
 		for _, gid in ipairs(groups) do
 			local units = spGetGroupUnits(gid) or {}
@@ -264,13 +306,19 @@ local function layout()
 
 		local single = #selected == 1 and selected[1]
 		local sdef = single and spGetUnitDefID(single)
-		if single and (isFactory[sdef] or isBuilder[sdef]) then
-			local q = isFactory[sdef] and factoryQueue(single) or builderQueue(single)
+		local allBuilders = #types > 0
+		for _, t in ipairs(types) do
+			if not isBuilder[t.udid] or isFactory[t.udid] then
+				allBuilders = false
+			end
+		end
+		if (single and isFactory[sdef]) or allBuilders then
+			local q = (single and isFactory[sdef]) and factoryQueue(single) or builderQueue(selected)
 			local qcells = {}
 			for _, e in ipairs(q) do
-				qcells[#qcells + 1] = { kind = "queued", udid = e.udid, count = e.count, tags = e.tags, unit = single }
+				qcells[#qcells + 1] = { kind = "queued", udid = e.udid, count = e.count, entries = e.entries, unit = single }
 			end
-			segment("queue", qcells, { repeating = isFactory[sdef] and repeatOn(single), unit = single })
+			segment("queue", qcells, { repeating = single and isFactory[sdef] and repeatOn(single), unit = single })
 		elseif inGroup then
 			local units = spGetGroupUnits(inGroup) or {}
 			segment("groups", { { kind = "group", gid = inGroup, udid = commonest(units), count = #units, current = true } })
@@ -331,7 +379,34 @@ local lastGroupTap = { gid = nil, t = 0 }
 
 local function removeQueued(c, all)
 	local udid = c.udid
-	if isFactory[spGetUnitDefID(c.unit) or -1] then
+	if c.pregame then
+		-- the last of the run, or all of it, out of BAR's pregame queue
+		local pb = pregame()
+		if not pb then
+			return
+		end
+		local drop = {}
+		if all then
+			for _, i in ipairs(c.indices) do
+				drop[i] = true
+			end
+		else
+			drop[c.indices[#c.indices]] = true
+		end
+		local keep = {}
+		for i, it in ipairs(pb.getBuildQueue() or {}) do
+			if not drop[i] then
+				keep[#keep + 1] = it
+			end
+		end
+		pb.setBuildQueue(keep)
+		if pb.forceRefresh then
+			pb.forceRefresh()
+		end
+		ui.sound("rem")
+		return
+	end
+	if c.unit and isFactory[spGetUnitDefID(c.unit) or -1] then
 		local orders = WG.mobileOrders
 		local n = all and c.count or 1
 		if orders and orders.factoryQueue then
@@ -342,9 +417,17 @@ local function removeQueued(c, all)
 			end
 			ui.sound("rem")
 		end
-	else
-		local tags = all and c.tags or { c.tags[1] }
-		spGiveOrderToUnit(c.unit, CMD.REMOVE, tags, 0)
+	elseif c.entries then
+		-- the last queued of that building (the one furthest off), or every one
+		local list = all and c.entries or { c.entries[#c.entries] }
+		local byUnit = {}
+		for _, e in ipairs(list) do
+			byUnit[e[1]] = byUnit[e[1]] or {}
+			table.insert(byUnit[e[1]], e[2])
+		end
+		for uid, tags in pairs(byUnit) do
+			spGiveOrderToUnit(uid, CMD.REMOVE, tags, 0)
+		end
 		ui.sound("rem")
 	end
 end
@@ -430,19 +513,12 @@ local stripPanel = {
 --------------------------------------------------------------------------------
 -- drawing
 
-local function drawCross(c)
-	ui.button(c.x0, c.y0, c.x1, c.y1, { state = pressedCell == c and "pressed" or nil })
-	local cx, cy = (c.x0 + c.x1) / 2, (c.y0 + c.y1) / 2
-	local s = (c.x1 - c.x0) * 0.3
-	gl.Color(1, 1, 1, 0.9)
-	gl.Texture(CROSS)
-	gl.PushMatrix()
-	gl.Translate(cx, cy, 0)
-	gl.Rotate(45, 0, 0, 1)
-	gl.TexRect(-s, -s, s, s)
-	gl.PopMatrix()
-	gl.Texture(false)
-	gl.Color(1, 1, 1, 1)
+-- Deselect, as a text button in BAR's order menu look (BAR draws commands as text). It
+-- was BAR's ecostats cross turned 45 degrees until 0.22; it was hard to tell what it did.
+-- On the desktop a left click on empty ground deselects; on the phone that tap gives
+-- the context order, so the button stays (a two finger tap also deselects).
+local function drawDeselect(c)
+	ui.button(c.x0, c.y0, c.x1, c.y1, { label = "Deselect", fontSize = 9.5, state = pressedCell == c and "pressed" or nil })
 end
 
 local function drawSegment(s)
@@ -450,7 +526,7 @@ local function drawSegment(s)
 	for _, c in ipairs(s.cells) do
 		local pressed = pressedCell == c
 		if c.kind == "close" then
-			drawCross(c)
+			drawDeselect(c)
 		elseif c.kind == "card" then
 			ui.unitCell(c.x0, c.y0, c.x1, c.y1, { unitDefID = c.udid, count = c.count, selected = pressed })
 		elseif c.kind == "group" then

@@ -289,16 +289,43 @@ local function v2Gestures(com, army, cx, cz)
 	local cancelled = false
 	tg.arm({ owner = "touchtest", shape = "ghost",
 		onGhost = function() got.ghosts = got.ghosts + 1 end,
-		onPoint = function(x, y, z) got.point = { x, z } end,
-		onLine = function(points, held) got.row = { #points, held } end,
+		onPoint = function(x, y, z, uid, sx, sy, how) got.point = { x, z, how } end,
+		onLine = function(points, held) got.row = { #points, held, points } end,
 		onCancel = function() cancelled = true end })
 	sim("drag", 0.40, 0.40, 0.8)
 	check("armed-ghost", got.ghosts >= 3 and got.point ~= nil and got.row == nil, "%d ghost moves, placed %s",
 		got.ghosts, tostring(got.point ~= nil))
+	-- a plain drag places where the ghost rode, 44 pt above where the finger lifted
+	do
+		local vsx3, vsy3 = vs()
+		local ppp = vsy3 / 393
+		local lx, lz = groundAt(0.60, 0.50 + 44 * ppp / vsy3)
+		local d = got.point and lx and math.sqrt((got.point[1] - lx) ^ 2 + (got.point[2] - lz) ^ 2) or -1
+		check("ghost-lift-at-ghost", got.point and got.point[3] == "lift" and d >= 0 and d < 16,
+			"how %s, %.0f elmos from the ghost point", tostring(got.point and got.point[3]), d)
+	end
+	-- a tap places exactly under the finger (BAR Mobile 0.22; was 44 pt above it)
+	got = { ghosts = 0 }
+	sim("tap", 0.55, 0.45, 0.6)
+	do
+		local tx, tz = groundAt(0.55, 0.45)
+		local d = got.point and tx and math.sqrt((got.point[1] - tx) ^ 2 + (got.point[2] - tz) ^ 2) or -1
+		check("ghost-tap-under-finger", got.point and got.point[3] == "tap" and d >= 0 and d < 8,
+			"how %s, %.1f elmos from the point under the finger", tostring(got.point and got.point[3]), d)
+	end
 	got = { ghosts = 0 }
 	sim("holdbox", 0.40, 0.40, 1.0)
 	check("armed-ghost-row", got.row and got.row[1] == 2 and got.row[2] == true, "row %s",
 		got.row and (got.row[1] .. " held " .. tostring(got.row[2])) or "none")
+	-- a held row runs from under the held finger to under the lifted one
+	do
+		local ax, az = groundAt(0.40, 0.40)
+		local bx, bz = groundAt(0.60, 0.60)
+		local p = got.row and got.row[3]
+		local da = p and ax and math.sqrt((p[1][1] - ax) ^ 2 + (p[1][3] - az) ^ 2) or -1
+		local db = p and bx and math.sqrt((p[2][1] - bx) ^ 2 + (p[2][3] - bz) ^ 2) or -1
+		check("ghost-row-under-finger", da >= 0 and da < 8 and db >= 0 and db < 8, "start %.1f, end %.1f elmos off", da, db)
+	end
 	tg.arm({ owner = "touchtest-2", shape = "point" })
 	check("arm-replaces", cancelled, "onCancel called %s", tostring(cancelled))
 	tg.disarm(tg.armed())
@@ -599,20 +626,51 @@ local function run()
 	local d1 = cs1.dist or cs1.height or 0
 	check("pinch", d1 < d0 * 0.8 and drift >= 0 and drift < 60, "camera %s %.0f to %.0f, pinch point drift %.0f", cs0.name, d0, d1, drift)
 
-	-- 15 twist: off by default (v2), turns the camera once rotation is on
+	-- 15 twist: on by default from BAR Mobile 0.22 (was off in v2), nothing with it off;
+	-- the map follows the fingers: the ground under the second finger's start ends under
+	-- its end, as the camera turns about the fingers, not the view centre
 	lookAt(cx, cz)
 	wait(1)
+	check("twist-default-on", WG.touchGestures.rotationEnabled(), "rotation %s", tostring(WG.touchGestures.rotationEnabled()))
+	WG.touchGestures.setRotationEnabled(false)
 	cs0 = Spring.GetCameraState()
 	sim("twist", 0.45, 0.5)
 	cs1 = Spring.GetCameraState()
 	check("twist-off", math.abs((cs1.ry or 0) - (cs0.ry or 0)) < 0.01, "ry %.2f to %.2f with rotation off",
 		cs0.ry or -1, cs1.ry or -1)
 	WG.touchGestures.setRotationEnabled(true)
+	lookAt(cx, cz)
+	wait(1)
 	cs0 = Spring.GetCameraState()
+	local vsx2, vsy2 = vs()
+	local tgx, tgz = groundAt(0.55, 0.5)
 	sim("twist", 0.45, 0.5)
-	WG.touchGestures.setRotationEnabled(false)
+	wait(0.3)
 	cs1 = Spring.GetCameraState()
+	local twSx, twSy = Spring.WorldToScreenCoords(tgx, Spring.GetGroundHeight(tgx, tgz), tgz)
+	-- the turn's direction: the ground under finger 2's start, seen from finger 1, should
+	-- end turned the way finger 2 went (counter clockwise); the 12 degree lock, the zoom
+	-- from the spread change and the zoom tilt keep it from exact
+	local f1x, f1y = 0.45 * vsx2, 0.5 * vsy2
+	local turned = math.deg(math.atan2(twSy - f1y, twSx - f1x))
+	local follow = math.sqrt((twSx - 0.50 * vsx2) ^ 2 + (twSy - 0.70 * vsy2) ^ 2)
 	check("twist", cs0.ry and cs1.ry and math.abs(cs1.ry - cs0.ry) > 0.2, "ry %.2f to %.2f", cs0.ry or -1, cs1.ry or -1)
+	local fingerTurn = math.deg(math.atan2(0.20 * vsy2, 0.05 * vsx2))
+	check("twist-follows-fingers", turned > 20 and turned < fingerTurn + 15,
+		"the ground under finger 2 turned %.0f degrees about finger 1 (finger 2 turned %.0f, less the %d degree lock), ends %.0f px from it",
+		turned, fingerTurn, 12, follow)
+	shot("twist-after")
+	cs1 = Spring.GetCameraState()
+	cs1.ry = cs0.ry
+	Spring.SetCameraState(cs1, 0)
+	lookAt(cx, cz)
+	wait(1)
+	cs0 = Spring.GetCameraState()
+	sim("twistlate", 0.45, 0.5)
+	wait(0.3)
+	cs1 = Spring.GetCameraState()
+	check("twist-late-second-finger", cs0.ry and cs1.ry and math.abs(cs1.ry - cs0.ry) > 0.2, "ry %.2f to %.2f",
+		cs0.ry or -1, cs1.ry or -1)
 	cs1.ry = cs0.ry
 	Spring.SetCameraState(cs1, 0)
 

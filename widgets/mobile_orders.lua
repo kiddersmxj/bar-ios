@@ -107,19 +107,19 @@ end
 -- commands: names, cursor icons, kit colours, what the next touch does
 
 local INFO = {
-	[CMD.FIGHT] = { "Fight", "fight", "fight", "line", "tap a point, or drag a line" },
-	[CMD.MOVE] = { "Move", "move", "move", "line", "tap a point, or drag a line" },
-	[CMD.PATROL] = { "Patrol", "patrol", "patrol", "line", "tap a point, or drag a line" },
-	[CMD.ATTACK] = { "Attack", "attack", "attack", "circle", "tap a target, or drag a circle" },
-	[CMD.RECLAIM] = { "Reclaim", "reclamate", "reclaim", "circle", "tap a wreck, or drag a circle" },
-	[CMD.REPAIR] = { "Repair", "repair", "repair", "circle", "tap a unit, or drag a circle" },
-	[CMD.RESURRECT] = { "Resurrect", "revive", "resurrect", "circle", "tap a wreck, or drag a circle" },
-	[CMD.CAPTURE] = { "Capture", "capture", "capture", "circle", "tap a unit, or drag a circle" },
-	[CMD.GUARD] = { "Guard", "defend", "guard", "point", "tap a unit to guard" },
-	[CMD.MANUALFIRE] = { "D-Gun", "dgun", "manualfire", "point", "tap a target" },
-	[CMD.LOAD_UNITS] = { "Load", nil, "loadunits", "circle", "tap a unit, or drag a circle" },
-	[CMD.UNLOAD_UNITS] = { "Unload", nil, "unloadunits", "circle", "tap a point, or drag a circle" },
-	[CMD.RESTORE] = { "Restore", "restore", "restore", "circle", "drag a circle" },
+	[CMD.FIGHT] = { "Fight", "fight", "fight", "line" },
+	[CMD.MOVE] = { "Move", "move", "move", "line" },
+	[CMD.PATROL] = { "Patrol", "patrol", "patrol", "line" },
+	[CMD.ATTACK] = { "Attack", "attack", "attack", "circle" },
+	[CMD.RECLAIM] = { "Reclaim", "reclamate", "reclaim", "circle" },
+	[CMD.REPAIR] = { "Repair", "repair", "repair", "circle" },
+	[CMD.RESURRECT] = { "Resurrect", "revive", "resurrect", "circle" },
+	[CMD.CAPTURE] = { "Capture", "capture", "capture", "circle" },
+	[CMD.GUARD] = { "Guard", "defend", "guard", "point" },
+	[CMD.MANUALFIRE] = { "D-Gun", "dgun", "manualfire", "point" },
+	[CMD.LOAD_UNITS] = { "Load", nil, "loadunits", "circle" },
+	[CMD.UNLOAD_UNITS] = { "Unload", nil, "unloadunits", "circle" },
+	[CMD.RESTORE] = { "Restore", "restore", "restore", "circle" },
 }
 
 -- orders that take a unit when one is tapped (the rest take the ground point)
@@ -239,7 +239,9 @@ end
 
 local function queueReset()
 	queue.latched, queue.held = nil, false
-	queue.defaultOn = sel.kind == "builder"
+	-- builders add by default (desktop players hold shift for nearly all building); so
+	-- does the start unit before the game starts, when nothing can be selected
+	queue.defaultOn = sel.kind == "builder" or (sel.kind == "none" and Spring.GetGameFrame() == 0)
 	applyShift()
 end
 
@@ -597,6 +599,7 @@ local function bounds(list)
 	return { x0 - pad, y0 - pad, x1 + pad, y1 + pad }
 end
 
+-- the height the two row block reaches from the bottom of the view
 local layoutKey
 local function layout()
 	local vsx, vsy = Spring.GetViewGeometry()
@@ -605,36 +608,42 @@ local function layout()
 	local keys = columnKeys()
 	local key = table.concat({ vsx, vsy, size, sel.kind, #keys, tostring(moreOpen), tostring(sel.factoryDef),
 		tostring(armedID()) }, ",")
-	-- cheap redo only of counts when nothing about the shape changed
-	local right = vsx - safe.right
+	-- Docked (BAR Mobile 0.22): one row along the bottom edge, ending `edge` (16 pt) from
+	-- the right side, clear of the rounded corner; Queue first, More in the corner. The
+	-- build grid, the factory grid and the More sheet stack above it. Until 0.21 this was a
+	-- column five or six cells tall at the full 59 pt inset, which pushed the grid toward
+	-- the middle; a tall panel by the side edge meets the Dynamic Island's band.
+	local right = vsx - safe.edge
 	local bottom = safe.bottom + ui.pt(2)
 
 	column = {}
 	local onColumn = {}
-	local x1 = right - pad
-	local x0 = x1 - size
+	local y0 = bottom + pad
 	for i = #keys, 1, -1 do
-		local y0 = bottom + pad + (#keys - i) * (size + gap)
-		column[#column + 1] = { key = keys[i], x0 = x0, y0 = y0, x1 = x1, y1 = y0 + size }
+		local x1 = right - pad - (#keys - i) * (size + gap)
+		column[#column + 1] = { key = keys[i], x0 = x1 - size, y0 = y0, x1 = x1, y1 = y0 + size }
 		onColumn[keys[i]] = true
 	end
 	columnRect = bounds(column)
-	local left = x0 - pad - gap
+	-- what stacks above the row: right edge at the side inset (it reaches the island's band)
+	local above = columnRect and (columnRect[4] + gap) or bottom
+	local stackRight = vsx - safe.right
 
 	factoryCells = {}
 	if sel.kind == "factory" and sel.factoryDef and labGrid then
 		local opts = labGrid.getSortedGridForLab(sel.factoryDef, spGetActiveCmdDescs() or {})
-		local gx0 = left - pad - 4 * size - 3 * gap
+		local gx0 = stackRight - pad - 4 * size - 3 * gap
 		for i = 1, 12 do
 			local r = math.floor((i - 1) / 4)
 			local c = (i - 1) % 4
 			local cx0 = gx0 + c * (size + gap)
-			local cy1 = bottom + pad + 3 * size + 2 * gap - r * (size + gap)
+			-- BAR's lab grid: indices 1 to 4 are the bottom row (gui_gridmenu setupCells)
+			local cy0 = above + pad + r * (size + gap)
 			local o = opts and opts[i]
 			factoryCells[i] = {
 				udid = o and o.id and -o.id or nil,
 				count = o and o.params and tonumber(o.params[1]) or nil,
-				x0 = cx0, y0 = cy1 - size, x1 = cx0 + size, y1 = cy1,
+				x0 = cx0, y0 = cy0, x1 = cx0 + size, y1 = cy0 + size,
 			}
 		end
 	end
@@ -646,8 +655,8 @@ local function layout()
 		local w = ui.pt(96)
 		local cols = 2
 		local rows = math.ceil(#entries / cols)
-		local sx1 = left - pad
-		local sy0 = bottom + pad
+		local sx1 = stackRight - pad
+		local sy0 = above + pad
 		for i, d in ipairs(entries) do
 			local r = math.floor((i - 1) / cols)
 			local c = (i - 1) % cols -- 0 = right column, nearest the thumb
@@ -850,7 +859,9 @@ local function drawColumn()
 		local opts = { fontSize = 10 }
 		local isPressed = pressed.column == b
 		if key == "queue" then
-			opts.label = "Queue"
+			-- BAR's state command look: the label names the state (Queue adds, as
+			-- shift+click; Direct replaces, as a plain click), red or green light
+			opts.label = queueOn() and "Queue" or "Direct"
 			opts.fontSize = 12
 			local on = queueOn()
 			opts.lights = { count = 2, on = on and 2 or 1, colors = { STATE_RED, STATE_GREEN } }
@@ -940,28 +951,23 @@ end
 --------------------------------------------------------------------------------
 -- banner
 
+-- The banner names the armed order (and "locked" when held); no help text (BAR Mobile
+-- 0.22: the hints were obvious and in the way)
 local lastBanner
 local function updateBanner()
 	local id = armedID()
-	local gold, white = ui.color.gold, ui.color.white
+	local gold = ui.color.gold
 	local b, key
 	if id and id > 0 then
 		local name = cmdName(id, sel.has[id])
-		local hint = INFO[id] and INFO[id][5] or "tap the map"
-		b = { { name, gold }, { hint, white } }
+		b = { { name, gold } }
 		if arm.locked then
-			b[#b + 1] = { "locked", gold }
-			b[#b + 1] = { "tap it to stop", white }
+			b[#b + 1] = { "locked", ui.color.white }
 		end
 		key = name .. tostring(arm.locked)
 	elseif arm.first then
-		b = { { "First", gold }, { "the next order goes to the front", white } }
+		b = { { "First", gold } }
 		key = "first"
-	elseif sel.kind == "factory" and sel.factoryDef and not (id and id < 0) then
-		local ud = UnitDefs[sel.factoryDef]
-		local name = ud.translatedHumanName or ud.humanName
-		b = { { name, gold }, { "tap ground: rally", white }, { "hold a unit: +5", gold } }
-		key = "factory" .. name
 	end
 	if key ~= lastBanner then
 		lastBanner = key

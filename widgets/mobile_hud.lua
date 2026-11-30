@@ -222,12 +222,26 @@ local idleAlertUntil = 0
 local idleBannerAt = -100
 local idleCursor = 0
 
+-- A builder counts as idle once it has had no orders for 1.5 s, and never in the first
+-- 5 s of the game: BAR hands the commander its pregame queue a few frames after the
+-- start, and 0.21 announced "1 builder idle" in that gap (build 2208).
+local idleSince = {}
+local IDLE_AFTER = 1.5
+
 local function refreshIdle()
 	local list = {}
+	local t = now()
+	local early = Spring.GetGameFrame() < 150
 	for _, set in ipairs({ own.com, own.builder }) do
 		for uid in pairs(set) do
-			if finished(uid) and (Spring.GetUnitCommandCount and Spring.GetUnitCommandCount(uid) or #(Spring.GetUnitCommands(uid, 1) or {})) == 0 then
-				list[#list + 1] = uid
+			local n = Spring.GetUnitCommandCount and Spring.GetUnitCommandCount(uid) or #(Spring.GetUnitCommands(uid, 1) or {})
+			if finished(uid) and n == 0 and not early then
+				idleSince[uid] = idleSince[uid] or t
+				if t - idleSince[uid] >= IDLE_AFTER then
+					list[#list + 1] = uid
+				end
+			else
+				idleSince[uid] = nil
 			end
 		end
 	end
@@ -369,6 +383,8 @@ local railActions = {
 -- layout, in pixels from the design's points
 
 local L = {} -- topbar blocks, minimap, rail cells, banner, menu
+local railShown = "" -- which rail cells are laid out (refreshRail)
+local info -- the top bar info panel: { block = "metal" | "energy" | "wind", untilT }
 local menu -- nil when closed, else { page = "main" | "leave" | "resign" | "settings" }
 
 local function layout()
@@ -394,7 +410,9 @@ local function layout()
 	L.topbar = { x1 + gap, vsy - h, right, vsy }
 
 	-- minimap: hangs from the top at 5 pt in from the safe edge, 128 x 82 pt at most
-	local mmL = s.left + pt(5)
+	-- the minimap hangs from the top, where the rounded corner reaches 55 pt in; the rail
+	-- under it passes the island's band (up to 50 pt in), so 56 pt clears both (was 64)
+	local mmL = s.left > 0 and math.max(s.edge or 0, s.left - pt(3)) or 0
 	local maxW, maxH = pt(128), pt(82)
 	local ratio = Game.mapX / Game.mapY
 	local mw, mh = maxW, floor(maxW / ratio)
@@ -405,18 +423,20 @@ local function layout()
 	L.minimapFrame = { mmL, vsy - mh - pad * 2, mmL + mw + pad * 2, vsy }
 	L.minimap = { mmL + pad, vsy - mh - pad, mmL + pad + mw, vsy - pad }
 
-	-- rail: 1 x 4 cells under the minimap
+	-- rail: up to 4 cells under the minimap, only those with something to select
+	-- (refreshRail, below)
 	local cell, cg = ui.cell(), ui.gap()
 	local rx = mmL
 	local top = L.minimapFrame[2] - pt(6)
-	L.rail = {}
-	local names = { "com", "idle", "army", "factory" }
+	L.railSlots = {}
 	local rp = pt(3)
-	for i, n in ipairs(names) do
+	for i = 1, 4 do
 		local y1 = top - rp - (i - 1) * (cell + cg)
-		L.rail[i] = { rx + rp, y1 - cell, rx + rp + cell, y1, name = n }
+		L.railSlots[i] = { rx + rp, y1 - cell, rx + rp + cell, y1 }
 	end
-	L.railPanel = { rx, L.rail[4][2] - rp, rx + cell + rp * 2, top }
+	L.railTop, L.railPad, L.railX = top, rp, rx
+	L.rail, L.railPanel = {}, nil
+	railShown = ""
 
 	-- banner: centred under the top bar, 20 pt tall
 	L.bannerY1 = vsy - h - pt(3)
@@ -424,8 +444,49 @@ local function layout()
 
 	ui.anchor("topbar", L.topbar)
 	ui.anchor("minimap", L.minimapFrame)
-	ui.anchor("rail", L.railPanel)
+	ui.anchor("rail", { rx, L.railSlots[4][2] - rp, rx + cell + rp * 2, top })
 	ui.anchor("banner", { L.topbar[1], L.bannerY0, L.topbar[3], L.bannerY1 })
+end
+
+-- The rail (Commander, Idle builders, Army, Factories under the minimap) is gone from
+-- BAR Mobile 0.22: it was hard to tell what it was, its slots showed units
+-- the player did not have, and the idle slot repeated the commander's picture. Shortcuts, idle
+-- builders and control groups are to be redone the BAR way (docs/roadmap.md). Its
+-- actions stay for the HUD's API; nothing draws or takes touches.
+local RAIL = false
+local function refreshRail()
+	if not RAIL or not L.railSlots then
+		L.rail, L.railPanel = {}, nil
+		return
+	end
+	local names = {}
+	if next(own.com) and select(2, commonest(own.com)) > 0 then
+		names[#names + 1] = "com"
+	end
+	if idleCount > 0 then
+		names[#names + 1] = "idle"
+	end
+	if select(2, commonest(own.army)) > 0 then
+		names[#names + 1] = "army"
+	end
+	if select(2, commonest(own.factory)) > 0 then
+		names[#names + 1] = "factory"
+	end
+	local key = table.concat(names, ",") .. ":" .. L.railTop
+	if key == railShown then
+		return
+	end
+	railShown = key
+	L.rail = {}
+	for i, n in ipairs(names) do
+		local r = L.railSlots[i]
+		L.rail[i] = { r[1], r[2], r[3], r[4], name = n }
+	end
+	if #names > 0 then
+		L.railPanel = { L.railX, L.rail[#names][2] - L.railPad, L.railSlots[1][3] + L.railPad, L.railTop }
+	else
+		L.railPanel = nil
+	end
 end
 
 --------------------------------------------------------------------------------
@@ -461,7 +522,7 @@ local function menuEntries()
 		return "Settings", nil, {
 			{ id = "cellsize", label = cell52 and "Cells 52 pt" or "Cells 44 pt", lights = { count = 2, on = cell52 and 2 or 1, colors = { { 0.1, 1, 0.1 }, { 0.1, 1, 0.1 } } } },
 			{ id = "haptics", label = "Haptics", lights = { count = 2, on = spGetConfigInt("TouchHaptics", 1) == 1 and 2 or 1 } },
-			{ id = "rotate", label = "Rotation", lights = { count = 2, on = spGetConfigInt("TouchCameraRotate", 0) == 1 and 2 or 1 } },
+			{ id = "rotate", label = "Rotation", lights = { count = 2, on = spGetConfigInt("TouchCameraRotate", 1) == 1 and 2 or 1 } },
 			{ id = "options", label = "Game settings" },
 			{ id = "back", label = "Back" },
 		}
@@ -579,7 +640,7 @@ local function menuAction(item)
 	elseif id == "haptics" then
 		Spring.SetConfigInt("TouchHaptics", spGetConfigInt("TouchHaptics", 1) == 1 and 0 or 1)
 	elseif id == "rotate" then
-		Spring.SetConfigInt("TouchCameraRotate", spGetConfigInt("TouchCameraRotate", 0) == 1 and 0 or 1)
+		Spring.SetConfigInt("TouchCameraRotate", spGetConfigInt("TouchCameraRotate", 1) == 1 and 0 or 1)
 	elseif id == "options" then
 		closeMenu()
 		if WG.options and WG.options.toggle then
@@ -625,7 +686,15 @@ local function registerPanels()
 				end
 			end
 			if hit == "menu" then
+				info = nil
 				openMenu()
+			elseif hit == "metal" or hit == "energy" or hit == "wind" then
+				ui.sound("click")
+				if info and info.block == hit then
+					info = nil
+				else
+					info = { block = hit, untilT = now() + 8 }
+				end
 			elseif hit == "speed" then
 				ui.sound("click")
 				setSpeed(0)
@@ -818,6 +887,9 @@ end
 
 local function drawRail()
 	local p = L.railPanel
+	if not p then
+		return
+	end
 	ui.cached("hud.rail", table.concat(p, ","), function()
 		ui.panel(p[1], p[2], p[3], p[4])
 	end)
@@ -888,6 +960,99 @@ local function drawBanner()
 	for i, s in ipairs(segs) do
 		ui.text(s[1], x, cy, size, { font = 2, color = s[2] or ui.color.text })
 		x = x + ui.textWidth(s[1], size, 2) + sp
+	end
+end
+
+-- A tap on metal, energy or wind shows what BAR's top bar tooltips show on the
+-- desktop, with BAR's own labels, in a panel under the block; a second tap or 8 s
+-- closes it (BAR Mobile 0.22). Phones have no hover.
+local okWind, windFunctions = pcall(require, "common/wind_functions")
+if not okWind then
+	windFunctions = nil
+end
+
+local function fmt(v)
+	v = v or 0
+	if math.abs(v) >= 1000 then
+		return string.format("%.1fk", v / 1000)
+	end
+	return string.format("%.1f", v)
+end
+
+local function infoRows(block)
+	if block == "wind" then
+		local minW, maxW = Game.windMin or 0, Game.windMax or 0
+		local avg
+		if windFunctions and windFunctions.averageWindLookup and windFunctions.averageWindLookup[minW] then
+			avg = windFunctions.averageWindLookup[minW][maxW]
+		end
+		avg = avg or ("~" .. tostring(math.max(minW, maxW * 0.75)))
+		local noWind = windFunctions and windFunctions.isNoWind and windFunctions.isNoWind()
+		local risk = windFunctions and windFunctions.getWindRisk and windFunctions.getWindRisk()
+		local _, _, _, now = Spring.GetWind()
+		local rows = {
+			{ BAR.I18N("ui.minimap.windAverage"), noWind and BAR.I18N("ui.topbar.wind.nowind1") or tostring(avg) },
+			{ BAR.I18N("ui.minimap.windMinimum"), tostring(minW) },
+			{ BAR.I18N("ui.minimap.windMaximum"), tostring(maxW) },
+			{ "Now", string.format("%.1f", now or 0) },
+		}
+		if risk then
+			rows[#rows + 1] = { BAR.I18N("ui.minimap.windLow"), tostring(risk) .. "%" }
+		end
+		return BAR.I18N("ui.topbar.windspeed"), rows, BAR.I18N("ui.minimap.windAdvice")
+	end
+	local cur, stor, pull, inc, exp, share = spGetTeamResources(myTeam, block)
+	local name = BAR.I18N("ui.topbar.resources." .. block)
+	return name, {
+		{ BAR.I18N("ui.topbar.resources.incomeTooltip", { resource = name }), "+" .. fmt(inc) },
+		{ "Expense", "-" .. fmt(exp) },
+		{ "Pull", "-" .. fmt(pull) },
+		{ BAR.I18N("ui.topbar.resources.storageTooltip", { resource = name }), fmt(cur) .. " / " .. fmt(stor) },
+		{ "Share above", string.format("%d%%", floor((share or 0) * 100 + 0.5)) },
+	}
+end
+
+local function drawInfo()
+	if not info then
+		return
+	end
+	if now() > info.untilT then
+		info = nil
+		return
+	end
+	local b = L.blocks and L.blocks[info.block]
+	if not b then
+		return
+	end
+	local title, rows, note = infoRows(info.block)
+	local pt = ui.pt
+	local size, lh, pad = 11, pt(15), pt(8)
+	local w = pt(230)
+	local h = pad * 2 + lh * (#rows + 1)
+	local noteLines = {}
+	if note then
+		for line in tostring(note):gmatch("[^\n]+") do
+			noteLines[#noteLines + 1] = line
+		end
+		h = h + lh * #noteLines + pt(4)
+	end
+	local x0 = math.max(ui.safe().left, math.min(b[1], vsx - ui.safe().right - w))
+	local y1 = (L.bannerY0 or (b[2] - pt(3)))
+	if ui.currentBanner() then
+		y1 = L.bannerY0 - pt(3)
+	end
+	local y0 = y1 - h
+	ui.panel(x0, y0, x0 + w, y1)
+	local y = y1 - pad - lh / 2
+	ui.text(title, x0 + pad, y, 12, { font = 2, color = ui.color.gold })
+	for _, r in ipairs(rows) do
+		y = y - lh
+		ui.text(r[1], x0 + pad, y, size, { font = 1, color = ui.color.dimText })
+		ui.text(r[2], x0 + w - pad, y, size, { font = 1, color = ui.color.text, align = "r" })
+	end
+	for _, line in ipairs(noteLines) do
+		y = y - lh
+		ui.text(line, x0 + pad, y - pt(2), 9.5, { font = 1, color = ui.color.dimText })
 	end
 end
 
@@ -1109,6 +1274,10 @@ function widget:Initialize()
 		idleBuilders = function()
 			return idle
 		end,
+		-- the top bar block whose info panel is open, or nil
+		infoShown = function()
+			return info and info.block or nil
+		end,
 		-- for scripted tests: a control's centre in pixels ("menu", "speed", "com",
 		-- "idle", "army", "factory", or a menu entry id while the menu is open)
 		button = function(name)
@@ -1219,6 +1388,7 @@ local idleCheckAt = 0
 function widget:Update()
 	local t = now()
 	ui.update()
+	refreshRail()
 	if not started then
 		started = true
 		setPlayers(playersOpen)
@@ -1293,6 +1463,7 @@ function widget:DrawScreen()
 	drawTopBar()
 	drawRail()
 	drawBanner()
+	drawInfo()
 	if menu then
 		drawMenu()
 	end

@@ -383,39 +383,57 @@ function M.glow(x0, y0, x1, y1, color, sizePt)
 	end
 end
 
--- ordermenu's state lights: small bars along the bottom, the lit one red (1st of 2),
--- green (2nd of 2), or red / yellow / green for three
+-- ordermenu's state lights (gui_ordermenu.lua drawStateLights): bars along the bottom,
+-- 0.14 of the cell tall, exactly one lit: red for the first of two (off), green for the
+-- second (on); red, yellow, green for three. The lit bar gets BAR's bar glow. `on` out of
+-- range lights none (avoid it: a pair with neither lit reads as broken).
+local GLOW_CENTER = ":l:LuaUI/Images/barglow-center.png"
+local GLOW_EDGE = ":l:LuaUI/Images/barglow-edge.png"
 function M.stateLights(x0, y0, x1, y1, count, on, colors)
 	count = count or 2
 	local w = x1 - x0
-	local pad = max(1, M.pt(3))
-	local h = max(2, floor((y1 - y0) * 0.07))
+	local pad = max(1, M.pt(4))
+	local h = max(3, floor((y1 - y0) * 0.14))
 	local each = (w - pad * 2) / count
 	local gap = max(1, floor(each * 0.12))
 	local f = flow()
 	for i = 1, count do
 		local r, g, b, a
-		if i == on then
+		local lit = i == on
+		if lit then
 			local cc = colors and colors[i]
 			if cc then
-				r, g, b, a = cc[1], cc[2], cc[3], 0.8
+				r, g, b, a = cc[1], cc[2], cc[3], 0.9
 			elseif i == 1 then
-				r, g, b, a = 1, 0.1, 0.1, 0.8
+				r, g, b, a = 1, 0.1, 0.1, 0.9
 			elseif i == 2 and count ~= 2 then
-				r, g, b, a = 1, 1, 0.1, 0.8
+				r, g, b, a = 1, 1, 0.1, 0.9
 			else
-				r, g, b, a = 0.1, 1, 0.1, 0.8
+				r, g, b, a = 0.1, 1, 0.1, 0.9
 			end
 		else
-			r, g, b, a = 0, 0, 0, 0.36
+			r, g, b, a = 0, 0, 0, 0.45
 		end
 		local lx0 = floor(x0 + pad + each * (i - 1) + (i == 1 and 0 or gap / 2))
 		local lx1 = floor(x0 + pad + each * i - (i == count and 0 or gap / 2))
-		local ly0 = y0 + pad + M.pt(2)
+		local ly0 = y0 + pad
 		if f then
-			f.Draw.RectRound(lx0, ly0, lx1, ly0 + h, h * 0.4, 1, 1, 1, 1, { r, g, b, a }, { r, g, b, a })
+			f.Draw.RectRound(lx0, ly0, lx1, ly0 + h, h * 0.33, 1, 1, 1, 1, { r, g, b, a }, { r, g, b, a })
 		else
 			plainRect(lx0, ly0, lx1, ly0 + h, { r, g, b, a })
+		end
+		if lit then
+			-- BAR's glow round a lit state light
+			local gs = h * 2.5
+			gl.Blending(GL.SRC_ALPHA, GL.ONE)
+			gl.Color(r, g, b, 0.16)
+			gl.Texture(GLOW_CENTER)
+			gl.TexRect(lx0, ly0 - gs, lx1, ly0 + h + gs)
+			gl.Texture(GLOW_EDGE)
+			gl.TexRect(lx0 - gs * 2, ly0 - gs, lx0, ly0 + h + gs)
+			gl.TexRect(lx1 + gs * 2, ly0 - gs, lx1, ly0 + h + gs)
+			gl.Texture(false)
+			gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
 		end
 	end
 end
@@ -470,7 +488,7 @@ function M.button(x0, y0, x1, y1, opts)
 			col = { col[1] * 0.5, col[2] * 0.5, col[3] * 0.5, 1 }
 		end
 		local size = opts.fontSize or 13
-		local ly = opts.icon and (y0 + h * 0.2) or (opts.lights and cy + h * 0.06 or cy)
+		local ly = opts.icon and (y0 + h * (opts.lights and 0.3 or 0.2)) or (opts.lights and cy + h * 0.1 or cy)
 		M.text(opts.label, cx, ly, size, { font = 2, color = col, align = "c" })
 	end
 	if opts.count then

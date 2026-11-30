@@ -9,17 +9,27 @@
 --   tap the open tab   fold the grid to its tabs; tap any tab to open it again
 --   double tap the extractor   area extractor (as a second click does in BAR)
 --   tap the armed cell in the strip   stop placing, the grid comes back
+--   Queue / Direct, Row, Grid, Rotate in the strip   see below
 --
--- With a building armed, one finger moves a ghost that sits 44 pt above it, snapped to
--- the build grid, extractors to the nearest free metal spot, green where it can go, red
--- where it cannot. Lifting parks the ghost; tapping it, or Place, queues it. Held still
--- for 0.3 s then dragged, the finger lays a row (Row lit) or a filled block (Grid lit),
--- queued on lift. The building stays armed for the next one.
+-- With a building armed (BAR Mobile 0.22, docs/touch-controls.md, Build grid v2):
+--   tap the map        place one exactly under the finger, as a click does in BAR
+--   drag               the ghost rides 44 pt above the finger (a line joins them) so the
+--                      finger does not hide it; lifting places it where the ghost is
+--   hold 0.3 s, drag   a row (Row on) or a filled block (Grid on) from the held point to
+--                      the finger, placed on lift
+--   over a queued building   the placement cancels that queued building instead, as
+--                      BAR does (shift+click on a queued building, and its pregame queue)
+-- The ghost is snapped to the build grid, extractors to the nearest free metal spot,
+-- green where it can go, red where it cannot, and a red cross over a queued building it
+-- would cancel.
 --
--- Orders take their queue options from WG.mobileQueue (the Queue button, mobile_orders);
--- without it they add to the queue, as builders do by default. Map input comes from
--- WG.touchGestures when it is there (arm with a ghost or circle spec); otherwise from
--- WG.mobileBuild.touch(phase, x, y), which tests call directly, and from mouse input.
+-- Queue or Direct (the strip's toggle and the order column's top button, one state:
+-- WG.mobileQueue, mobile_orders): Queue adds after the builders' queue and the building
+-- stays armed, as shift+click in BAR; Direct replaces the queue and then stops placing,
+-- as a plain click in BAR. Before the game starts the same goes for BAR's pregame queue.
+-- Map input comes from WG.touchGestures when it is there (arm with a ghost or circle
+-- spec); otherwise from WG.mobileBuild.touch(phase, x, y), which tests call directly,
+-- and from mouse input.
 
 local widget = widget ---@type Widget
 
@@ -59,7 +69,6 @@ local PAD = 4 -- points, inside the panel
 local HOLD_TIME = 0.30 -- s still before a drag lays a row
 local HOLD_SLOP = 6 -- pt a finger may wander and still be still
 local DOUBLE_TAP = 0.35 -- s for the extractor's second tap
-local NEAR_GHOST = 26 -- pt: a tap this close to the parked ghost queues it
 local SPOT_SNAP = 220 -- elmos: an extractor ghost snaps to a free spot this near
 local MAX_ROW, MAX_BLOCK = 30, 64
 
@@ -122,23 +131,26 @@ local ppp = 1
 
 local builders = {} -- selected mobile builders
 local builderDefID -- the grid's builder type (BAR's active builder: the first selected)
-local tab = 1
+local tab = 0 -- 0: BAR's home page (quick builds), 1 to 4: its categories
 local lastTab = {} -- per builder type
 local folded = false
 local cells = {} -- index 1..12 -> unitDefID
 local enabled = {} -- unitDefID -> buildable now
 local queued = {} -- unitDefID -> count in the selected builders' queues
-local queuedRects = {} -- footprints of the buildings in those queues
+local queuedRects = {} -- footprints of the queued buildings: { x, z, hx, hz, udid, unit, tag, index }
 
 local armedDefID, areaMex, armedAt = nil, false, 0
-local mode = "row" -- "row", "grid" or nil: what a hold then drag lays
+-- "row", "grid" or nil. On: a plain drag lays a row or a filled block, as shift+drag and
+-- shift+alt+drag do in BAR. Off (the default): a drag aims the lifted ghost, and a hold
+-- then drag still lays a row. Until 0.22 Row was on by default and only a held drag
+-- laid anything, so Row and Grid seemed to do nothing.
+local mode = nil
 local ghost -- { x, y, z, facing, valid, spot }
 local touch -- finger in progress (fallback input)
 local plan -- { points = {...}, kind } while a row or block is being dragged
 local circle -- { x, y, z, r } while an area extractor circle is dragged
 local first = false -- next placement goes to the front of the queue (More, "First")
 local gestureHandle
-local finger -- the gesture layer's touch in progress: { sx, sy, onGhost, moved }
 
 local panel -- { x0, y0, x1, y1 }
 local rects = {}
@@ -153,6 +165,15 @@ local function queueOpts()
 		return q.opts() or {}
 	end
 	return { "shift" }
+end
+
+-- Queue (adds, stays armed) or Direct (replaces, then stops placing)
+local function queueOn()
+	local q = WG.mobileQueue
+	if q and q.on then
+		return q.on() and true or false
+	end
+	return true
 end
 
 local function frontOfQueue()
@@ -226,11 +247,21 @@ end
 
 local function refreshQueued()
 	queued, queuedRects = {}, {}
+	local function half(udid, f)
+		local ud = UnitDefs[udid]
+		local hx, hz = ud.xsize * 4, ud.zsize * 4
+		if (f or 0) % 2 == 1 then
+			hx, hz = hz, hx
+		end
+		return hx, hz
+	end
 	local pb = pregameBuild()
 	if pb and #builders == 0 then
-		for _, q in ipairs(pb.getBuildQueue() or {}) do
-			if q[1] and q[1] > 0 then
+		for i, q in ipairs(pb.getBuildQueue() or {}) do
+			if q[1] and q[1] > 0 and UnitDefs[q[1]] then
 				queued[q[1]] = (queued[q[1]] or 0) + 1
+				local hx, hz = half(q[1], q[5])
+				queuedRects[#queuedRects + 1] = { q[2], q[4], hx, hz, q[1], nil, nil, i }
 			end
 		end
 		return
@@ -240,13 +271,9 @@ local function refreshQueued()
 			if c.id < 0 then
 				queued[-c.id] = (queued[-c.id] or 0) + 1
 				local p = c.params
-				local ud = UnitDefs[-c.id]
-				if ud and p and p[3] then
-					local hx, hz = ud.xsize * 4, ud.zsize * 4
-					if (p[4] or 0) % 2 == 1 then
-						hx, hz = hz, hx
-					end
-					queuedRects[#queuedRects + 1] = { p[1], p[3], hx, hz }
+				if UnitDefs[-c.id] and p and p[3] then
+					local hx, hz = half(-c.id, p[4])
+					queuedRects[#queuedRects + 1] = { p[1], p[3], hx, hz, -c.id, builders[i], c.tag }
 				end
 			end
 		end
@@ -260,7 +287,10 @@ local function refreshGrid()
 	end
 	local opts
 	if gridConfig then
-		opts = gridConfig.getSortedGridForBuilder(builderDefID, UnitDefs[builderDefID].buildOptions, CATEGORIES[tab])
+		-- tab 0 is BAR's home page (no category): the quick builds for this builder type,
+		-- the page BAR opens first when a builder is selected (homeOptionsForBuilder)
+		opts = gridConfig.getSortedGridForBuilder(builderDefID, UnitDefs[builderDefID].buildOptions,
+			tab ~= 0 and CATEGORIES[tab] or nil)
 	end
 	for i, o in pairs(opts or {}) do
 		if i >= 1 and i <= 12 and o and o.id then
@@ -310,17 +340,20 @@ local function spots()
 	end
 end
 
--- a building already in the builders' queues under this footprint: placing there would
--- cancel it (the engine treats a placement on a queued building as removing it)
+-- the queued buildings this footprint overlaps (BAR's DoBuildingsClash), or nil. A
+-- placement there cancels them instead, as BAR's pregame queue does and as the engine
+-- does for a shift order on a queued building.
 local function overQueued(udid, p)
 	local sx, sz = footprint(udid, p.facing)
 	local hx, hz = sx / 2, sz / 2
+	local out
 	for _, r in ipairs(queuedRects) do
 		if math.abs(r[1] - p.x) < r[3] + hx and math.abs(r[2] - p.z) < r[4] + hz then
-			return true
+			out = out or {}
+			out[#out + 1] = r
 		end
 	end
-	return false
+	return out
 end
 
 -- a build position for udid near world x, z: { x, y, z, facing, valid, spot }
@@ -346,31 +379,83 @@ local function snapRaw(udid, wx, wz)
 	return { x = bx, y = by, z = bz, facing = f, valid = spTestBuildOrder(udid, bx, by, bz, f) ~= 0 }
 end
 
+-- Placements given in the last moments that the builders' queues do not show yet (an
+-- order reaches the queue a sim frame or two later). Two fast taps on one metal spot
+-- queued two extractors there in 0.21; a placement over one of these is refused.
+local pending = {} -- { x, z, hx, hz, t }
+local PENDING_TIME = 1.5
+
+local function overPending(udid, p)
+	local sx, sz = footprint(udid, p.facing)
+	local t = now()
+	for i = #pending, 1, -1 do
+		local r = pending[i]
+		if t - r[5] > PENDING_TIME then
+			table.remove(pending, i)
+		elseif math.abs(r[1] - p.x) < r[3] + sx / 2 and math.abs(r[2] - p.z) < r[4] + sz / 2 then
+			return true
+		end
+	end
+	return false
+end
+
+-- before the start: BAR's pregame queue refuses a building over the commander's start
+-- position (gui_pregame_build, checkCommanderClash)
+local function overStart(udid, p)
+	local start = pregameStartDef()
+	if not start or #builders > 0 then
+		return false
+	end
+	local cx, cy, cz = Spring.GetTeamStartPosition(spGetMyTeamID())
+	if not cx or cx <= 0 then
+		return false
+	end
+	local bx, _, bz = spPos2BuildPos(start, cx, cy, cz)
+	local ax, az = footprint(udid, p.facing)
+	local ox, oz = footprint(start, 0)
+	return math.abs(bx - p.x) < (ax + ox) / 2 and math.abs(bz - p.z) < (az + oz) / 2
+end
+
 local function snap(udid, wx, wz)
 	local p = snapRaw(udid, wx, wz)
-	if p.valid and overQueued(udid, p) then
+	p.cancel = overQueued(udid, p)
+	if p.cancel then
+		p.valid = false
+	elseif overPending(udid, p) or overStart(udid, p) then
 		p.valid = false
 	end
 	return p
 end
 
--- a row (one footprint apart along the longer axis) or a filled block from a to b
+-- A row or a filled block from a to b, as BAR lays them: buildings flush, one footprint
+-- apart along the drag's longer axis, and the next one only once the drag has made room
+-- for all of it (0.21 spread n buildings over the drag, rounding up, so they squeezed
+-- together and overlapped). A point overlapping one already planned is left out.
 local function planPoints(udid, kind, x0, z0, x1, z1)
 	local f = facing()
 	local sx, sz = footprint(udid, f)
 	local dx, dz = x1 - x0, z1 - z0
 	local pts, seen = {}, {}
+	local function clashes(p)
+		local psx, psz = footprint(udid, p.facing)
+		for _, q in ipairs(pts) do
+			if math.abs(q.x - p.x) < psx - 0.5 and math.abs(q.z - p.z) < psz - 0.5 then
+				return true
+			end
+		end
+		return false
+	end
 	local function add(px, pz)
 		local p = snap(udid, px, pz)
 		local key = math.floor(p.x) .. ":" .. math.floor(p.z)
-		if not seen[key] then
+		if not seen[key] and not clashes(p) then
 			seen[key] = true
 			pts[#pts + 1] = p
 		end
 	end
 	if kind == "grid" then
-		local nx = math.min(math.floor(math.abs(dx) / sx + 0.5), 7)
-		local nz = math.min(math.floor(math.abs(dz) / sz + 0.5), 7)
+		local nx = math.min(math.floor(math.abs(dx) / sx), 7)
+		local nz = math.min(math.floor(math.abs(dz) / sz), 7)
 		local stepX = dx >= 0 and sx or -sx
 		local stepZ = dz >= 0 and sz or -sz
 		for j = 0, nz do
@@ -381,16 +466,21 @@ local function planPoints(udid, kind, x0, z0, x1, z1)
 			end
 		end
 	else
-		local n
+		-- along the longer axis (in footprints), one footprint a step; the other axis
+		-- follows the drag's slope
+		local n, stepX, stepZ
 		if math.abs(dx) / sx >= math.abs(dz) / sz then
-			n = math.floor(math.abs(dx) / sx + 0.5)
+			n = math.floor(math.abs(dx) / sx)
+			stepX = dx >= 0 and sx or -sx
+			stepZ = dx ~= 0 and dz * sx / math.abs(dx) or 0
 		else
-			n = math.floor(math.abs(dz) / sz + 0.5)
+			n = math.floor(math.abs(dz) / sz)
+			stepZ = dz >= 0 and sz or -sz
+			stepX = dz ~= 0 and dx * sz / math.abs(dz) or 0
 		end
 		n = math.min(n, MAX_ROW - 1)
 		for i = 0, n do
-			local t = n > 0 and i / n or 0
-			add(x0 + dx * t, z0 + dz * t)
+			add(x0 + stepX * i, z0 + stepZ * i)
 		end
 	end
 	return pts
@@ -408,35 +498,32 @@ local function ghostScreen()
 	return sx, sy
 end
 
--- the gesture layer reports the ghost point, 44 pt above the finger: a touch is on the
--- parked ghost when the finger under that point, or the point itself, is on it
-local function nearGhost(sx, sy)
-	local gx, gy = ghostScreen()
-	if not gx then
-		return false
-	end
-	local near = NEAR_GHOST * ppp
-	return math.abs(sx - gx) <= near and (math.abs(sy - ghostOffset() - gy) <= near or math.abs(sy - gy) <= near)
-end
 
 --------------------------------------------------------------------------------
 -- orders
 
 -- queue the valid ones of pts with the armed builders; returns how many were queued
 local function pregameOrder(pb, udid, pts)
-	-- always added (no selection, so no Queue button yet); First puts it in front
+	-- Queue adds, Direct replaces BAR's pregame queue (its shift+click and plain click);
+	-- First puts it in front
 	local q = pb.getBuildQueue() or {}
 	local n = 0
+	local replace = not queueOn() and not frontOfQueue()
 	for _, p in ipairs(pts) do
 		if p.valid then
 			n = n + 1
 			local item = { udid, p.x, p.y, p.z, p.facing or 0 }
-			if frontOfQueue() then
+			if replace and n == 1 then
+				q = { item }
+			elseif frontOfQueue() then
 				table.insert(q, n, item)
 			else
 				q[#q + 1] = item
 			end
 		end
+	end
+	if n == 0 then
+		return 0
 	end
 	pb.setBuildQueue(q)
 	if pb.forceRefresh then
@@ -472,6 +559,8 @@ local function order(udid, pts)
 	for _, p in ipairs(pts) do
 		if p.valid then
 			n = n + 1
+			local sx, sz = footprint(udid, p.facing)
+			pending[#pending + 1] = { p.x, p.z, sx / 2, sz / 2, now() }
 			if front then
 				spGiveOrderToUnitArray(units, CMD.INSERT, { n - 1, -udid, 0, p.x, p.y, p.z, p.facing }, { "alt" })
 			else
@@ -492,6 +581,49 @@ local function order(udid, pts)
 		haptic("error")
 	end
 	return n
+end
+
+-- cancel queued buildings (entries of queuedRects): the builders' commands by tag, or
+-- the entries of BAR's pregame queue
+local function cancelQueued(list)
+	if not list or #list == 0 then
+		return 0
+	end
+	local pb = pregameBuild()
+	if pb and #builders == 0 then
+		local q = pb.getBuildQueue() or {}
+		local drop = {}
+		for _, r in ipairs(list) do
+			if r[8] then
+				drop[r[8]] = true
+			end
+		end
+		local keep = {}
+		for i, it in ipairs(q) do
+			if not drop[i] then
+				keep[#keep + 1] = it
+			end
+		end
+		pb.setBuildQueue(keep)
+		if pb.forceRefresh then
+			pb.forceRefresh()
+		end
+	else
+		local byUnit = {}
+		for _, r in ipairs(list) do
+			if r[6] and r[7] then
+				byUnit[r[6]] = byUnit[r[6]] or {}
+				table.insert(byUnit[r[6]], r[7])
+			end
+		end
+		for uid, tags in pairs(byUnit) do
+			Spring.GiveOrderToUnit(uid, CMD.REMOVE, tags, 0)
+		end
+	end
+	sound("rem")
+	haptic("medium")
+	refreshQueued()
+	return #list
 end
 
 local function areaExtractors(cx, cz, r)
@@ -578,32 +710,18 @@ local function armGestures()
 		end
 	else
 		spec.shape = "ghost"
-		-- onGhost comes from touch-down on (the hover), so a finger that lands on the
-		-- parked ghost leaves it alone until it moves: then a tap on it can queue it
-		spec.onGhost = function(x, y, z, sx, sy)
-			if not finger then
-				finger = { sx = sx, sy = sy, onGhost = nearGhost(sx, sy) }
-			end
-			if not finger.moved and math.abs(sx - finger.sx) + math.abs(sy - finger.sy) > 10 * ppp then
-				finger.moved = true
-			end
-			if finger.onGhost and not finger.moved then
-				return
-			end
+		-- the ghost follows the finger: under it until it moves, then 44 pt above it
+		spec.onGhost = function(x, y, z, sx, sy, lifted)
 			onGhostWorld(x, z)
 		end
-		spec.onPoint = function(x, y, z, unitID, sx, sy)
-			local f = finger
-			finger = nil
-			if f then
-				-- the hover already moved the ghost under this finger unless it landed on it
-				onTapWorld(x, z, nil, nil, f.moved, f.onGhost)
-			else
-				onTapWorld(x, z, sx, sy, false, false)
-			end
+		-- a tap (under the finger) or the lift after a drag (where the ghost was)
+		spec.onPoint = function(x, y, z, unitID, sx, sy, how)
+			onTapWorld(x, z)
+		end
+		spec.lineDrag = function()
+			return mode ~= nil
 		end
 		spec.onLine = function(points, held)
-			finger = nil
 			local a, b = points[1], points[#points]
 			if a and b then
 				onLineWorld(a[1] or a.x, a[3] or a.z, b[1] or b.x, b[3] or b.z)
@@ -611,7 +729,6 @@ local function armGestures()
 		end
 	end
 	spec.onCancel = function()
-		finger = nil
 		disarm()
 	end
 	gestureHandle = g.arm(spec)
@@ -619,7 +736,7 @@ end
 
 local function arm(udid)
 	armedDefID, areaMex, armedAt = udid, false, now()
-	ghost, plan, circle, touch, finger = nil, nil, nil, nil, nil
+	ghost, plan, circle, touch = nil, nil, nil, nil
 	sound("click")
 	armGestures()
 end
@@ -657,49 +774,51 @@ onGhostWorld = function(wx, wz)
 	end
 end
 
--- a lift: after a drag it parks the ghost; a tap on the parked ghost queues it,
--- anywhere else moves the ghost there
-onTapWorld = function(wx, wz, sx, sy, dragged, onGhost)
+-- Direct (not Queue): one placement replaces the queue and stops placing, as a plain
+-- click does in BAR
+local function afterPlacement()
+	if not queueOn() and not areaMex then
+		disarm()
+	end
+end
+
+-- a tap, or the lift after a drag: place one there; over a queued building, cancel that
+-- one instead; where nothing can go, leave the red ghost there to show why
+onTapWorld = function(wx, wz)
 	if not armedDefID or areaMex then
 		return
 	end
-	if dragged then
-		ghost = snap(armedDefID, wx, wz)
+	local p = snap(armedDefID, wx, wz)
+	if p.cancel then
+		cancelQueued(p.cancel)
+		ghost = nil
 		return
 	end
-	if onGhost or (sx and nearGhost(sx, sy)) then
-		if ghost and order(armedDefID, { ghost }) > 0 then
-			ghost = nil
-		end
+	if p.valid and order(armedDefID, { p }) > 0 then
+		ghost = nil
+		afterPlacement()
 		return
 	end
-	ghost = snap(armedDefID, wx, wz)
+	haptic("error")
+	ghost = p
 end
 
 onLineWorld = function(x0, z0, x1, z1)
 	if not armedDefID or areaMex then
 		return
 	end
-	if not mode then
-		ghost = snap(armedDefID, x1, z1) -- Row and Grid both off: a held drag only moves the ghost
-		plan = nil
-		return
-	end
-	local pts = planPoints(armedDefID, mode, x0, z0, x1, z1)
-	order(armedDefID, pts)
+	local pts = planPoints(armedDefID, mode or "row", x0, z0, x1, z1)
+	local n = order(armedDefID, pts)
 	ghost, plan = nil, nil
+	if n > 0 then
+		afterPlacement()
+	end
 end
 
 onCircleWorld = function(cx, cz, r)
 	if armedDefID and areaMex then
 		areaExtractors(cx, cz, r)
 		disarm()
-	end
-end
-
-local function place()
-	if armedDefID and ghost and order(armedDefID, { ghost }) > 0 then
-		ghost = nil
 	end
 end
 
@@ -727,15 +846,11 @@ local function touchInput(phase, x, y)
 			end
 			return true
 		end
-		local gx, gy = ghostScreen()
-		local near = NEAR_GHOST * ppp
-		touch.onGhost = gx and math.abs(x - gx) <= near and math.abs(y - gy) <= near
-		if not touch.onGhost then
-			-- ghost 44 pt above the finger from the moment it lands
-			local wx, _, wz = ground(x, y + ghostOffset())
-			if wx then
-				ghost = snap(armedDefID, wx, wz)
-			end
+		-- the ghost under the finger until it moves (where a tap places it)
+		local wx, _, wz = ground(x, y)
+		if wx then
+			ghost = snap(armedDefID, wx, wz)
+			touch.wx, touch.wz = wx, wz
 		end
 		return true
 	end
@@ -752,8 +867,8 @@ local function touchInput(phase, x, y)
 	if phase == "move" then
 		if not touch.moved and math.abs(x - touch.x0) + math.abs(y - touch.y0) > HOLD_SLOP * ppp then
 			touch.moved = true
-			if touch.held and mode and not areaMex and ghost then
-				plan = { x0 = ghost.x, z0 = ghost.z, points = { ghost } }
+			if (touch.held or mode) and not areaMex and touch.wx then
+				plan = { x0 = touch.wx, z0 = touch.wz, points = {} }
 			end
 		end
 		if areaMex then
@@ -762,10 +877,12 @@ local function touchInput(phase, x, y)
 				circle.r = math.sqrt((wx - circle.x) ^ 2 + (wz - circle.z) ^ 2)
 			end
 		elseif touch.moved then
-			local wx, _, wz = ground(x, y + ghostOffset())
+			-- held: the row ends under the finger; a plain drag lifts the ghost above it
+			local wx, _, wz = ground(x, plan and y or (y + ghostOffset()))
 			if wx then
 				if plan then
-					plan.points = planPoints(armedDefID, mode, plan.x0, plan.z0, wx, wz)
+					plan.x1, plan.z1 = wx, wz
+					plan.points = planPoints(armedDefID, mode or "row", plan.x0, plan.z0, wx, wz)
 				else
 					ghost = snap(armedDefID, wx, wz)
 				end
@@ -784,10 +901,15 @@ local function touchInput(phase, x, y)
 				disarm()
 			end
 		elseif plan then
-			order(armedDefID, plan.points)
-			plan, ghost = nil, nil
-		elseif not tch.moved and tch.onGhost then
-			place()
+			local pl = plan
+			plan = nil
+			onLineWorld(pl.x0, pl.z0, pl.x1 or pl.x0, pl.z1 or pl.z0)
+		elseif not tch.moved then
+			if tch.wx then
+				onTapWorld(tch.wx, tch.wz)
+			end
+		elseif ghost then
+			onTapWorld(ghost.x, ghost.z)
 		end
 		return true
 	end
@@ -810,13 +932,16 @@ local function layout()
 		return
 	end
 	local cell, gap, pad = ui.cell(), ui.gap(), ui.pt(PAD)
-	-- the command column (mobile_orders) takes the right edge, one cell in its own panel;
-	-- the grid sits left of it, bottom aligned
+	-- BAR Mobile 0.22: the order row (mobile_orders) runs along the bottom edge; the grid
+	-- stands on it at the right side inset (it reaches the Dynamic Island's band), and
+	-- the one row placing strip, which stays below the band, docks to the edge. With no
+	-- order row (before the start) they stand on the bottom inset.
 	local col = ui.getRect("orders.column")
-	local right = col and (col[1] - ui.pt(2)) or (vsx - s.right - (cell + 2 * pad) - ui.pt(2))
-	local bottom = s.bottom
+	local bottom = col and (col[4] + gap) or s.bottom
+	local right = vsx - s.right
 	if stripShown() then
-		local items = areaMex and { "armed" } or { "armed", "place", "row", "grid", "rotate" }
+		right = vsx - s.edge
+		local items = areaMex and { "armed", "queue" } or { "armed", "queue", "row", "grid", "rotate" }
 		local w = #items * cell + (#items - 1) * gap + 2 * pad
 		panel = { x0 = right - w, y0 = bottom, x1 = right, y1 = bottom + cell + 2 * pad }
 		for i, what in ipairs(items) do
@@ -828,13 +953,17 @@ local function layout()
 	local w = 4 * cell + 3 * gap + 2 * pad
 	local h = folded and (cell + 2 * pad) or (4 * cell + 3 * gap + 2 * pad)
 	panel = { x0 = right - w, y0 = bottom, x1 = right, y1 = bottom + h }
-	for c = 1, 4 do
-		local x0 = panel.x0 + pad + (c - 1) * (cell + gap)
-		rects[#rects + 1] = { kind = "tab", index = c, x0 = x0, y0 = bottom + pad, x1 = x0 + cell, y1 = bottom + pad + cell }
+	-- five tabs over the four columns: BAR's home page first, then its four categories
+	local tw = (4 * cell + 3 * gap - 4 * gap) / 5
+	for c = 0, 4 do
+		local x0 = math.floor(panel.x0 + pad + c * (tw + gap))
+		rects[#rects + 1] = { kind = "tab", index = c, x0 = x0, y0 = bottom + pad, x1 = math.floor(x0 + tw), y1 = bottom + pad + cell }
 	end
 	if not folded then
+		-- BAR's grid indices: 1 to 4 the bottom row (just above the tabs), 9 to 12 the
+		-- top (gui_gridmenu setupCells). Until 0.22 the phone grid was upside down.
 		for r = 1, 3 do
-			local y1 = panel.y1 - pad - (r - 1) * (cell + gap)
+			local y1 = bottom + pad + cell + gap + r * (cell + gap) - gap
 			for c = 1, 4 do
 				local x0 = panel.x0 + pad + (c - 1) * (cell + gap)
 				local i = (r - 1) * 4 + c
@@ -892,8 +1021,12 @@ local function tapRect(r)
 		if r.what == "armed" then
 			disarm()
 			sound("rem")
-		elseif r.what == "place" then
-			place()
+		elseif r.what == "queue" then
+			local q = WG.mobileQueue
+			if q and q.set then
+				q.set(not queueOn())
+			end
+			sound("click")
 		elseif r.what == "row" then
 			mode = mode ~= "row" and "row" or nil
 			sound("click")
@@ -938,9 +1071,8 @@ local function refreshSelection()
 	end
 	disarm()
 	first = false
-	if def ~= builderDefID then
-		tab = def and lastTab[def] or 1
-	end
+	-- BAR opens its home page whenever a builder is selected
+	tab = 0
 	builderDefID = def
 	folded = false
 	refreshGrid()
@@ -954,32 +1086,35 @@ end
 --------------------------------------------------------------------------------
 -- drawing, with the BAR Mobile UI kit (BAR's FlowUI look at phone size)
 
+-- The banner names what is armed and, in red, a placement that cannot go (blocked) or
+-- will cancel a queued building. No help text (2026-11-30): the gestures are plain
+-- and the lines took space (BAR Mobile 0.22 removed them).
 local function bannerText()
 	if not armedDefID then
 		return
 	end
 	local name = nameOf[armedDefID]
 	if areaMex then
-		return "Area " .. name, "drag a circle over the metal spots"
+		return "Area " .. name
 	end
-	local d = drawingNow()
-	if plan or (d and d.held and d.x0) then
-		return name, "held: " .. (mode or "row") .. "   lift to queue it"
+	if ghost and ghost.cancel then
+		return name, "cancel"
 	end
-	if isExtractor[armedDefID] and not stripShown() then
-		return name, "tap: place one   double tap: area"
+	if ghost and not ghost.valid then
+		return name, "blocked"
 	end
-	if ghost then
-		return name, ghost.valid and "tap the ghost or Place to queue it" or "blocked here"
-	end
-	return name, "touch the map: the ghost follows   hold then drag: " .. (mode or "move")
+	return name
 end
 
 local bannerShown = false
 local function updateBanner()
-	local gold, text = bannerText()
+	local gold, state = bannerText()
 	if gold then
-		ui.setBanner("build", { { gold, ui.color.gold }, { "   " .. text, ui.color.white } }, 5)
+		local segs = { { gold, ui.color.gold } }
+		if state then
+			segs[#segs + 1] = { state, ui.color.stop }
+		end
+		ui.setBanner("build", segs, 5)
 		bannerShown = true
 	elseif bannerShown then
 		ui.clearBanner("build")
@@ -1013,7 +1148,7 @@ function widget:DrawScreen()
 		local state = isPressed(r) and "pressed" or nil
 		if r.kind == "tab" then
 			ui.button(r.x0, r.y0, r.x1, r.y1, {
-				icon = TAB_ICONS[r.index],
+				icon = r.index == 0 and builderDefID and ui.unitPic(builderDefID) or TAB_ICONS[r.index],
 				state = state or (r.index == tab and "lit" or nil),
 				lights = r.index == tab and { count = 1, on = 1, colors = { ui.color.gold } } or nil,
 			})
@@ -1037,16 +1172,23 @@ function widget:DrawScreen()
 						gl.Texture(false)
 					end
 				end
-			elseif r.what == "place" then
-				ui.button(r.x0, r.y0, r.x1, r.y1, { label = "Place", state = state or (not (ghost and ghost.valid) and "dim" or nil) })
+			elseif r.what == "queue" then
+				-- BAR's state command look: the label names the state, red or green light
+				local on = queueOn()
+				ui.button(r.x0, r.y0, r.x1, r.y1, {
+					label = on and "Queue" or "Direct",
+					fontSize = 12,
+					state = state,
+					lights = { count = 2, on = on and 2 or 1 },
+				})
 			elseif r.what == "row" or r.what == "grid" then
 				ui.button(r.x0, r.y0, r.x1, r.y1, {
 					label = r.what == "row" and "Row" or "Grid",
 					state = state,
-					lights = { count = 2, on = mode == r.what and 2 or 0 },
+					lights = { count = 2, on = mode == r.what and 2 or 1 },
 				})
 			elseif r.what == "rotate" then
-				ui.button(r.x0, r.y0, r.x1, r.y1, { label = "Rotate", state = state })
+				ui.button(r.x0, r.y0, r.x1, r.y1, { label = "Rotate", fontSize = 11, state = state })
 			end
 		end
 	end
@@ -1086,6 +1228,30 @@ local function drawGhost(udid, p, alpha)
 	end
 end
 
+-- the queued buildings a placement here would cancel: their footprints in red with a
+-- cross over each
+local function drawCancel(list)
+	gl.DepthTest(false)
+	for _, r in ipairs(list) do
+		local x0, z0, x1, z1 = r[1] - r[3], r[2] - r[4], r[1] + r[3], r[2] + r[4]
+		local y = spGetGroundHeight(r[1], r[2]) + 3
+		gl.Color(RED[1], RED[2], RED[3], 0.4)
+		gl.DrawGroundQuad(x0, z0, x1, z1)
+		gl.Color(RED[1], RED[2], RED[3], 1)
+		gl.LineWidth(2 * ppp)
+		gl.Shape(GL.LINE_LOOP, {
+			{ v = { x0, y, z0 } }, { v = { x1, y, z0 } }, { v = { x1, y, z1 } }, { v = { x0, y, z1 } },
+		})
+		local m = math.min(r[3], r[4]) * 0.6
+		gl.LineWidth(3 * ppp)
+		gl.Shape(GL.LINES, {
+			{ v = { r[1] - m, y, r[2] - m } }, { v = { r[1] + m, y, r[2] + m } },
+			{ v = { r[1] - m, y, r[2] + m } }, { v = { r[1] + m, y, r[2] - m } },
+		})
+		gl.LineWidth(1)
+	end
+end
+
 local function dropShapes()
 	for key, id in pairs(shapes) do
 		if not shapeSeen[key] and WG.StopDrawUnitShapeGL4 then
@@ -1098,8 +1264,8 @@ end
 
 function widget:DrawWorld()
 	local d = armedDefID and not areaMex and drawingNow()
-	if d and d.shape == "ghost" and d.held and d.x0 and mode then
-		plan = { x0 = d.x0, z0 = d.z0, points = planPoints(armedDefID, mode, d.x0, d.z0, d.x, d.z), gesture = true }
+	if d and d.shape == "ghost" and d.held and d.x0 then
+		plan = { x0 = d.x0, z0 = d.z0, points = planPoints(armedDefID, mode or "row", d.x0, d.z0, d.x, d.z), gesture = true }
 	elseif plan and plan.gesture then
 		plan = nil
 	end
@@ -1108,6 +1274,8 @@ function widget:DrawWorld()
 			for _, p in ipairs(plan.points) do
 				drawGhost(armedDefID, p, 0.5)
 			end
+		elseif ghost and ghost.cancel then
+			drawCancel(ghost.cancel)
 		elseif ghost then
 			drawGhost(armedDefID, ghost, 0.6)
 		end
@@ -1281,7 +1449,8 @@ function widget:Initialize()
 				armedName = armedDefID and UnitDefs[armedDefID].name,
 				areaMex = areaMex,
 				mode = mode,
-				ghost = ghost and { x = ghost.x, z = ghost.z, valid = ghost.valid } or nil,
+				ghost = ghost and { x = ghost.x, z = ghost.z, valid = ghost.valid, cancel = ghost.cancel and #ghost.cancel or 0 } or nil,
+				queued = #queuedRects,
 				plan = plan and #plan.points or 0,
 				cells = cells,
 				enabled = enabled,
@@ -1300,11 +1469,13 @@ function widget:Initialize()
 				end
 			end
 		end,
-		-- the screen point a finger goes to so the ghost lands over world x, z
-		fingerFor = function(x, z)
+		-- the screen point a finger goes to so the building lands at world x, z: under
+		-- the finger for a tap or a held drag, 44 pt lower for a plain drag (lifted)
+		fingerFor = function(x, z, lifted)
 			local sx, sy = spWorldToScreenCoords(x, spGetGroundHeight(x, z), z)
-			return sx, sy - ghostOffset()
+			return sx, lifted and (sy - ghostOffset()) or sy
 		end,
+		queueOn = queueOn,
 		ghostScreen = ghostScreen,
 	}
 end

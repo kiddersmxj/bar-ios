@@ -57,30 +57,37 @@ local steps = {
 		check("panels registered", WG.barMobileUI.getPanel("hud.topbar") and WG.barMobileUI.getPanel("hud.rail") and true)
 		Spring.SelectUnitArray({})
 	end },
-	{ 6, function()
-		check("commander idle counts as idle", #hud().idleBuilders() >= 1)
-		shot("frame")
-		tap("com")
-	end },
 	{ 7, function()
-		check("rail Commander selects the commander", selectedCommander())
-		shot("commander")
-		Spring.SelectUnitArray({})
-		tap("idle")
-	end },
-	{ 8, function()
-		check("rail Idle selects an idle builder", #Spring.GetSelectedUnits() == 1)
-		Spring.SelectUnitArray({})
+		-- 0.22: the rail is gone; the commander, given no orders, still counts as
+		-- idle once it has waited 1.5 s past the first 5 s
+		check("commander idle counts as idle", #hud().idleBuilders() >= 1)
+		check("no rail", hud().button("com") == nil and hud().button("idle") == nil and WG.barMobileUI.getRect("hud.rail") == nil)
+		shot("frame")
 		tap("speed")
 	end },
-	{ 9, function()
+	{ 8, function()
 		local _, _, paused = Spring.GetGameSpeed()
 		check("speed block pauses", paused)
 		tap("speed")
 	end },
-	{ 10, function()
+	{ 9.5, function()
 		local _, _, paused = Spring.GetGameSpeed()
 		check("speed block resumes", not paused)
+		tap("wind")
+	end },
+	{ 9.8, function()
+		check("a tap on wind shows BAR's wind info", hud().infoShown and hud().infoShown() == "wind",
+			tostring(hud().infoShown and hud().infoShown()))
+		shot("info-wind")
+		tap("metal")
+	end },
+	{ 10.1, function()
+		check("a tap on metal shows BAR's metal info", hud().infoShown() == "metal")
+		shot("info-metal")
+		tap("metal")
+	end },
+	{ 10.4, function()
+		check("a second tap closes it", hud().infoShown() == nil)
 		tap("menu")
 	end },
 	{ 11, function()
@@ -131,6 +138,7 @@ local steps = {
 
 local i = 1
 local timer
+local lag = 0
 function widget:Update()
 	if not timer then
 		if Spring.GetGameFrame() < 1 then
@@ -140,7 +148,9 @@ function widget:Update()
 	end
 	local t = Spring.DiffTimers(Spring.GetTimer(), timer)
 	local step = steps[i]
-	if step and t >= step[1] then
+	-- a step that ran late (a screenshot stalls a frame) pushes the rest back with it
+	if step and t >= step[1] + lag then
+		lag = math.max(lag, t - step[1])
 		local ok, err = pcall(step[2])
 		if not ok then
 			check("step " .. i .. " ran: " .. tostring(err), false)

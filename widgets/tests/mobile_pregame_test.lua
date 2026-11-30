@@ -26,6 +26,7 @@ local CANDIDATES = { { 0.5, 0.5 }, { 0.35, 0.35 }, { 0.65, 0.65 }, { 0.35, 0.65 
 local t, step, tries = 0, 0, 0
 local sx, sy, sz
 local windName
+local readyAt
 
 local function lookAt(x, y, z, dist)
 	Spring.SetCameraTarget(x, y, z, 0)
@@ -110,21 +111,64 @@ function widget:Update(dt)
 		touch("tap", px, py)
 		step, t = 4, 0
 	elseif step == 4 and t > 1.5 then
-		local st = WG.mobileBuild.state()
-		check("a tap parks the ghost, valid", st.ghost and st.ghost.valid)
-		local gx, gy = WG.mobileBuild.ghostScreen()
-		if gx then
-			touch("tap", gx, gy)
+		-- 0.22: the tap queues at once, under the finger
+		check("a tap queues it in BAR's pregame queue", queueLen() == 1, tostring(queueLen()))
+		shot("pregame-queue")
+		-- the bottom strip shows the pregame queue instead of control groups
+		local cells = WG.mobileSelection and WG.mobileSelection.cells() or {}
+		local q, groups = 0, 0
+		for _, c in ipairs(cells) do
+			if c.kind == "queued" then q = q + 1 end
+			if c.kind == "group" or c.kind == "store" then groups = groups + 1 end
 		end
+		check("strip shows the pregame queue, no groups", q == 1 and groups == 0, q .. " queue cells, " .. groups .. " group cells")
+		check("rail hidden before the start", not WG.mobileHud or not WG.mobileHud.button("com"))
+		-- tap the same place again: cancels it (BAR's pregame queue does this on a click)
+		local px, py = WG.mobileBuild.fingerFor(sx + 200, sz)
+		touch("tap", px, py)
 		step, t = 41, 0
 	elseif step == 41 and t > 1.5 then
-		check("tapping the ghost queues it in BAR's pregame queue", queueLen() >= 1, tostring(queueLen()))
-		shot("pregame-queue")
+		check("a tap on the queued one cancels it", queueLen() == 0, tostring(queueLen()))
+		local px, py = WG.mobileBuild.fingerFor(sx + 200, sz)
+		touch("tap", px, py)
+		step, t = 42, 0
+	elseif step == 42 and t > 1.5 then
+		check("and a tap queues it again", queueLen() == 1, tostring(queueLen()))
+		check("still armed (Queue)", WG.mobileBuild.state().armedName == windName)
+		-- Ready, tapped through the touch layer with the building still armed: before 0.22
+		-- the armed building took the tap and Ready never got it
+		local reg = WG.barMobilePregameUI or {}
+		local vsx, vsy = Spring.GetViewGeometry()
+		local bx, by, n = 0, 0, 0
+		for _, isAbove in pairs(reg) do
+			for gx = 0, vsx, 16 do
+				for gy = 0, vsy, 16 do
+					if isAbove(gx, gy) then
+						bx, by, n = bx + gx, by + gy, n + 1
+					end
+				end
+			end
+		end
+		check("Ready button found through its IsAbove", n > 0, n .. " points")
+		if n > 0 then
+			readyAt = { bx / n, by / n }
+			touch("tap", readyAt[1], readyAt[2])
+		end
+		step, t = 43, 0
+	elseif step == 43 and t > 2 then
+		local r = Spring.GetGameRulesParam("player_" .. Spring.GetMyPlayerID() .. "_readyState")
+		check("a touch on Ready with a building armed readies", r ~= nil and r ~= 0 and r ~= 4 or Spring.GetGameFrame() > 0,
+			"ready state " .. tostring(r) .. ", frame " .. Spring.GetGameFrame())
+		check("the building stayed queued", queueLen() == 1 or Spring.GetGameFrame() > 0)
+		shot("pregame-ready")
 		step, t = 5, 0
-	elseif step == 5 and t > 1 then
-		Spring.RequestStartPosition(sx, sy, sz, true)
-		Spring.SendLuaRulesMsg("ready_to_start_game")
-		log("ready")
+	elseif step == 5 and (Spring.GetGameFrame() > 0 or t > 10) then
+		check("the Ready tap alone starts the game", Spring.GetGameFrame() > 0, string.format("frame %d after %.1f s", Spring.GetGameFrame(), t))
+		if Spring.GetGameFrame() == 0 then
+			log("not started by the Ready tap: readying directly")
+			Spring.RequestStartPosition(sx, sy, sz, true)
+			Spring.SendLuaRulesMsg("ready_to_start_game")
+		end
 		step = 6
 	elseif step == 6 and Spring.GetGameFrame() > 90 then
 		local com = Spring.GetTeamUnits(myTeam)[1]

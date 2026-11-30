@@ -31,20 +31,27 @@
 --   WG.touchGestures.drawing() -> what one finger is drawing now, for previews:
 --       { shape = "line", points = { {x, y, z}, ... }, held }
 --       { shape = "circle", x, y, z, radius, held }
---       { shape = "ghost", x, y, z, held, x0, y0, z0 }  (x0.. = held start point)
+--       { shape = "ghost", x, y, z, held, x0, y0, z0, fx, fy, lifted }  (x0.. = held
+--         start point; fx, fy the finger in screen px; lifted: the ghost rides above it)
 --       or nil
 --   spec = {
 --     owner = "mobile_orders",
 --     shape = "line" | "circle" | "point" | "ghost",
---     onPoint(x, y, z, unitID, sx, sy)  a tap; unitID is any unit under the finger
+--     onPoint(x, y, z, unitID, sx, sy, how)  a tap; unitID is any unit under the finger
 --                                       (9 pt forgiving) or nil; sx, sy screen px.
---                                       Ghost: the ghost point, also on lifting a drag
+--                                       how is "tap", or "lift" for a ghost after a plain
+--                                       drag. Ghost: a tap is exactly under the finger, a
+--                                       lift where the ghost was (44 pt above the finger)
 --     onLine(points, held)              one finger drag: world points along the path,
 --                                       at least 8 elmos apart. Ghost: held drags only,
 --                                       points = { start, end } (Row and Grid)
 --     onCircle(x, y, z, radius, held)   one finger drag, centred at touch-down
---     onGhost(x, y, z, sx, sy)          ghost: every move while touching, the point
---                                       44 pt above the finger (TouchGhostOffset)
+--     onGhost(x, y, z, sx, sy, lifted) ghost: every move while touching. Before the
+--                                       finger moves, the point under it; during a plain
+--                                       drag (lifted) the point 44 pt above it
+--                                       (TouchGhostOffset). A held drag reports onLine
+--     lineDrag()                        optional, ghost: true makes a plain drag act as a
+--                                       held one (Row or Grid on in the build strip)
 --     onCancel()                        replaced by another arm()
 --     onTwoTap()                        optional: two finger tap while armed
 --   }
@@ -241,8 +248,28 @@ local function activeCmd()
 	return id
 end
 
+-- BAR's pregame Ready button (gui_pregameui and its draft form, copied into BAR
+-- Mobile with an IsAbove): a tap there is a click whatever is armed. Before 0.22 a
+-- building armed in the pregame took the tap and Ready never got it.
+local function overPregameUI(x, y)
+	local reg = WG.barMobilePregameUI
+	if reg then
+		for name, isAbove in pairs(reg) do
+			local ok, above = pcall(isAbove, x, y)
+			if ok and above then
+				return name
+			end
+		end
+	end
+end
+
 local function overUI(x, y)
 	if spIsAboveMiniMap(x, y) then
+		return true
+	end
+	local pre = overPregameUI(x, y)
+	if pre then
+		spEcho(string.format("Touch Input: touch on %s at %d %d, sent as a click", pre, x, y))
 		return true
 	end
 	local tc = commands()
@@ -285,12 +312,14 @@ local function ghostOffset()
 	return Spring.GetConfigFloat("TouchGhostOffset", 44) * pxPerPoint()
 end
 
-local function ghostShape()
-	return (mode == "ghost") or (mode == "draw" and armedSpec and armedSpec.shape == "ghost")
-end
-
-local function place(x, y)
-	if ghostShape() then
+-- Where a touch puts a building (BAR Mobile 0.22): a tap, and a hold then drag (a row
+-- or a block), go exactly under the finger, as a click does on the desktop. Only a
+-- plain drag lifts the ghost 44 pt above the finger, so the finger does not hide it
+-- while it is being moved; a line from the finger to it shows the lift, and lifting
+-- the finger places the building where the ghost is. The legacy ghost (a building
+-- armed in the engine, no spec) keeps the offset for every touch.
+local function place(x, y, lifted)
+	if mode == "ghost" or (lifted and mode == "draw" and armedSpec and armedSpec.shape == "ghost") then
 		return x, y + ghostOffset()
 	end
 	return x, y
@@ -331,18 +360,21 @@ local function drawStart(x, y)
 	if not spec then
 		return
 	end
-	local sx, sy = place(x, y)
+	-- a spec can make a plain drag lay its line at once, as a held one does (Row or Grid
+	-- on: BAR's shift+drag lays a row without waiting)
+	local held = heldDrag == true or (spec.lineDrag and spec.lineDrag() and true or false)
+	local sx, sy = place(x, y, not held)
 	local wx, wy, wz = groundPoint(sx, sy)
 	if not wx then
 		return
 	end
-	local held = heldDrag == true
 	if spec.shape == "circle" then
 		drawn = { shape = "circle", x = wx, y = wy, z = wz, radius = 0, held = held }
 	elseif spec.shape == "ghost" then
-		drawn = { shape = "ghost", x = wx, y = wy, z = wz, x0 = wx, y0 = wy, z0 = wz, held = held }
+		drawn = { shape = "ghost", x = wx, y = wy, z = wz, x0 = wx, y0 = wy, z0 = wz, held = held,
+			fx = x, fy = y, lifted = not held }
 		if not held then
-			call(spec.onGhost, wx, wy, wz, sx, sy)
+			call(spec.onGhost, wx, wy, wz, sx, sy, true)
 		end
 	elseif spec.shape == "point" then
 		drawn = { shape = "point", x = wx, y = wy, z = wz, held = held }
@@ -356,7 +388,10 @@ local function drawMove(x, y)
 	if not (spec and drawn) then
 		return
 	end
-	local sx, sy = place(x, y)
+	local sx, sy = place(x, y, drawn.lifted)
+	if drawn.shape == "ghost" then
+		drawn.fx, drawn.fy = x, y
+	end
 	local wx, wy, wz = groundPoint(sx, sy)
 	if not wx then
 		return
@@ -372,7 +407,7 @@ local function drawMove(x, y)
 	else
 		drawn.x, drawn.y, drawn.z = wx, wy, wz
 		if drawn.shape == "ghost" and not drawn.held then
-			call(spec.onGhost, wx, wy, wz, sx, sy)
+			call(spec.onGhost, wx, wy, wz, sx, sy, true)
 		end
 	end
 end
@@ -384,7 +419,7 @@ local function drawEnd(x, y)
 	if not (spec and d) then
 		return
 	end
-	local sx, sy = place(x, y)
+	local sx, sy = place(x, y, d.lifted)
 	if d.shape == "circle" then
 		call(spec.onCircle, d.x, d.y, d.z, d.radius, d.held)
 	elseif d.shape == "line" then
@@ -397,7 +432,7 @@ local function drawEnd(x, y)
 		if d.held then
 			call(spec.onLine, { { d.x0, d.y0, d.z0 }, { d.x, d.y, d.z } }, true)
 		else
-			call(spec.onPoint, d.x, d.y, d.z, nil, sx, sy)
+			call(spec.onPoint, d.x, d.y, d.z, nil, sx, sy, "lift")
 		end
 	else
 		call(spec.onPoint, d.x, d.y, d.z, nil, sx, sy)
@@ -407,7 +442,7 @@ end
 
 local function drawTap(x, y)
 	local spec = armedSpec
-	local sx, sy = place(x, y)
+	local sx, sy = place(x, y, false)
 	local wx, wy, wz = groundPoint(sx, sy)
 	local uid
 	if spec.shape ~= "ghost" then
@@ -417,7 +452,7 @@ local function drawTap(x, y)
 		end
 	end
 	if wx then
-		call(spec.onPoint, wx, wy, wz, uid, sx, sy)
+		call(spec.onPoint, wx, wy, wz, uid, sx, sy, "tap")
 		haptic("light")
 	end
 end
@@ -429,14 +464,15 @@ function handlers.hover(x, y)
 	if mode == "buttons" then
 		return -- the cursor (and a parked build ghost) stays where it was
 	end
-	x, y = place(x, y)
+	x, y = place(x, y, false)
 	cursorTo(x, y)
 	if mode == "ghost" then
 		ghostX, ghostY = x, y
 	elseif mode == "draw" and armedSpec and armedSpec.shape == "ghost" then
+		-- a finger that has not moved yet: the ghost sits under it, where a tap places it
 		local wx, wy, wz = groundPoint(x, y)
 		if wx then
-			call(armedSpec.onGhost, wx, wy, wz, x, y)
+			call(armedSpec.onGhost, wx, wy, wz, x, y, false)
 		end
 	end
 end
@@ -481,6 +517,13 @@ function handlers.tap(x, y)
 	if mode == "ui" or activeCmd() then
 		cursorTo(x, y)
 		click(LEFT)
+		if mode == "ui" and not activeCmd() then
+			-- a finger leaves no pointer behind: park the cursor at the top edge, or BAR's
+			-- hover highlight stays on what was tapped (the faction picker showed the tapped
+			-- faction lit while the chosen one, not yet confirmed by the host, stayed lit too)
+			local vsx, vsy = Spring.GetViewGeometry()
+			cursorTo(vsx * 0.5, vsy - 1)
+		end
 		return
 	end
 	-- a second tap where the last one selected a single kind of unit selects
@@ -742,7 +785,7 @@ function handlers.twist(radians, cx, cy)
 	end
 	local cam = camera()
 	if cam then
-		cam.rotate(radians)
+		cam.rotate(radians, cx, cy)
 	end
 end
 
@@ -921,6 +964,18 @@ local scripts = {
 		{ 0.05, "up", 1, 0.45, 0.50 },
 		{ 0.00, "up", 2, 0.50, 0.70 },
 	},
+	-- a twist whose second finger lands late: the first finger has already moved
+	-- 15 pt and started a one finger pan (BAR Mobile 0.22 hands that to the twist)
+	twistlate = {
+		{ 0.00, "down", 1, 0.45, 0.50 },
+		{ 0.03, "move", 1, 0.45, 0.535 },
+		{ 0.08, "down", 2, 0.55, 0.50 },
+		{ 0.05, "move", 2, 0.55, 0.58 },
+		{ 0.05, "move", 2, 0.53, 0.65 },
+		{ 0.05, "move", 2, 0.50, 0.70 },
+		{ 0.05, "up", 1, 0.45, 0.535 },
+		{ 0.00, "up", 2, 0.50, 0.70 },
+	},
 	-- both fingers up together, spacing steady
 	tilt = {
 		{ 0.00, "down", 1, 0.45, 0.40 },
@@ -1085,7 +1140,7 @@ function api.state()
 end
 
 function api.rotationEnabled()
-	return Spring.GetConfigInt("TouchCameraRotate", 0) == 1
+	return Spring.GetConfigInt("TouchCameraRotate", 1) == 1
 end
 
 function api.setRotationEnabled(on)
@@ -1192,7 +1247,7 @@ function widget:Update()
 	stepSim()
 	if gestures then
 		-- Settings can turn rotation on or off mid-game
-		gestures.cfg.rotate = Spring.GetConfigInt("TouchCameraRotate", 0) == 1
+		gestures.cfg.rotate = Spring.GetConfigInt("TouchCameraRotate", 1) == 1
 		gestures:update(now())
 	end
 	local kit = UI()
@@ -1232,6 +1287,23 @@ function widget:DrawScreen()
 	end
 	if armX then
 		ring(armX, armY, armT, 1, 0.85, 0.3, 28, 18)
+	end
+	-- a ghost lifted above a dragging finger: a line from the finger up to it and a small
+	-- ring where the finger is, so the gap reads as deliberate
+	local d = drawn
+	if d and d.shape == "ghost" and d.lifted and d.fx then
+		local ppp = pxPerPoint()
+		local gy = d.fy + ghostOffset()
+		local kit = UI()
+		local w = kit and kit.color and kit.color.white or { 1, 1, 1, 1 }
+		gl.Color(w[1], w[2], w[3], 0.55)
+		gl.LineWidth(1.5 * ppp)
+		gl.BeginEnd(GL.LINES, function()
+			gl.Vertex(d.fx, d.fy + 7 * ppp)
+			gl.Vertex(d.fx, gy - 4 * ppp)
+		end)
+		gl.LineWidth(1)
+		ring(d.fx, d.fy, now() - 1, w[1], w[2], w[3], 7, 7)
 	end
 	-- a row of buildings being laid: a square per footprint
 	if row and row.points then

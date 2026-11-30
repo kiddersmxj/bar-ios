@@ -38,6 +38,9 @@ local mapX, mapZ = Game.mapSizeX, Game.mapSizeZ
 local panFrom, panTo        -- {x, y} screen points
 local zoomScale, zoomX, zoomY
 local twist = 0
+local twistX, twistY -- the finger centroid the twist turns about
+local twistG         -- { gx, gz }: the ground point under the centroid when the twist began
+local twistDirty     -- the camera turned last frame: bring twistG back under the centroid
 local tiltPx = 0
 
 local PI = math.pi
@@ -152,16 +155,38 @@ local function applyTilt(dy)
 	end
 end
 
--- rotation is gated by the recogniser (TouchRotate, off by default)
-local function applyTwist(radians)
+-- Rotation is gated by the recogniser (TouchCameraRotate, on by default from BAR Mobile
+-- 0.22). The spring camera turns about its target, the middle of the view; a twist turns
+-- about the fingers, as a phone map does. So the ground point under the finger centroid
+-- is remembered, and on the next frame (once the new camera is in the screen rays) the
+-- camera pans to put it back under the centroid. TouchTwistSign -1 flips the direction.
+local function applyTwist(radians, x, y)
 	local cs = spGetCameraState()
 	if cs.name ~= "spring" then
 		return
 	end
-	-- sign still to be checked on a device: TouchTwistSign = -1 flips it
+	if x and not twistG then
+		local gx, gz = groundAt(x, y)
+		if gx then
+			twistG = { gx, gz }
+		end
+	end
 	local sign = spGetConfigInt("TouchTwistSign", 1)
 	cs.ry = cs.ry + radians * sign
 	spSetCameraState(cs, 0)
+	twistDirty = x ~= nil
+end
+
+local function applyPivot()
+	if not (twistDirty and twistG and twistX) then
+		return
+	end
+	twistDirty = false
+	local gx, gz = twistG[1], twistG[2]
+	local sx, sy = Spring.WorldToScreenCoords(gx, spGetGroundHeight(gx, gz), gz)
+	if sx then
+		applyPan(sx, sy, twistX, twistY)
+	end
 end
 
 local api = {}
@@ -171,6 +196,7 @@ function api.begin(cx, cy)
 	panFrom, panTo = nil, nil
 	zoomScale = nil
 	twist = 0
+	twistG, twistDirty = nil, false
 	tiltPx = 0
 end
 
@@ -186,8 +212,9 @@ function api.zoom(scale, x, y)
 	zoomX, zoomY = x, y
 end
 
-function api.rotate(radians)
+function api.rotate(radians, cx, cy)
 	twist = twist + radians
+	twistX, twistY = cx, cy
 end
 
 function api.tilt(dy)
@@ -214,6 +241,7 @@ function api.finish()
 end
 
 function widget:Update()
+	applyPivot()
 	if panFrom and panTo then
 		applyPan(panFrom[1], panFrom[2], panTo[1], panTo[2])
 		panFrom, panTo = nil, nil
@@ -223,7 +251,7 @@ function widget:Update()
 		zoomScale = nil
 	end
 	if twist ~= 0 then
-		applyTwist(twist)
+		applyTwist(twist, twistX, twistY)
 		twist = 0
 	end
 	if tiltPx ~= 0 then
