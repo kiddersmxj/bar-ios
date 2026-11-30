@@ -2,7 +2,7 @@
 """Start scripts for the live cross-architecture sync test.
 
   live-script host --host-ip IP --port N [--speed S] [--join-ai] [--join-player]
-                   [--teams N] [--game G] [--map M]
+                   [--teams N] [--game G] [--map M] [--start-pos choose|fixed|random]
   live-script join --host-ip IP --port N
 
 host: for spring-headless on the x86 server. Its local client, "x86ref",
@@ -25,6 +25,10 @@ p.add_argument("--join-player", action="store_true")
 p.add_argument("--teams", type=int, default=1, choices=[1, 2, 3, 4])
 p.add_argument("--game", default="Beyond All Reason test-32096-66fbac2")
 p.add_argument("--map", default="Red Comet Remake 1.8")
+# choose: players place their commander in the pregame (StartPosType 2), which a
+# phone run without a finger never does. fixed and random use the map's start
+# positions, and the game starts once everyone has loaded.
+p.add_argument("--start-pos", choices=["choose", "fixed", "random"], default="choose")
 a = p.parse_args()
 
 if a.kind == "join":
@@ -58,7 +62,7 @@ w(f"""[GAME]
 \tHostIP={a.host_ip};
 \tHostPort={a.port};
 \tIsHost=1;
-\tStartPosType=2;
+\tStartPosType={ {"fixed": 0, "random": 1, "choose": 2}[a.start_pos] };
 \tRecordDemo=1;
 \tMyPlayerName=x86ref;
 \t[ModOptions]
