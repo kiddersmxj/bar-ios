@@ -289,19 +289,14 @@ enum StartBoxes {
 
 // MARK: Speed line
 
-/// Whether every phone in the room is rated for its size (docs/lobby-design.md, Game
-/// speed). Until the lobby carries each player's device tier, the room is rated by this
-/// phone's tier, with the same limits as the rooms list (Home/Pace.swift).
+/// Whether this phone keeps up with the room (docs/lobby-design.md, Game speed), by the
+/// rooms list's rule (Home/Pace.swift), until the lobby carries each player's tier.
 struct SpeedRating: Equatable {
     var full: Bool
     var line: String
 
     static func rate(_ b: Battle, map: GameMap?, maxUnits: Int, tier: String) -> SpeedRating {
-        let lim = Pace.limits(tier: tier)
-        var why: [String] = []
-        if b.playerCount > lim.players { why.append("\(b.playerCount) players") }
-        if maxUnits > lim.units { why.append("\(maxUnits) units each") }
-        if let m = map, m.size.x * m.size.z > 256 { why.append("a \(m.sizeLabel) map") }
+        let why = Pace.reasons(players: b.playerCount, unitCap: maxUnits, map: map, tier: tier)
         return why.isEmpty ? SpeedRating(full: true, line: "Full speed")
                            : SpeedRating(full: false, line: "Phones may slow this: " + why.joined(separator: ", "))
     }
