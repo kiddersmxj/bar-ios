@@ -271,6 +271,12 @@ SDL_GLContext SDL_GL_CreateContext(SDL_Window *w)
 		SDL_SetError("EGL display failed");
 		return NULL;
 	}
+	// The bound API is per thread, and each game runs on a new engine thread: without
+	// this a second game asks for GL contexts under GLES and gets EGL_BAD_MATCH.
+	if (!eglBindAPI(EGL_OPENGL_API)) {
+		SDL_SetError("eglBindAPI(GL) failed 0x%x", eglGetError());
+		return NULL;
+	}
 	EGLint a[16]; int i = 0;
 	a[i++] = EGL_CONTEXT_MAJOR_VERSION; a[i++] = attrMajor;
 	a[i++] = EGL_CONTEXT_MINOR_VERSION; a[i++] = attrMinor;
@@ -381,6 +387,15 @@ void SDL_GL_SwapWindow(SDL_Window *w)
 
 int bar_display_frames(void) { return frames; }
 
+void bar_display_quit(void)
+{
+	SDL_Event e;
+	memset(&e, 0, sizeof(e));
+	e.type = SDL_QUIT;
+	e.common.timestamp = SDL_GetTicks();
+	SDL_PushEvent(&e);
+}
+
 // ---- app state, from the main thread
 
 void bar_display_visible(int visible)
@@ -485,5 +500,6 @@ void bar_display_detach(void) {}
 void bar_display_touch(int p, const void *k, double x, double y, double f) { (void)p; (void)k; (void)x; (void)y; (void)f; }
 int bar_display_frames(void) { return 0; }
 void bar_display_visible(int v) { (void)v; }
+void bar_display_quit(void) {}
 
 #endif

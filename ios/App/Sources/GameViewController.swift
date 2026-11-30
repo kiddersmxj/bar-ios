@@ -164,6 +164,21 @@ final class GameViewController: ShellViewController {
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.refresh() }
         scheduleTestTaps()
+        scheduleTestQuit()
+    }
+
+    /// Test hook: `-BarQuitAfter S` asks the engine to quit S seconds after it starts,
+    /// as the window's close button would (an SDL quit event). The way out of a game in
+    /// unattended runs of more than one game (scripts/live-test.sh, GAMES).
+    private func scheduleTestQuit() {
+        let after = UserDefaults.standard.double(forKey: "BarQuitAfter")
+        guard after > 0 else { return }
+        let run = EngineHost.shared.runs
+        DispatchQueue.main.asyncAfter(deadline: .now() + after) {
+            guard EngineHost.shared.running, EngineHost.shared.runs == run else { return }
+            AppLog.write("test quit after \(Int(after)) s")
+            bar_display_quit()
+        }
     }
 
     /// Test hook: `-BarTestTaps "AT:X,Y ..."` taps at X,Y points AT seconds after the

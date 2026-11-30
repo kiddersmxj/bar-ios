@@ -18,5 +18,7 @@ int bar_display_frames(void);
 /// The app left (0) or came back to (1) the foreground: stops and restarts the
 /// engine's drawing (Recoil ios-0005), as iOS ends an app that draws in the background.
 void bar_display_visible(int visible);
+/// Asks the engine to quit, as closing its window would (SDL_QUIT). Test runs only.
+void bar_display_quit(void);
 
 #endif
