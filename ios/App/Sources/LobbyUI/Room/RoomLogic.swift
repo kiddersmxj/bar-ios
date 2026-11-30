@@ -221,6 +221,12 @@ enum BotRules {
         }
     }
 
+    /// The team for the i-th pick in snake order: 0 1 1 0 0 1 for two teams.
+    static func snake(_ i: Int, teams: Int) -> Int {
+        let t = max(1, teams), round = i / t, pos = i % t
+        return round % 2 == 0 ? pos : t - 1 - pos
+    }
+
     /// Fills every free seat with BARb at `profile`, Random faction.
     static func fill(_ b: Battle, teams: Int, slots: Int, profile: String, _ d: GameData, lobby: LobbyService) async throws {
         guard let barb = barb(d) else { return }
@@ -237,13 +243,14 @@ enum BotRules {
         }
     }
 
-    /// Spreads the humans over `teams` ally teams in turn (no ranks yet: by name, as a
-    /// stand-in for Chobby's balance by skill), bots after them.
+    /// Spreads the humans over `teams` ally teams by rank, highest first, in snake order
+    /// (1 2 2 1 1 2 ...) so no team gets every top player; name breaks ties. The lobby's
+    /// rank (0 to 7) stands in for Chobby's skill balance. Bots after them.
     static func balance(_ b: Battle, teams: Int, me: UserID?, lobby: LobbyService) async throws {
-        let humans = b.players.sorted { $0.user.name < $1.user.name }
+        let humans = b.players.sorted { ($0.user.rank, $1.user.name) > ($1.user.rank, $0.user.name) }
         for (i, u) in humans.enumerated() {
             var s = u.status
-            s.allyTeam = i % teams
+            s.allyTeam = snake(i, teams: teams)
             if s.allyTeam == u.status.allyTeam { continue }
             if u.id == me { try await lobby.setMyStatus(s, colour: nil) } else { try await lobby.force(u.user.name, status: s) }
         }
