@@ -87,11 +87,17 @@ local widgetScale = (0.80 + (vsx * vsy / 6000000))
 local touchLayout = Spring.GetConfigInt("TouchTopButtons", 1) == 1
 local touchHeight = 0
 -- BAR Mobile: on the phone the strip folds into one Menu button at the right, inside
--- the safe area; a tap opens the full row, any button in it closes the row again
--- (docs/touch-controls.md, Phone layout). TouchMenuFold 0 keeps the full row.
+-- the safe area. A tap opens the game menu: a finger sized panel in the middle of the
+-- screen with Resume, Settings, Resign and Leave game; Resign and Leave ask once more
+-- (docs/touch-controls.md, Game menu). TouchMenuFold 0 keeps BAR's full row.
 local mobileSafe = VFS.Include(LUAUI_DIRNAME .. "Include/mobile_safe.lua")
 local menuFold = touchLayout and Spring.GetConfigInt("TouchMenuFold", 1) == 1
-local menuOpen = false
+-- nil when shut, else { opened = timer, confirm = nil | "leave" | "resign", rects = {...} }
+local phoneMenu
+-- a press within this many seconds of the last menu action is ignored: on an app build
+-- where SDL also turns the finger into a mouse click, one tap can arrive twice
+local PHONE_MENU_DEBOUNCE = 0.3
+local phoneMenuActedAt
 local xPos = mathFloor(vsx * cfg.relXpos)
 local mx, my = -1, -1
 local showButtons = true
@@ -230,11 +236,11 @@ local function updateButtons()
 		lastbutton = name
 	end
 
-	-- BAR Mobile: the fold button first, so it is the rightmost; the rest only while open
+	-- BAR Mobile: on the phone only the Menu button; the rest are in the game menu
 	if menuFold then
-		addButton("menu", menuOpen and "Close" or "Menu")
+		addButton("menu", "Menu")
 	end
-	if not (menuFold and not menuOpen) then
+	if not menuFold then
 		if not gameIsOver and chobbyLoaded then
 			addButton("quit", BAR.I18N("ui.topbar.button.lobby"))
 		else
@@ -1011,18 +1017,138 @@ local function buttonAt(x, y)
 	return nil
 end
 
+-- BAR Mobile: the game menu on the phone ------------------------------------
+
+local function phoneMenuRecent()
+	return phoneMenuActedAt and Spring.DiffTimers(Spring.GetTimer(), phoneMenuActedAt) < PHONE_MENU_DEBOUNCE
+end
+
+local function openPhoneMenu()
+	hideWindows()
+	phoneMenu = { confirm = nil }
+	phoneMenuActedAt = Spring.GetTimer()
+end
+
+local function closePhoneMenu()
+	phoneMenu = nil
+	phoneMenuActedAt = Spring.GetTimer()
+end
+
+-- title and entries for what the menu shows now; danger entries draw red
+local function phoneMenuContent()
+	if phoneMenu.confirm == "leave" then
+		return "Leave the game?", {
+			{ id = "leaveYes", label = "Leave", danger = true },
+			{ id = "back", label = "Back" },
+		}
+	elseif phoneMenu.confirm == "resign" then
+		return "Resign and watch?", {
+			{ id = "resignYes", label = "Resign", danger = true },
+			{ id = "back", label = "Back" },
+		}
+	end
+	local items = { { id = "resume", label = "Resume" } }
+	if WG.options then
+		items[#items + 1] = { id = "options", label = "Settings" }
+	end
+	if not spec and not gameIsOver and gameStarted then
+		items[#items + 1] = { id = "resign", label = "Resign" }
+	end
+	items[#items + 1] = { id = "leave", label = "Leave game" }
+	return "Game menu", items
+end
+
+-- the panel in the middle of the safe area: entries 48 pt tall (8 mm), 260 pt wide
+local function phoneMenuLayout()
+	local title, items = phoneMenuContent()
+	local safe = mobileSafe.get()
+	local ppp = safe.ppp
+	local bh, gap, pad, titleH = mathFloor(48 * ppp), mathFloor(8 * ppp), mathFloor(12 * ppp), mathFloor(36 * ppp)
+	local bw = mathFloor(260 * ppp)
+	local w = bw + 2 * pad
+	local h = pad + titleH + #items * (bh + gap) - gap + pad
+	local cx = (safe.left + vsx - safe.right) / 2
+	local cy = (safe.bottom + vsy - safe.top) / 2
+	local x0, y0 = mathFloor(cx - w / 2), mathFloor(cy - h / 2)
+	local panel = { x0, y0, x0 + w, y0 + h }
+	local rects = {}
+	local top = panel[4] - pad - titleH
+	for i, item in ipairs(items) do
+		local y1 = top - (i - 1) * (bh + gap)
+		rects[i] = { x0 + pad, y1 - bh, x0 + pad + bw, y1, item = item }
+	end
+	return title, panel, rects, titleH, bh
+end
+
+local function phoneMenuAction(id)
+	phoneMenuActedAt = Spring.GetTimer()
+	if playSounds then
+		Spring.PlaySoundFile(leftclick, 0.8, "ui")
+	end
+	if id == "resume" then
+		closePhoneMenu()
+	elseif id == "options" then
+		closePhoneMenu()
+		toggleWindow("options")
+	elseif id == "leave" or id == "resign" then
+		phoneMenu.confirm = id
+	elseif id == "back" then
+		phoneMenu.confirm = nil
+	elseif id == "resignYes" then
+		closePhoneMenu()
+		Spring.SendCommands("spectator")
+	elseif id == "leaveYes" then
+		closePhoneMenu()
+		Spring.Echo("[BAR Mobile] leaving the game")
+		Spring.SendCommands("QuitForce")
+	end
+end
+
+local function phoneMenuPress(x, y)
+	if phoneMenuRecent() then
+		return
+	end
+	local _, _, rects = phoneMenuLayout()
+	for _, r in ipairs(rects) do
+		if mathIsInRect(x, y, r[1], r[2], r[3], r[4]) then
+			phoneMenuAction(r.item.id)
+			return
+		end
+	end
+end
+
+local function drawPhoneMenu()
+	local title, panel, rects, titleH, bh = phoneMenuLayout()
+	glColor(0, 0, 0, 0.55)
+	gl.Rect(0, 0, vsx, vsy)
+	RectRound(panel[1], panel[2], panel[3], panel[4], bh * 0.18, 1, 1, 1, 1, { 0.08, 0.09, 0.11, 0.94 }, { 0.12, 0.13, 0.16, 0.94 })
+	for _, r in ipairs(rects) do
+		local c = r.item.danger and { 0.62, 0.12, 0.1, 0.95 } or { 0.22, 0.24, 0.28, 0.95 }
+		RectRound(r[1], r[2], r[3], r[4], bh * 0.14, 1, 1, 1, 1, c, c)
+	end
+	font2:Begin(true)
+	font2:SetOutlineColor(0, 0, 0, 0.6)
+	font2:SetTextColor(0.8, 0.8, 0.8, 1)
+	font2:Print(title, (panel[1] + panel[3]) / 2, panel[4] - titleH * 0.6, titleH * 0.5, "cvo")
+	font2:SetTextColor(1, 1, 1, 1)
+	for _, r in ipairs(rects) do
+		font2:Print(r.item.label, (r[1] + r[3]) / 2, (r[2] + r[4]) / 2, bh * 0.4, "cvo")
+	end
+	font2:End()
+	glColor(1, 1, 1, 1)
+end
+
 local function applyButtonAction(button)
 	if playSounds then
 		Spring.PlaySoundFile(leftclick, 0.8, "ui")
 	end
 
-	-- BAR Mobile: the fold button opens and closes the row; any other button closes it
-	if button == "menu" or (menuFold and menuOpen) then
-		menuOpen = button == "menu" and not menuOpen
-		updateLayout()
-		if button == "menu" then
-			return
+	-- BAR Mobile: the Menu button opens the game menu
+	if button == "menu" then
+		if not phoneMenu and not phoneMenuRecent() then
+			openPhoneMenu()
 		end
+		return
 	end
 
 	local isvisible = false
@@ -1190,7 +1316,9 @@ function widget:DrawScreen()
 		dlist.quit = nil
 	end
 
-	if showQuitscreen then
+	if phoneMenu then
+		drawPhoneMenu()
+	elseif showQuitscreen then
 		drawQuitScreen()
 	elseif saveDialog then
 		-- here, after this frame's Updates: a window that closed to make way stops text input in its own
@@ -1205,6 +1333,13 @@ function widget:DrawScreen()
 end
 
 function widget:MousePress(x, y, button)
+	-- BAR Mobile: the game menu is modal; a press outside its entries does nothing
+	if phoneMenu then
+		if button == 1 then
+			phoneMenuPress(x, y)
+		end
+		return true
+	end
 	if saveDialog then
 		if button == 1 then
 			pressOnSaveDialog(x, y)
@@ -1348,7 +1483,7 @@ function widget:AllowQuit()
 end
 
 function widget:MouseWheel(up, value) -- up = true/false , value = -1/1
-	if saveDialog or (showQuitscreen and quitscreenArea) then
+	if phoneMenu or saveDialog or (showQuitscreen and quitscreenArea) then
 		return true
 	end
 end
@@ -1361,6 +1496,13 @@ function widget:KeyPress(key)
 			saveAsTyped()
 		else
 			saveDialog.box:keyPress(key)
+		end
+		return true
+	end
+	-- BAR Mobile: Esc closes the game menu
+	if phoneMenu then
+		if key == 27 then
+			closePhoneMenu()
 		end
 		return true
 	end
@@ -1491,6 +1633,15 @@ local function overStrip(x, y)
 	return mathIsInRect(x, y, buttonsArea[1], bottom, buttonsArea[3], buttonsArea[4])
 end
 
+-- BAR Mobile: the strip and the dialogs count as interface, so Touch Input gives them
+-- clicks rather than panning the map under them
+function widget:IsAbove(x, y)
+	if phoneMenu or saveDialog or showQuitscreen then
+		return true
+	end
+	return overStrip(x, y)
+end
+
 function widget:Update(dt)
 	now = osClock()
 
@@ -1561,7 +1712,7 @@ function widget:LanguageChanged()
 end
 
 function widget:MouseRelease(x, y, button)
-	if saveDialog or (showQuitscreen and quitscreenArea) then
+	if phoneMenu or saveDialog or (showQuitscreen and quitscreenArea) then
 		return true
 	end
 end
@@ -1575,7 +1726,7 @@ function widget:Initialize()
 	-- The quit/resign and save dialogs count as windows: while one is up, the handler can hide
 	-- the rest of the interface (springsetting WindowsHideInterface), and this widget stays.
 	widgetHandler:RegisterModalWindow(widget, function()
-		return showQuitscreen ~= nil or saveDialog ~= nil
+		return showQuitscreen ~= nil or saveDialog ~= nil or phoneMenu ~= nil
 	end)
 
 	-- This widget was split out of "Top Bar", which used to persist the auto-hide setting.
@@ -1629,6 +1780,28 @@ function widget:Initialize()
 		return showButtons
 	end
 
+	-- BAR Mobile: Touch Input treats the whole screen as interface while the game menu is up
+	WG.topbar.phoneMenuOpen = function()
+		return phoneMenu ~= nil
+	end
+	-- for the live test: open the menu, and the centre of an entry as view fractions
+	WG.topbar.openPhoneMenu = function()
+		if menuFold and not phoneMenu then
+			openPhoneMenu()
+		end
+	end
+	WG.topbar.phoneMenuEntry = function(id)
+		if not phoneMenu then
+			return nil
+		end
+		local _, _, rects = phoneMenuLayout()
+		for _, r in ipairs(rects) do
+			if r.item.id == id then
+				return (r[1] + r[3]) / 2 / vsx, (r[2] + r[4]) / 2 / vsy
+			end
+		end
+	end
+
 	widget:ViewResize()
 	buttonSignature = currentButtonSignature()
 end
@@ -1664,6 +1837,9 @@ function widget:Shutdown()
 		WG.topbar.setAutoHideButtons = nil
 		WG.topbar.getAutoHideButtons = nil
 		WG.topbar.getShowButtons = nil
+		WG.topbar.phoneMenuOpen = nil
+		WG.topbar.openPhoneMenu = nil
+		WG.topbar.phoneMenuEntry = nil
 		-- the Top Bar widget may still be using the table for its own half
 		if next(WG.topbar) == nil then
 			WG.topbar = nil

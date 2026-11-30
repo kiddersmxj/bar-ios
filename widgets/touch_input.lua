@@ -12,6 +12,14 @@
 -- TouchMouseEmulation 0), so nothing but this widget presses mouse buttons. On an engine without the touch call-ins
 -- the widget only offers the /touchsim test action.
 --
+-- An app build whose profile lacks TouchMouseEmulation 0 also sends each first
+-- finger as a real left click (the "echo"). Then every tap on a button arrived
+-- twice: the echo at touch-down and this widget's click at touch-up, so the
+-- Menu opened and shut at once. When the echo shows up, the widget stops
+-- clicking on interface itself (the echo does it) and writes
+-- TouchMouseEmulation 0 to the settings, so from the next engine start there is
+-- no echo (docs/touch-controls.md, Doubled taps).
+--
 -- Ships inside the game archive (luaui/Widgets), not as a user widget: user
 -- widgets get a sandboxed debug table without the emulate functions.
 
@@ -104,6 +112,12 @@ local PROFILES = {
 }
 
 local mode = "map" -- the profile name of the touch in progress
+
+-- the SDL echo (header): fingers down now, whether our own emulated press is
+-- running, and whether this engine run has shown an echo
+local fingersDown = 0
+local emitting = false
+local echoMode = false
 local ghostX, ghostY -- where the build ghost is parked (the cursor)
 
 local function commands()
@@ -123,9 +137,15 @@ local function overUI(x, y)
 	return tc and tc.isAboveUI and tc.isAboveUI(x, y) or false
 end
 
+local function phoneMenuOpen()
+	return WG.topbar and WG.topbar.phoneMenuOpen and WG.topbar.phoneMenuOpen() or false
+end
+
 local function classify(x, y)
 	local tc = commands()
-	if tc and tc.hit and tc.hit(x, y) then
+	if phoneMenuOpen() then
+		mode = "ui" -- the game menu covers everything, the touch buttons too
+	elseif tc and tc.hit and tc.hit(x, y) then
 		mode = "buttons"
 		tc.press(x, y)
 	elseif overUI(x, y) then
@@ -168,9 +188,20 @@ local function cursorTo(x, y)
 	emulateMouseMove(math.floor(x + 0.5), math.floor(y + 0.5))
 end
 
-local function click(button)
+local function press(button)
+	emitting = true
 	emulateMousePress(button)
+	emitting = false
+end
+
+local function click(button)
+	press(button)
 	emulateMouseRelease(button)
+end
+
+-- with the echo, a left click on interface or a touch button has already happened
+local function echoDidIt()
+	return echoMode and (mode == "ui" or mode == "buttons")
 end
 
 -- a finger is wide: look for one of my units under the tap and a little around it
@@ -209,6 +240,9 @@ end
 --   anywhere else on the map with units selected: the context order (move,
 --     attack, reclaim), as a right click
 function handlers.tap(x, y)
+	if echoDidIt() then
+		return
+	end
 	if mode == "buttons" then
 		local tc = commands()
 		if tc then
@@ -367,7 +401,10 @@ function handlers.lpress(x, y)
 		rowStart(x, y)
 		return
 	end
-	emulateMousePress(LEFT)
+	if echoDidIt() then
+		return
+	end
+	press(LEFT)
 end
 
 function handlers.ldrag(x, y)
@@ -387,6 +424,9 @@ function handlers.lrelease(x, y)
 		rowMove(x, y)
 		rowFinish()
 		haptic("success")
+		return
+	end
+	if echoDidIt() then
 		return
 	end
 	emulateMouseRelease(LEFT)
@@ -411,7 +451,7 @@ function handlers.rpress(x, y)
 		return
 	end
 	cursorTo(x, y)
-	emulateMousePress(RIGHT)
+	press(RIGHT)
 end
 
 function handlers.rdrag(x, y)
@@ -525,6 +565,7 @@ end
 -- handlers see the event too.
 
 local function touchDown(id, x, y, pressure)
+	fingersDown = fingersDown + 1
 	gestures:down(id, x, y, now())
 end
 
@@ -533,7 +574,21 @@ local function touchMove(id, x, y, dx, dy, pressure)
 end
 
 local function touchUp(id, x, y)
+	fingersDown = math.max(0, fingersDown - 1)
 	gestures:up(id, x, y, now())
+end
+
+-- A left press while a finger is down that this widget did not make is SDL's
+-- echo of the finger. Seen once, it is there for the rest of this engine run.
+-- Never claims the press: the echo still has to reach the interface.
+function widget:MousePress(x, y, button)
+	if engineHasTouch and button == LEFT and not emitting and fingersDown > 0 and not echoMode then
+		echoMode = true
+		spEcho("Touch Input: SDL also sends fingers as mouse clicks; clicking on interface is left to it, "
+			.. "and TouchMouseEmulation is set to 0 for the next start")
+		Spring.SetConfigInt("TouchMouseEmulation", 0)
+	end
+	return false
 end
 
 --------------------------------------------------------------------------------
