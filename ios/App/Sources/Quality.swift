@@ -152,6 +152,12 @@ enum MemoryFile {
         t.resume()
         timer = t
     }
+
+    /// After the engine has stopped: nothing reads the file any more.
+    static func stop() {
+        timer?.cancel()
+        timer = nil
+    }
 }
 
 extension SettingsMerge {

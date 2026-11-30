@@ -76,7 +76,7 @@ final class GameViewController: LandscapeViewController {
         bannerLabel.font = .systemFont(ofSize: 15, weight: .semibold)
         bannerLabel.textColor = .systemOrange
         bannerLabel.isHidden = true
-        quitButton.setTitle("Close the app", for: .normal)
+        quitButton.setTitle("Back", for: .normal)
         quitButton.isHidden = true
         quitButton.addTarget(self, action: #selector(quit), for: .touchUpInside)
         let stack = UIStackView(arrangedSubviews: [statusLabel, bannerLabel, quitButton])
@@ -194,18 +194,21 @@ final class GameViewController: LandscapeViewController {
             : "You were away \(Int(away)) s. The game kept running."
     }
 
+    /// The engine has returned (Leave game in the game menu, or the game ended): back to
+    /// the join screen, which says how to play again.
     private func engineExited(_ code: Int32) {
         bannerHide?.cancel()
         GameSession.shared.gameEnded()
+        GameSession.shared.onReturn = nil
         timer?.invalidate()
-        refresh()
-        bannerLabel.isHidden = false
-        bannerLabel.text = "The game has ended (engine exit \(code)). The engine runs once per launch: "
-            + "close the app and open it again to play another."
-        quitButton.isHidden = false
+        timer = nil
+        swap(to: JoinViewController(game: GameInfo.load(), ended: code))
     }
 
-    @objc private func quit() { exit(0) }
+    /// Only shown when the engine could not start (it already ran in this launch).
+    @objc private func quit() {
+        swap(to: JoinViewController(game: GameInfo.load(), ended: EngineHost.shared.exitCode ?? 0))
+    }
 }
 
 /// Reads the tail of the engine's infolog for the last frame and sync errors.

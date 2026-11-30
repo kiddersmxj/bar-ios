@@ -14,14 +14,27 @@ protocol GameEngine: AnyObject {
     func run(arguments: [String], layer: CAMetalLayer?) -> Int32
 }
 
+/// Calls the engine's main with `arguments` as argv.
+///
+/// The engine's flag parser (gflags, `remove_flags`) rewrites argv in place: it copies
+/// argv[0] over the slot of the last flag value, so after the call argv[0] appears
+/// twice and the `--write-dir` value not at all. Freeing what argv held afterwards freed
+/// argv[0] twice, and malloc aborted the app (signal 6) every time a game ended cleanly,
+/// Leave game in the game menu included. So the strings are freed from a copy of the pointers taken
+/// before the call (docs/ios-app.md, Leaving a game).
+func callEngineMain(_ arguments: [String]) -> Int32 {
+    let owned: [UnsafeMutablePointer<CChar>?] = arguments.map { strdup($0) }
+    defer { owned.forEach { free($0) } }
+    var argv = owned + [nil]
+    return bar_engine_main(Int32(arguments.count), &argv)
+}
+
 final class HeadlessEngine: GameEngine {
     let name = "spring-headless"
     let rendersToLayer = false
 
     func run(arguments: [String], layer: CAMetalLayer?) -> Int32 {
-        var argv: [UnsafeMutablePointer<CChar>?] = arguments.map { strdup($0) } + [nil]
-        defer { argv.forEach { free($0) } }
-        return bar_engine_main(Int32(arguments.count), &argv)
+        callEngineMain(arguments)
     }
 }
 
@@ -61,9 +74,7 @@ final class GraphicalEngine: GameEngine {
             scale = Double(UIScreen.main.nativeScale)
         }
         bar_display_attach(Unmanaged.passUnretained(layer).toOpaque(), Int32(size.width), Int32(size.height), scale)
-        var argv: [UnsafeMutablePointer<CChar>?] = arguments.map { strdup($0) } + [nil]
-        defer { argv.forEach { free($0) } }
-        return bar_engine_main(Int32(arguments.count), &argv)
+        return callEngineMain(arguments)
     }
 }
 
@@ -148,7 +159,10 @@ struct EngineLaunch {
     }
 }
 
-/// Runs the engine once per process: it keeps global state and cannot start twice.
+/// Runs the engine once per process. A second start in the same process is untested:
+/// the engine keeps global state past its own shutdown (static pools, the SDL and EGL
+/// shim in BarDisplay.m, Mesa and MoltenVK), so after a game the join screen asks the
+/// player to reopen the app instead (docs/ios-app.md, Leaving a game).
 final class EngineHost {
     static let shared = EngineHost()
     private(set) var started = false
@@ -166,8 +180,10 @@ final class EngineHost {
         let engine = Engines.linked
         let t = Thread {
             let code = engine.run(arguments: args, layer: layer)
-            AppLog.write("engine exit \(code)")
+            AppLog.write("engine exit \(code), memory \(AppInfo.footprintMB()) MB, "
+                         + "available \(AppInfo.availableMemoryMB()) MB")
             DispatchQueue.main.async {
+                MemoryFile.stop()
                 self.exitCode = code
                 onExit(code)
             }
@@ -182,7 +198,7 @@ final class EngineHost {
 
 enum EngineError: Error, CustomStringConvertible {
     case alreadyRan
-    var description: String { "The engine already ran in this session. Close the app and open it again." }
+    var description: String { "The game engine already ran since BAR was opened. Close BAR and open it again to play." }
 }
 
 /// Adds `Key = value` lines from the bundled profile whose key the write dir's

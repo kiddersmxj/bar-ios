@@ -11,9 +11,12 @@ final class JoinViewController: LandscapeViewController, UITextFieldDelegate {
     private let errorLabel = UILabel()
     /// Graphics quality: Auto (the tier the app picks, named in the title), Low, Medium, High.
     private let qualityControl = UISegmentedControl()
+    /// Set when this screen follows a game: the engine's exit code.
+    private let ended: Int32?
 
-    init(game: GameInfo) {
+    init(game: GameInfo, ended: Int32? = nil) {
         self.game = game
+        self.ended = ended
         super.init(nibName: nil, bundle: nil)
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -54,6 +57,19 @@ final class JoinViewController: LandscapeViewController, UITextFieldDelegate {
                             + "after about 30 seconds, and the host can drop you.", size: 13, color: .systemOrange)
         warning.numberOfLines = 0
 
+        // After a game: the engine runs once per launch (EngineHost), so Join waits for a
+        // fresh start of the app.
+        if EngineHost.shared.started {
+            title.text = ended == 0 ? "Game over" : "The game stopped"
+            joinButton.isEnabled = false
+            joinButton.setTitle("Join", for: .disabled)
+            errorLabel.textColor = .white
+            errorLabel.numberOfLines = 0
+            errorLabel.textAlignment = .center
+            errorLabel.text = "To play again, close BAR (swipe it away in the app switcher) and open it again."
+                + (ended.map { $0 == 0 ? "" : " Engine exit code \($0)." } ?? "")
+        }
+
         let stack = UIStackView(arrangedSubviews: [title, info, hostRow, nameField, qualityRow, joinButton, errorLabel, warning])
         stack.axis = .vertical
         stack.alignment = .center
@@ -72,7 +88,7 @@ final class JoinViewController: LandscapeViewController, UITextFieldDelegate {
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         GameSession.askForNotifications()
-        if Settings.autoJoin { join() }
+        if Settings.autoJoin && !EngineHost.shared.started { join() }
     }
 
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {
@@ -82,6 +98,7 @@ final class JoinViewController: LandscapeViewController, UITextFieldDelegate {
 
     @objc private func join() {
         view.endEditing(true)
+        guard !EngineHost.shared.started else { return }
         let host = hostField.text?.trimmingCharacters(in: .whitespaces) ?? ""
         let name = nameField.text?.trimmingCharacters(in: .whitespaces) ?? ""
         guard !host.isEmpty, host.allSatisfy({ $0.isLetter || $0.isNumber || ".-:".contains($0) }) else {
