@@ -1,4 +1,6 @@
+import BarLobby
 import QuartzCore
+import SwiftUI
 import UIKit
 
 /// Full screen view backed by a CAMetalLayer. The graphical engine draws into
@@ -58,6 +60,17 @@ final class GameViewController: ShellViewController {
     private var gamePlace: [NSLayoutConstraint] = []
     private var bannerHide: DispatchWorkItem?
     private let logReader = InfologReader(url: AppPaths.infolog)
+    // Lost connection (docs/ios-app.md): the BAR window over the game, and what to do
+    // once the engine has returned.
+    private var lost: LostReason?
+    private var lostHost: UIHostingController<LostGameView>?
+    private enum AfterExit { case lobby, rejoin }
+    private var afterExit: AfterExit = .lobby
+    private var quitSentAt: Date?
+    /// The lobby room this game came from (nil for the join screen), and since when the
+    /// lobby has said that room's game is over.
+    private var lobbyBattle: BattleID?
+    private var roomOverSince: Date?
 
     init(launch: EngineLaunch) {
         self.launch = launch
@@ -156,6 +169,7 @@ final class GameViewController: ShellViewController {
                 [weak self] code in self?.engineExited(code)
             }
             GameSession.shared.gameStarted()
+            lobbyBattle = LobbyRootViewController.debugJoin ? nil : LobbyApp.shared.battle?.id
         } catch {
             statusLabel.text = "\(error)"
             quitButton.isHidden = false
@@ -208,6 +222,7 @@ final class GameViewController: ShellViewController {
 
     private func refresh() {
         let s = logReader.read()
+        checkLost(s)
         if Engines.linked.rendersToLayer {
             // Once the engine draws, one small line so the game stays visible.
             let n = bar_display_frames(), now = Date()
@@ -220,6 +235,9 @@ final class GameViewController: ShellViewController {
                     statusLabel.textAlignment = .center
                     bannerLabel.textAlignment = .center
                 }
+                // The line drew over BAR's pregame panels (the faction picker), so in game it is
+                // hidden unless asked for (-BarShowStats YES); app.log keeps the numbers.
+                statusLabel.isHidden = !UserDefaults.standard.bool(forKey: "BarShowStats")
                 statusLabel.font = .monospacedDigitSystemFont(ofSize: 10, weight: .regular)
                 statusLabel.text = String(format: "%.0f fps, frame %d, sync errors %d", fps, s.lastFrame ?? 0, s.syncErrors)
                 if now.timeIntervalSince(fpsLogAt) >= 5 {
@@ -257,6 +275,83 @@ final class GameViewController: ShellViewController {
             : "You were away \(Int(away)) s. The game kept running."
     }
 
+    // MARK: Lost connection
+
+    /// Once a second: has the link to the host gone, or has the room's game ended under
+    /// us? Then the game on screen can do nothing more, so say so and offer the way out.
+    private func checkLost(_ s: InfologReader.State) {
+        if let q = quitSentAt, Date().timeIntervalSince(q) > 5, EngineHost.shared.running {
+            // The engine has not taken the first quit (it may have been busy): again.
+            AppLog.write("lost game: engine still running, quit again")
+            quitSentAt = Date()
+            bar_display_quit()
+        }
+        guard lost == nil, EngineHost.shared.running else { return }
+        var reason: LostReason?
+        if let why = s.removed {
+            reason = .removed(why)
+        } else if s.lostConnection {
+            if let r = GameSession.shared.lastReturn, r.suspended, Date().timeIntervalSince(r.at) < 60 {
+                reason = .awayTooLong(seconds: r.away)
+            } else {
+                reason = .disconnected
+            }
+        } else if let id = lobbyBattle {
+            // The lobby keeps the room's state while we play. Its game over for our room
+            // (the battle no longer in game) for 5 s running means ours is stale. A room
+            // we are not shown in (a sign in again after a suspension) proves nothing.
+            if let b = LobbyApp.shared.battle, b.id == id, !b.inGame {
+                if roomOverSince == nil { roomOverSince = Date() }
+                if Date().timeIntervalSince(roomOverSince!) >= 5 { reason = .gameOver }
+            } else {
+                roomOverSince = nil
+            }
+        }
+        if let reason { showLost(reason) }
+    }
+
+    private func showLost(_ reason: LostReason) {
+        lost = reason
+        AppLog.write("lost game: \(reason.title), \(reason.detail)")
+        BarArt.registerFonts()
+        let host = UIHostingController(rootView: lostView(busy: false))
+        host.view.backgroundColor = .clear
+        addChild(host)
+        host.view.frame = view.bounds
+        host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(host.view)
+        host.didMove(toParent: self)
+        lostHost = host
+        // Test hook, as the Simulator takes no taps: `-BarLostAuto rejoin` (or `lobby`)
+        // picks that button 8 s after the window shows. Only the first time, so a rejoin
+        // that is lost again waits for a person.
+        if let a = UserDefaults.standard.string(forKey: "BarLostAuto"), !GameViewController.lostAutoUsed {
+            GameViewController.lostAutoUsed = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+                AppLog.write("test: lost game, picking \(a)")
+                self?.endLostGame(a == "rejoin" && reason.canRejoin ? .rejoin : .lobby)
+            }
+        }
+    }
+    private static var lostAutoUsed = false
+
+    private func lostView(busy: Bool) -> LostGameView {
+        LostGameView(reason: lost ?? .disconnected, busy: busy,
+                     rejoin: { [weak self] in self?.endLostGame(.rejoin) },
+                     leave: { [weak self] in self?.endLostGame(.lobby) })
+    }
+
+    /// Ends the engine cleanly (an SDL quit, as Leave game), so the next game can start
+    /// in this process; engineExited then goes on to the lobby or joins again.
+    private func endLostGame(_ then: AfterExit) {
+        guard quitSentAt == nil else { return }
+        afterExit = then
+        AppLog.write("lost game: \(then == .rejoin ? "rejoin" : "back to lobby"), ending the engine")
+        lostHost?.rootView = lostView(busy: true)
+        quitSentAt = Date()
+        bar_display_quit()
+    }
+
     /// The engine has returned (Leave game in the game menu, or the game ended): back to
     /// the lobby (or the join screen), where the next game can start.
     private func engineExited(_ code: Int32) {
@@ -265,6 +360,11 @@ final class GameViewController: ShellViewController {
         GameSession.shared.onReturn = nil
         timer?.invalidate()
         timer = nil
+        if afterExit == .rejoin {
+            AppLog.write("lost game: engine exit \(code), joining \(launch.host):\(launch.port) again")
+            swap(to: GameViewController(launch: launch))
+            return
+        }
         swap(to: LobbyRootViewController.afterGame(code))
     }
 
@@ -281,6 +381,11 @@ final class InfologReader {
         var lastFrame: Int?
         var syncErrors = 0
         var lastNotice: String?
+        /// The engine gave up on the host (`GameEnd` with a timeout, its own or the one
+        /// way link check of Recoil `net-0002`).
+        var lostConnection = false
+        /// The host's reason for removing us, when it sent one.
+        var removed: String?
     }
     private let url: URL
     private var offset: UInt64 = 0
@@ -309,6 +414,11 @@ final class InfologReader {
                 if let f = Int(digits), f >= 0 { state.lastFrame = f }
             }
             if line.contains("Sync error for") { state.syncErrors += 1 }
+            if line.contains("lost connection to server; terminating game") { state.lostConnection = true }
+            // The host's quit message, logged as it came (Game::ClientReadNet, NETMSG_QUIT).
+            for why in ["Kicked from the battle", "User timeout"] where line.hasSuffix("] " + why) {
+                state.removed = why
+            }
             if line.contains("Lost connection") || line.contains("connection timeout")
                 || line.contains("timed out") || line.contains("ExitSpringProcess") {
                 state.lastNotice = String(line.suffix(120))

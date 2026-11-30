@@ -15,9 +15,13 @@ final class GameSession {
     private var expiredAt: Date?
     /// Told when the player comes back: seconds away, and whether iOS suspended us.
     var onReturn: ((TimeInterval, Bool) -> Void)?
+    /// The last return: seconds away, whether iOS had suspended the app, and when. The
+    /// game screen uses it to word a lost connection ("You were away too long").
+    private(set) var lastReturn: (away: Int, suspended: Bool, at: Date)?
 
     func gameStarted() {
         inGame = true
+        lastReturn = nil
         UIApplication.shared.isIdleTimerDisabled = true
     }
 
@@ -75,6 +79,7 @@ final class GameSession {
         let away = awaySeconds()
         let suspended = expiredAt != nil
         AppLog.write("back in foreground after \(away) s\(suspended ? ", was suspended" : "")")
+        lastReturn = (away, suspended, Date())
         leftAt = nil
         onReturn?(TimeInterval(away), suspended)
     }
