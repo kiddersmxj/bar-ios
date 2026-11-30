@@ -252,6 +252,7 @@ final class LobbyApp {
                     switch a {
                     case "ready": await r.toggleReady()
                     case "start": await r.start()
+                    case "rejoin": await r.rejoinGame()
                     case "vote": await r.callStartVote()
                     case "yes": await r.vote(true)
                     case "no": await r.vote(false)

@@ -36,22 +36,15 @@ enum LostReason: Equatable {
             return "The room's game is no longer running."
         }
     }
-
-    /// Joining the same game again makes sense: the host may still run it.
-    var canRejoin: Bool { self != .gameOver }
 }
 
-/// Before the start, Rejoin is not offered: the host drops the old connection when the
-/// new one comes in, and BAR ends a game whose player leaves before the start (seen on a
-/// test host, run `netlost-a`). The room starts a new one instead.
-
-
+/// As PC BAR: the notice has one way out. The engine ends and the player is back in the
+/// room, whose own Rejoin (shown while the room's game runs) goes back in, as Chobby's.
 struct LostGameView: View {
     var reason: LostReason
-    /// The game had started (a sim frame was seen): Rejoin can work.
-    var started: Bool
+    /// The game came from a lobby room (not the join screen): the way out says so.
+    var toRoom: Bool
     var busy: Bool
-    var rejoin: () -> Void
     var leave: () -> Void
 
     var body: some View {
@@ -60,7 +53,7 @@ struct LostGameView: View {
             VStack(spacing: 14) {
                 Text(reason.title.uppercased()).barText(17, .heading, Bar.gold)
                     .multilineTextAlignment(.center)
-                Text(reason.detail + (started || reason == .gameOver ? "" : " The game had not started, so the room can start it again."))
+                Text(reason.detail)
                     .barText(13.5, .regular)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
@@ -68,20 +61,11 @@ struct LostGameView: View {
                     Text("Leaving the game…").barText(12.5, .medium, Bar.grey)
                         .frame(height: Bar.primaryTouch)
                 } else {
-                    HStack(spacing: 12) {
-                        if reason.canRejoin && started {
-                            Button(action: rejoin) {
-                                Text("Rejoin").barText(14, .medium)
-                                    .frame(maxWidth: .infinity, minHeight: Bar.primaryTouch)
-                            }
-                            .buttonStyle(.bar(.positive))
-                        }
-                        Button(action: leave) {
-                            Text("Back to lobby").barText(14, .medium)
-                                .frame(maxWidth: .infinity, minHeight: Bar.primaryTouch)
-                        }
-                        .buttonStyle(.bar(reason.canRejoin && started ? .button : .positive))
+                    Button(action: leave) {
+                        Text(toRoom ? "Back to room" : "Back to lobby").barText(14, .medium)
+                            .frame(maxWidth: .infinity, minHeight: Bar.primaryTouch)
                     }
+                    .buttonStyle(.bar(.positive))
                 }
             }
             .padding(.horizontal, 26).padding(.vertical, 22)

@@ -63,11 +63,7 @@ final class GameViewController: ShellViewController {
     // Lost connection (docs/ios-app.md): the BAR window over the game, and what to do
     // once the engine has returned.
     private var lost: LostReason?
-    /// A sim frame has been seen: the game had started when it was lost.
-    private var started = false
     private var lostHost: UIHostingController<LostGameView>?
-    private enum AfterExit { case lobby, rejoin }
-    private var afterExit: AfterExit = .lobby
     private var quitSentAt: Date?
     /// The lobby room this game came from (nil for the join screen), and since when the
     /// lobby has said that room's game is over.
@@ -289,7 +285,6 @@ final class GameViewController: ShellViewController {
             bar_display_quit()
         }
         guard lost == nil, EngineHost.shared.running else { return }
-        if s.lastFrame != nil { started = true }
         var reason: LostReason?
         if let why = s.removed {
             reason = .removed(why)
@@ -325,32 +320,32 @@ final class GameViewController: ShellViewController {
         view.addSubview(host.view)
         host.didMove(toParent: self)
         lostHost = host
-        // Test hook, as the Simulator takes no taps: `-BarLostAuto rejoin` (or `lobby`)
-        // picks that button 8 s after the window shows. Only the first time, so a rejoin
-        // that is lost again waits for a person.
+        // Test hook, as the Simulator takes no taps: `-BarLostAuto lobby` (or `rejoin`)
+        // presses Back 8 s after the notice shows; `rejoin` then presses the room's Rejoin
+        // (engineExited). Only the first time, so a game lost again waits for a person.
         if let a = UserDefaults.standard.string(forKey: "BarLostAuto"), !GameViewController.lostAutoUsed {
             GameViewController.lostAutoUsed = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
-                AppLog.write("test: lost game, picking \(a)")
-                guard let self else { return }
-                self.endLostGame(a == "rejoin" && reason.canRejoin && self.started ? .rejoin : .lobby)
+                AppLog.write("test: lost game, pressing back")
+                self?.testRejoin = a == "rejoin"
+                self?.endLostGame()
             }
         }
     }
     private static var lostAutoUsed = false
+    private var testRejoin = false
 
     private func lostView(busy: Bool) -> LostGameView {
-        LostGameView(reason: lost ?? .disconnected, started: started, busy: busy,
-                     rejoin: { [weak self] in self?.endLostGame(.rejoin) },
-                     leave: { [weak self] in self?.endLostGame(.lobby) })
+        LostGameView(reason: lost ?? .disconnected, toRoom: lobbyBattle != nil, busy: busy,
+                     leave: { [weak self] in self?.endLostGame() })
     }
 
     /// Ends the engine cleanly (an SDL quit, as Leave game), so the next game can start
-    /// in this process; engineExited then goes on to the lobby or joins again.
-    private func endLostGame(_ then: AfterExit) {
+    /// in this process; engineExited then goes back to the room, as PC BAR goes back to
+    /// Chobby's room. The room's own Rejoin takes the player back in.
+    private func endLostGame() {
         guard quitSentAt == nil else { return }
-        afterExit = then
-        AppLog.write("lost game: \(then == .rejoin ? "rejoin" : "back to lobby"), ending the engine")
+        AppLog.write("lost game: back to the room, ending the engine")
         lostHost?.rootView = lostView(busy: true)
         quitSentAt = Date()
         bar_display_quit()
@@ -364,12 +359,14 @@ final class GameViewController: ShellViewController {
         GameSession.shared.onReturn = nil
         timer?.invalidate()
         timer = nil
-        if afterExit == .rejoin {
-            AppLog.write("lost game: engine exit \(code), joining \(launch.host):\(launch.port) again")
-            swap(to: GameViewController(launch: launch))
-            return
-        }
         swap(to: LobbyRootViewController.afterGame(code))
+        if testRejoin {
+            // -BarLostAuto rejoin: the room's Rejoin, as a person would press it.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+                AppLog.write("test: pressing the room's Rejoin")
+                LobbyApp.shared.handle(.test("rejoin"))
+            }
+        }
     }
 
     /// Only shown when the engine could not start (the start script could not be written,

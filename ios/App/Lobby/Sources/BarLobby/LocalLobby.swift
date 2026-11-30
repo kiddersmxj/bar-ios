@@ -356,6 +356,16 @@ public actor LocalLobby: LobbyService {
                                           scriptPassword: nil, spectator: mine?.isSpectator ?? true)))
     }
 
+    /// Chobby's Rejoin: into the room's running game, on the test host the app was given.
+    public func rejoinGame() async throws {
+        let me = try signedIn()
+        guard let id = myBattle, let b = battlesByID[id], b.inGame else {
+            throw LobbyError.refused("No game is running in this room")
+        }
+        hub.send(.gameStarting(GameLaunch(host: options.launchHost, port: options.launchPort, playerName: me.name,
+                                          scriptPassword: nil, spectator: b.user(me.id)?.isSpectator ?? true)))
+    }
+
     // MARK: Chat
 
     public func say(_ text: String, to target: ChatTarget) async throws {

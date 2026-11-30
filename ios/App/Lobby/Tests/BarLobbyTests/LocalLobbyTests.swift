@@ -48,6 +48,24 @@ final class LocalLobbyTests: XCTestCase {
         XCTAssertEqual(launch?.spectator, false)
     }
 
+    func testRejoinOnlyWhileTheRoomPlays() async throws {
+        let l = lobby()
+        let events = l.events()
+        _ = try await l.signIn(name: "maverick", password: "")
+        _ = try await l.joinBattle(1, password: nil)
+        do { try await l.rejoinGame(); XCTFail() } catch {
+            XCTAssertEqual(error as? LobbyError, .refused("No game is running in this room"))
+        }
+        _ = try await l.joinBattle(3, password: nil)
+        try await l.rejoinGame()
+        var launch: GameLaunch?
+        for await e in events {
+            if case .gameStarting(let g) = e { launch = g; break }
+        }
+        XCTAssertEqual(launch?.playerName, "maverick")
+        XCTAssertEqual(launch?.port, 8452)
+    }
+
     func testOnlyBossAsksTheAutohost() async throws {
         let l = lobby()
         _ = try await l.signIn(name: "maverick", password: "")
