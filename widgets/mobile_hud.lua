@@ -803,6 +803,19 @@ local function drawMinimapFrame()
 	end)
 end
 
+-- which rail kinds the selection holds, for the gold selected look (as the mockups)
+local selKinds = {}
+local function refreshSelKinds()
+	selKinds = {}
+	local sel = spGetSelectedUnits()
+	for i = 1, math.min(#sel, 300) do
+		local k = kindOf(spGetUnitDefID(sel[i]) or -1)
+		if k then
+			selKinds[k] = true
+		end
+	end
+end
+
 local function drawRail()
 	local p = L.railPanel
 	ui.cached("hud.rail", table.concat(p, ","), function()
@@ -837,6 +850,10 @@ local function drawRail()
 			opts.count = total > 0 and total or nil
 			opts.dim = total == 0
 			opts.groupIcon = UnitDefs[opts.unitDefID or -1] and "LuaUI/Images/groupicons/builder.png" or false
+		end
+		local kind = n == "idle" and "builder" or n
+		if selKinds[kind] and not opts.dim and n ~= "idle" then
+			opts.selected = true
 		end
 		if opts.unitDefID then
 			ui.unitCell(c[1], c[2], c[3], c[4], opts)
@@ -1018,6 +1035,7 @@ end
 
 local couldBuild = false
 function widget:SelectionChanged()
+	refreshSelKinds()
 	local can = selectionCanBuild()
 	if can ~= couldBuild then
 		buildOpen = can
