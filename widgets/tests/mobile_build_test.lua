@@ -80,13 +80,20 @@ local function queueOf(name)
 	return n, total
 end
 
--- a free place for a building near the commander, in the direction dx, dz
-local function freeSpot(name, dx, dz)
+-- a free place for a building near the commander, in the direction dx, dz. With
+-- `open`, also clear of trees and rocks within 160 elmos (a canopy is drawn over the
+-- ghost model: it hid the Bot Lab's on Fallendell, touch-controls.md, Build grid v2)
+-- and in the middle of the view, so the ghost and the tap on it stay on screen
+local function freeSpot(name, dx, dz, open)
 	local udid = UnitDefNames[name].id
 	for d = 160, 600, 32 do
 		local x, z = comX + dx * d, comZ + dz * d
 		local bx, by, bz = Spring.Pos2BuildPos(udid, x, Spring.GetGroundHeight(x, z), z, 0)
-		if Spring.TestBuildOrder(udid, bx, by, bz, 0) ~= 0 then
+		local sx, sy = Spring.WorldToScreenCoords(bx, by, bz)
+		local vsx, vsy = Spring.GetViewGeometry()
+		local inView = sx > vsx * 0.2 and sx < vsx * 0.7 and sy > vsy * 0.3 and sy < vsy * 0.7
+		if Spring.TestBuildOrder(udid, bx, by, bz, 0) ~= 0
+			and not (open and (#Spring.GetFeaturesInCylinder(bx, bz, 160) > 0 or not inView)) then
 			local clear = true
 			for _, s in ipairs(spots) do
 				if (s.x - bx) ^ 2 + (s.z - bz) ^ 2 < 120 ^ 2 then
@@ -218,7 +225,16 @@ local steps = {
 	end },
 	{ 14, function()
 		check("Bot Lab armed", st().armedName == "armlab")
-		local x, z = freeSpot("armlab", -0.6, -1)
+		local x, z = freeSpot("armlab", -0.6, -1, true)
+		for _, d in ipairs({ { -1, 0 }, { 0.6, -1 }, { -1, 0.6 } }) do
+			if not x then
+				x, z = freeSpot("armlab", d[1], d[2], true)
+			end
+		end
+		if not x then
+			log("no open spot for the lab, one near trees")
+			x, z = freeSpot("armlab", -0.6, -1)
+		end
 		if not x then
 			log("no free spot for the lab")
 			return
