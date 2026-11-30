@@ -1,0 +1,193 @@
+{
+ "game": "BAR Mobile 0.18 (test-32096-66fbac2)",
+ "engine": "recoil_2026.09.03",
+ "skirmish": [
+  {
+   "shortName": "BARb",
+   "version": "stable",
+   "name": "BARbarIAn",
+   "runsOn": "host",
+   "note": "A skirmish AI: the host's aihost spectator runs it. In the start script it is [AIn] with ShortName, Version, Team, Host (the aihost's player index) and [OPTIONS] profile=<key>.",
+   "profiles": [
+    {
+     "key": "easy",
+     "name": "Easy"
+    },
+    {
+     "key": "medium",
+     "name": "Medium"
+    },
+    {
+     "key": "hard",
+     "name": "Hard"
+    },
+    {
+     "key": "hard_aggressive",
+     "name": "Hard, aggressive"
+    }
+   ],
+   "defaultProfile": "hard",
+   "options": [
+    {
+     "desc": "These settings may be relevant for both CPU usage and AI difficulty.",
+     "name": "Performance Relevant Settings",
+     "type": "section",
+     "key": "performance"
+    },
+    {
+     "key": "cheating",
+     "def": false,
+     "desc": "Enable global sight",
+     "name": "LOS vision",
+     "type": "bool",
+     "section": "performance"
+    },
+    {
+     "key": "comm_merge",
+     "def": false,
+     "desc": "Merge spatially close BARbarIAn ally commanders",
+     "name": "Merge neighbour BARbarIAns",
+     "type": "bool",
+     "section": "performance"
+    },
+    {
+     "key": "ally_base",
+     "def": true,
+     "desc": "Do not build units near allied factories",
+     "name": "Avoid building in allied bases",
+     "type": "bool",
+     "section": "performance"
+    },
+    {
+     "key": "disabledunits",
+     "def": "",
+     "desc": "Disable usage of specific units.\nSyntax: armwar+armpw+raveparty\nkey: disabledunits",
+     "name": "Disabled units",
+     "type": "string"
+    },
+    {
+     "key": "game_config",
+     "def": true,
+     "desc": "Enable loading of game-side config",
+     "name": "Load game config",
+     "type": "bool"
+    }
+   ]
+  }
+ ],
+ "lua": [
+  {
+   "name": "SimpleAI",
+   "desc": "EasyAI",
+   "title": "SimpleAI",
+   "runsOn": "game",
+   "note": "A Lua AI: the game code runs it on every client. In the start script it is [AIn] with ShortName=<name>, Team and Host, no Version."
+  },
+  {
+   "name": "SimpleDefenderAI",
+   "desc": "EasyAI",
+   "title": "SimpleDefenderAI",
+   "runsOn": "game",
+   "note": "A Lua AI: the game code runs it on every client. In the start script it is [AIn] with ShortName=<name>, Team and Host, no Version."
+  },
+  {
+   "name": "SimpleConstructorAI",
+   "desc": "EasyAI",
+   "title": "SimpleConstructorAI",
+   "runsOn": "game",
+   "note": "A Lua AI: the game code runs it on every client. In the start script it is [AIn] with ShortName=<name>, Team and Host, no Version."
+  },
+  {
+   "name": "ScavengersAI",
+   "desc": "Infinite Games",
+   "title": "Scavengers",
+   "runsOn": "game",
+   "note": "A Lua AI: the game code runs it on every client. In the start script it is [AIn] with ShortName=<name>, Team and Host, no Version.",
+   "ownAllyTeam": true,
+   "modoptionsSection": "scav_defense_options",
+   "modoptions": [
+    {
+     "key": "scav_difficulty",
+     "def": "normal"
+    },
+    {
+     "key": "scav_scavstart",
+     "def": "initialbox"
+    },
+    {
+     "key": "scav_endless",
+     "def": false
+    },
+    {
+     "key": "scav_bosstimemult",
+     "def": 1
+    },
+    {
+     "key": "scav_boss_count",
+     "def": 1
+    },
+    {
+     "key": "scav_spawncountmult",
+     "def": 1
+    },
+    {
+     "key": "scav_spawntimemult",
+     "def": 1
+    },
+    {
+     "key": "scav_graceperiodmult",
+     "def": 1
+    }
+   ],
+   "icon": "img/ai/ScavengersAI.png"
+  },
+  {
+   "name": "RaptorsAI",
+   "desc": "Raptor Defence",
+   "title": "Raptors",
+   "runsOn": "game",
+   "note": "A Lua AI: the game code runs it on every client. In the start script it is [AIn] with ShortName=<name>, Team and Host, no Version.",
+   "ownAllyTeam": true,
+   "modoptionsSection": "raptor_defense_options",
+   "modoptions": [
+    {
+     "key": "raptor_difficulty",
+     "def": "normal"
+    },
+    {
+     "key": "raptor_raptorstart",
+     "def": "initialbox"
+    },
+    {
+     "key": "raptor_endless",
+     "def": false
+    },
+    {
+     "key": "raptor_queentimemult",
+     "def": 1
+    },
+    {
+     "key": "raptor_queen_count",
+     "def": 1
+    },
+    {
+     "key": "raptor_spawncountmult",
+     "def": 1
+    },
+    {
+     "key": "raptor_firstwavesboost",
+     "def": 1
+    },
+    {
+     "key": "raptor_spawntimemult",
+     "def": 1
+    },
+    {
+     "key": "raptor_graceperiodmult",
+     "def": 1
+    }
+   ],
+   "icon": "img/ai/RaptorsAI.png"
+  }
+ ]
+}

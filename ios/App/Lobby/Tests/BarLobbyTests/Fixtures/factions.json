@@ -1,0 +1,45 @@
+{
+ "game": "BAR Mobile 0.18 (test-32096-66fbac2)",
+ "factions": [
+  {
+   "side": "Armada",
+   "key": "arm",
+   "startUnit": "armcom",
+   "unitName": "Armada Commander",
+   "tagline": "Outsmart your foes with tactical finesse",
+   "needsModoptions": {},
+   "icon": "img/factions/arm.png",
+   "unitPic": "img/units/armcom.png"
+  },
+  {
+   "side": "Cortex",
+   "key": "cor",
+   "startUnit": "corcom",
+   "unitName": "Cortex Commander",
+   "tagline": "Smash your foes with brute force",
+   "needsModoptions": {},
+   "icon": "img/factions/cor.png",
+   "unitPic": "img/units/corcom.png"
+  },
+  {
+   "side": "Random",
+   "key": "random",
+   "startUnit": "dummycom",
+   "unitName": null,
+   "tagline": "Picks a random faction out of the available options",
+   "needsModoptions": {}
+  },
+  {
+   "side": "Legion",
+   "key": "leg",
+   "startUnit": "legcom",
+   "unitName": "Legion Commander",
+   "tagline": "Swarm your foes with overwhelming numbers",
+   "needsModoptions": {
+    "experimentallegionfaction": "1"
+   },
+   "icon": "img/factions/leg.png",
+   "unitPic": "img/units/legcom.png"
+  }
+ ]
+}

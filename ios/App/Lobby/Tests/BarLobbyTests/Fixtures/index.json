@@ -1,0 +1,136 @@
+{
+ "format": 1,
+ "id": "8d7991c54b903dc7673e597985b0e5b879854e59ed3fdbeda6bdd09253238002",
+ "generated": "2026-11-30T12:57:03Z",
+ "sourceKey": "77c59a22cf83caa46181c67a785cdca84ba0315c13caca2b74223514cde1d6d1",
+ "engine": "recoil_2026.09.03",
+ "game": "BAR Mobile 0.18 (test-32096-66fbac2)",
+ "documents": {
+  "maps": "maps.json",
+  "modoptions": "modoptions.json",
+  "ais": "ais.json",
+  "factions": "factions.json"
+ },
+ "files": [
+  {
+   "path": "ais.json",
+   "size": 4497,
+   "sha256": "4a4735ad0455d14c5edb449615f081644c3f9e37ed3718d6e1cc776687dd3093"
+  },
+  {
+   "path": "factions.json",
+   "size": 1089,
+   "sha256": "913ae1d8cc28df803bc5f609edfb3fbe56a54650a321d3c2a1544a0c34ef342b"
+  },
+  {
+   "path": "img/ai/RaptorsAI.png",
+   "size": 1289,
+   "sha256": "04baee9b36a34365004524215e61a104b51c56905dc3ae86d1e10d4cd606987c"
+  },
+  {
+   "path": "img/ai/ScavengersAI.png",
+   "size": 1599,
+   "sha256": "8e8f7945f0a7c9df252991420460bb87e9cf5c1e453e0f88b6f1a78c91e80675"
+  },
+  {
+   "path": "img/factions/arm.png",
+   "size": 1655,
+   "sha256": "d4670651cb28c85b28b63b93787da4ab983c2ef0a3740c98a045b76eaefcf7dd"
+  },
+  {
+   "path": "img/factions/cor.png",
+   "size": 1294,
+   "sha256": "114a54f3c86a0b1b3ff64ca2a01a79036315c8d76c96d0a9899a576b62f62a2b"
+  },
+  {
+   "path": "img/factions/leg.png",
+   "size": 1396,
+   "sha256": "b11e106850c6ac67dd63cb788320e492621188d6ef4c4c4442612ad6d01210e3"
+  },
+  {
+   "path": "img/maps/fallendell_v4-thumb.jpg",
+   "size": 15119,
+   "sha256": "8f2c428983e3f71fc23d3f8ae391be5330744b6d050e59ad1a5fe4938fde70c2"
+  },
+  {
+   "path": "img/maps/fallendell_v4.jpg",
+   "size": 160811,
+   "sha256": "ee90ce59a8b6ce933aea433f9f4bcbeedd007be0bf518eb4305681fd5b23fac7"
+  },
+  {
+   "path": "img/maps/fallendell_v4_mobile-thumb.jpg",
+   "size": 15119,
+   "sha256": "8f2c428983e3f71fc23d3f8ae391be5330744b6d050e59ad1a5fe4938fde70c2"
+  },
+  {
+   "path": "img/maps/fallendell_v4_mobile.jpg",
+   "size": 160811,
+   "sha256": "ee90ce59a8b6ce933aea433f9f4bcbeedd007be0bf518eb4305681fd5b23fac7"
+  },
+  {
+   "path": "img/maps/quicksilver_remake_1.24-thumb.jpg",
+   "size": 12020,
+   "sha256": "30b69449e8f6a79c5a5a4d994952a9f75b43635840de7b853a7b8ac8ca62d7e7"
+  },
+  {
+   "path": "img/maps/quicksilver_remake_1.24.jpg",
+   "size": 174803,
+   "sha256": "99535ed84c17e8bcf22b82414a87c9283eb4ed2c6f854c5e8f759c2818123585"
+  },
+  {
+   "path": "img/maps/quicksilver_remake_1.24_mobile-thumb.jpg",
+   "size": 12020,
+   "sha256": "30b69449e8f6a79c5a5a4d994952a9f75b43635840de7b853a7b8ac8ca62d7e7"
+  },
+  {
+   "path": "img/maps/quicksilver_remake_1.24_mobile.jpg",
+   "size": 174803,
+   "sha256": "99535ed84c17e8bcf22b82414a87c9283eb4ed2c6f854c5e8f759c2818123585"
+  },
+  {
+   "path": "img/maps/red_comet_remake_1.8-thumb.jpg",
+   "size": 6191,
+   "sha256": "5c18f88f85841f3bac59271900b23efb33afe935f8530ad85ad74c6167aa91f3"
+  },
+  {
+   "path": "img/maps/red_comet_remake_1.8.jpg",
+   "size": 71570,
+   "sha256": "3a213c030e6961161b31243b23cb169b49051d2a76e93dd83b25a80769d04aba"
+  },
+  {
+   "path": "img/maps/red_comet_remake_1.8_mobile-thumb.jpg",
+   "size": 6191,
+   "sha256": "5c18f88f85841f3bac59271900b23efb33afe935f8530ad85ad74c6167aa91f3"
+  },
+  {
+   "path": "img/maps/red_comet_remake_1.8_mobile.jpg",
+   "size": 71570,
+   "sha256": "3a213c030e6961161b31243b23cb169b49051d2a76e93dd83b25a80769d04aba"
+  },
+  {
+   "path": "img/units/armcom.png",
+   "size": 154974,
+   "sha256": "bb2d6f81de9f0d86b50eafb2ecd522a2647a3641fae12908a8ad9c9b2847c47f"
+  },
+  {
+   "path": "img/units/corcom.png",
+   "size": 138825,
+   "sha256": "a0a2be1df162b3dcf9c384dafa060b90af3e6a414eea22fa5b878b7524ccd039"
+  },
+  {
+   "path": "img/units/legcom.png",
+   "size": 134989,
+   "sha256": "5bc67b7751f74022828ffbd8907c7e843f6dc8c5795a6ce34fc815bd579d4c41"
+  },
+  {
+   "path": "maps.json",
+   "size": 9598,
+   "sha256": "d4cfbe30ff7ebd9ecc6d8512b34b7cfdf3dfd7cd1c476b8750e219023341be5f"
+  },
+  {
+   "path": "modoptions.json",
+   "size": 92389,
+   "sha256": "801eb413de1d68936057bdebb09c92de083b9f76b624822a0f42fd65a16d54b1"
+  }
+ ]
+}

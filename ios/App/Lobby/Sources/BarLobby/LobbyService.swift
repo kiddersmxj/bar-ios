@@ -1,0 +1,299 @@
+import Foundation
+
+// The lobby as the screens see it, shaped on BAR's own lobby model: the Spring lobby
+// protocol as Chobby speaks it to Teiserver (and uberserver), with Tachyon later
+// (docs/cross-play.md). Battles are opened by autohosts (bot accounts); players join them,
+// set their battle status (team, ally team, side, ready, spectator), add bots, and ask the
+// autohost for map and option changes. When the autohost's game starts, every player
+// connects to it with the battle's address and their script password.
+//
+// A backend implements LobbyService. LocalLobby implements it in memory so screens can be
+// built and tested first (docs/lobby-client.md).
+
+public typealias UserID = String
+public typealias BattleID = Int
+
+/// A lobby account (Spring protocol: a "client"; autohosts are users with `isBot`).
+public struct User: Codable, Sendable, Hashable, Identifiable {
+    public var id: UserID
+    /// Also the name in the start script: letters, digits, _ - [ ], up to 32.
+    public var name: String
+    public var country: String
+    public var isBot: Bool
+    public var inGame: Bool
+    public var away: Bool
+    /// The battle the user is in, if any.
+    public var battleID: BattleID?
+
+    public init(id: UserID, name: String, country: String = "", isBot: Bool = false,
+                inGame: Bool = false, away: Bool = false, battleID: BattleID? = nil) {
+        self.id = id; self.name = name; self.country = country; self.isBot = isBot
+        self.inGame = inGame; self.away = away; self.battleID = battleID
+    }
+}
+
+/// A user's or bot's state in a battle (Spring protocol: MYBATTLESTATUS / CLIENTBATTLESTATUS).
+public struct BattleStatus: Codable, Sendable, Hashable {
+    public enum Sync: String, Codable, Sendable { case unknown, synced, unsynced }
+    public var ready: Bool
+    /// The commander this player controls; players sharing a team number share units.
+    public var team: Int
+    public var allyTeam: Int
+    /// false: a spectator (team and allyTeam are then ignored).
+    public var isPlayer: Bool
+    /// 0 to 100, extra resource income in percent.
+    public var handicap: Int
+    /// Has the battle's game and map. Autohosts refuse to start while a player is unsynced.
+    public var sync: Sync
+    /// Index into factions.json's order (Armada 0, Cortex 1, Random 2, Legion 3).
+    public var side: Int
+
+    public init(ready: Bool = false, team: Int = 0, allyTeam: Int = 0, isPlayer: Bool = true,
+                handicap: Int = 0, sync: Sync = .synced, side: Int = 0) {
+        self.ready = ready; self.team = team; self.allyTeam = allyTeam; self.isPlayer = isPlayer
+        self.handicap = handicap; self.sync = sync; self.side = side
+    }
+
+    public static let spectator = BattleStatus(isPlayer: false)
+}
+
+/// RGB 0 to 1, as the start script writes it.
+public struct TeamColour: Codable, Sendable, Hashable {
+    public var r: Double, g: Double, b: Double
+    public init(_ r: Double, _ g: Double, _ b: Double) { self.r = r; self.g = g; self.b = b }
+}
+
+public struct BattleUser: Codable, Sendable, Hashable, Identifiable {
+    public var user: User
+    public var status: BattleStatus
+    public var colour: TeamColour
+    public var id: UserID { user.id }
+    public var isSpectator: Bool { !status.isPlayer }
+}
+
+/// A bot in a battle (Spring protocol: ADDBOT). Owned by the user who added it.
+public struct BattleBot: Codable, Sendable, Hashable, Identifiable {
+    /// The start script's ShortName and Version: "BARb"/"stable", or a Lua AI with no
+    /// version ("RaptorsAI", "ScavengersAI", "SimpleAI").
+    public var shortName: String
+    public var version: String?
+    /// Bot names are unique in a battle and serve as its id.
+    public var name: String
+    public var owner: UserID
+    public var status: BattleStatus
+    public var colour: TeamColour
+    /// The AI's options (BARb: profile = easy | medium | hard | hard_aggressive).
+    public var options: [String: String]
+    public var id: String { name }
+}
+
+/// A start box as fractions of the map, 0 at the top left (Spring protocol: ADDSTARTRECT).
+public struct StartBox: Codable, Sendable, Hashable {
+    public var left: Double, top: Double, right: Double, bottom: Double
+    public init(left: Double, top: Double, right: Double, bottom: Double) {
+        self.left = left; self.top = top; self.right = right; self.bottom = bottom
+    }
+}
+
+public struct Battle: Codable, Sendable, Hashable, Identifiable {
+    public var id: BattleID
+    public var title: String
+    /// The autohost that opened it.
+    public var founder: UserID
+    /// Users the autohost obeys for map, options and start (SPADS: !boss).
+    public var bosses: [UserID]
+    /// GameMap.name.
+    public var map: String
+    /// The game archive name.
+    public var game: String
+    public var engine: String
+    public var maxPlayers: Int
+    public var passworded: Bool
+    public var locked: Bool
+    /// The founder is in game: the battle's game is running.
+    public var inGame: Bool
+    public var users: [BattleUser]
+    public var bots: [BattleBot]
+    /// Script tags game/modoptions/<key>: only what differs from the game's defaults.
+    public var modOptions: [String: String]
+    /// By ally team.
+    public var startBoxes: [Int: StartBox]
+
+    public var players: [BattleUser] { users.filter { $0.status.isPlayer } }
+    public var spectators: [BattleUser] { users.filter(\.isSpectator) }
+    public func user(_ id: UserID) -> BattleUser? { users.first { $0.id == id } }
+    public var playerCount: Int { players.count + bots.count }
+    public var allyTeams: [Int] {
+        Array(Set(players.map(\.status.allyTeam) + bots.map(\.status.allyTeam))).sorted()
+    }
+}
+
+/// What the battle list shows (Spring protocol: BATTLEOPENED and UPDATEBATTLEINFO).
+public struct BattleSummary: Codable, Sendable, Hashable, Identifiable {
+    public var id: BattleID
+    public var title: String
+    public var founderName: String
+    public var map: String
+    public var game: String
+    public var players: Int
+    public var maxPlayers: Int
+    public var spectators: Int
+    public var passworded: Bool
+    public var locked: Bool
+    public var inGame: Bool
+}
+
+public enum ChatTarget: Codable, Sendable, Hashable {
+    /// The battle's own chat; lines starting with "!" are autohost commands.
+    case battle(BattleID)
+    /// A named channel ("main", "newbies").
+    case channel(String)
+    case direct(UserID)
+    case party(String)
+}
+
+public struct ChatMessage: Codable, Sendable, Hashable, Identifiable {
+    public var id: String
+    public var target: ChatTarget
+    public var from: User
+    public var text: String
+    public var at: Date
+    /// "/me" style (Spring protocol: SAYEX).
+    public var isAction: Bool
+    /// From the lobby or autohost itself ("alex joined").
+    public var isSystem: Bool
+}
+
+public struct Friend: Codable, Sendable, Hashable, Identifiable {
+    public enum Status: String, Codable, Sendable { case friend, requestSent, requestReceived }
+    public var user: User
+    public var status: Status
+    public var id: UserID { user.id }
+}
+
+/// A group that queues and joins battles together (Teiserver and Tachyon parties).
+public struct Party: Codable, Sendable, Hashable, Identifiable {
+    public var id: String
+    public var leader: UserID
+    public var members: [User]
+    public var invited: [User]
+}
+
+public struct Invite: Codable, Sendable, Hashable, Identifiable {
+    public enum Target: Codable, Sendable, Hashable { case battle(BattleID), party(String) }
+    public var id: String
+    public var from: User
+    public var target: Target
+    /// Battle title or "alex's party", for the invite banner.
+    public var title: String
+    public var at: Date
+}
+
+/// What a phone needs to join the started game: the app turns this into an EngineLaunch.
+/// Spring protocol: the battle's IP and port, and the script password the lobby assigned.
+public struct GameLaunch: Codable, Sendable, Hashable {
+    public var host: String
+    public var port: Int
+    public var playerName: String
+    public var scriptPassword: String?
+    public var spectator: Bool
+    public init(host: String, port: Int, playerName: String, scriptPassword: String? = nil, spectator: Bool = false) {
+        self.host = host; self.port = port; self.playerName = playerName
+        self.scriptPassword = scriptPassword; self.spectator = spectator
+    }
+}
+
+public enum ConnectionState: Sendable, Hashable { case signedOut, connecting, online, offline(String) }
+
+public enum LobbyEvent: Sendable {
+    case connection(ConnectionState)
+    case battles([BattleSummary])
+    /// The battle the player is in changed: users, bots, status, map, options, boxes.
+    case battle(Battle)
+    /// The player is no longer in a battle: left, kicked, or the autohost closed it.
+    case leftBattle(reason: String)
+    case chat(ChatMessage)
+    case friends([Friend])
+    case party(Party?)
+    case invite(Invite)
+    case inviteGone(id: String)
+    /// The battle's game is running: join it.
+    case gameStarting(GameLaunch)
+}
+
+public enum LobbyError: Error, Sendable, Equatable, CustomStringConvertible {
+    case notSignedIn, notInBattle, notBoss, noSuchBattle, battleFull, battleLocked, wrongPassword
+    case noSuchUser, noSuchInvite, badName, notReady([String]), unsynced([String]), refused(String)
+    public var description: String {
+        switch self {
+        case .notSignedIn: return "Not signed in"
+        case .notInBattle: return "Not in a battle"
+        case .notBoss: return "Only the battle's boss can do that"
+        case .noSuchBattle: return "That battle is gone"
+        case .battleFull: return "The battle is full"
+        case .battleLocked: return "The battle is locked"
+        case .wrongPassword: return "Wrong password"
+        case .noSuchUser: return "No such player"
+        case .noSuchInvite: return "That invite is gone"
+        case .badName: return "Name: letters, digits, _ - [ ], up to 32"
+        case .notReady(let names): return "Not ready: " + names.joined(separator: ", ")
+        case .unsynced(let names): return "Missing the game or map: " + names.joined(separator: ", ")
+        case .refused(let why): return why
+        }
+    }
+}
+
+/// The lobby backend, as the screens use it. Every call is async and may throw a
+/// LobbyError; state changes, the player's own included, also arrive as events, so a
+/// screen can draw from events alone.
+public protocol LobbyService: AnyObject, Sendable {
+    /// Events from now on. Each call returns a new stream; several screens may listen.
+    func events() -> AsyncStream<LobbyEvent>
+
+    // Account. `password` may be empty where the backend has no passwords.
+    func signIn(name: String, password: String) async throws -> User
+    func signOut() async
+    var me: User? { get async }
+
+    // Battles
+    func battles() async throws -> [BattleSummary]
+    /// Asks for an autohost to open a battle for us and make us its boss (BAR: a free
+    /// SPADS room taken with !boss; our own host: bar-host).
+    func hostBattle(title: String, password: String?) async throws -> Battle
+    func joinBattle(_ id: BattleID, password: String?) async throws -> Battle
+    func leaveBattle() async throws
+    func setMyStatus(_ status: BattleStatus, colour: TeamColour?) async throws
+    func addBot(shortName: String, version: String?, options: [String: String], status: BattleStatus) async throws -> BattleBot
+    func updateBot(_ bot: BattleBot) async throws
+    func removeBot(name: String) async throws
+
+    // Asks to the autohost (SPADS: !map, !bset, !addbox, !force, !kick, !start).
+    // Boss only, or a vote where the autohost runs one.
+    func setMap(_ map: String) async throws
+    func setModOptions(_ options: [String: String]) async throws
+    func setStartBox(_ box: StartBox?, allyTeam: Int) async throws
+    /// Move another user's or bot's team or ally team, or make a user spectate.
+    func force(_ name: String, status: BattleStatus) async throws
+    func kick(_ name: String) async throws
+    /// Every player must be ready and synced; ends with gameStarting to everyone.
+    func start() async throws
+
+    // Chat
+    func say(_ text: String, to target: ChatTarget) async throws
+    func history(_ target: ChatTarget) async throws -> [ChatMessage]
+    func joinChannel(_ name: String) async throws
+    func leaveChannel(_ name: String) async throws
+
+    // Friends
+    func friends() async throws -> [Friend]
+    func addFriend(name: String) async throws
+    func answerFriend(_ id: UserID, accept: Bool) async throws
+    func removeFriend(_ id: UserID) async throws
+
+    // Parties and invites
+    func createParty() async throws -> Party
+    func leaveParty() async throws
+    func invite(_ user: UserID, to target: Invite.Target) async throws
+    /// Accepting a battle invite joins the battle; a party invite joins the party.
+    func answerInvite(_ id: String, accept: Bool) async throws
+}

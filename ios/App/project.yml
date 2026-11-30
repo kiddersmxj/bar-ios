@@ -9,6 +9,8 @@ options:
 packages:
   BarContent:
     path: ../BarContent
+  BarLobby:
+    path: Lobby
 # One variant only: com.example.bar. Two apps would each hold the 2.1 GB of content.
 configs:
   Release: release
@@ -30,6 +32,7 @@ targets:
         buildPhase: resources
     dependencies:
       - package: BarContent
+      - package: BarLobby
     info:
       path: Resources/Info.plist
       properties:
