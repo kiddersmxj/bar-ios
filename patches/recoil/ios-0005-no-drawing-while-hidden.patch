@@ -62,3 +62,28 @@
  						SCOPED_ONCE_TIMER("FBO::GLContextLost");
  						FBO::GLContextLost();
  					}
+--- a/rts/Rendering/GlobalRendering.cpp
++++ b/rts/Rendering/GlobalRendering.cpp
+@@ -1,5 +1,8 @@
+ /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
+ 
++#if defined(__APPLE__)
++#include <TargetConditionals.h>
++#endif
+ #include <string>
+ #include <sstream>
+ #include <iomanip>
+@@ -700,6 +703,13 @@
+ 		if (clearErrors || glDebugErrors)
+ 			glClearErrors("GR", __func__, glDebugErrors);
+ 
++#if defined(__APPLE__) && TARGET_OS_IPHONE
++		// Hidden (the app left the foreground): no swap, and none of the buffer
++		// swaps and fences below, which are GPU work iOS refuses from the background.
++		// ForceSwapBuffers would otherwise swap every frame.
++		if (!active)
++			return;
++#endif
+ 		if (!allowSwapBuffers && !forceSwapBuffers)
+ 			return;
+ 
