@@ -113,7 +113,7 @@ public actor SpringLobby: LobbyService {
 
     public func signIn(name: String, password: String) async throws -> User {
         guard LocalLobby.validName(name) else { throw LobbyError.badName }
-        if let myself, myself.name == name, connection != nil { return myself }
+        if let myself, myself.name == name, wantName == name, connection != nil { return myself }
         await disconnect()
         wantName = name
         self.password = password.isEmpty ? name : password
@@ -137,6 +137,39 @@ public actor SpringLobby: LobbyService {
         myself = nil
         myBattle = nil
         hub.send(.connection(.signedOut))
+    }
+
+    /// RENAMEACCOUNT: the lobby renames the account (the Tailscale binding moves, the old
+    /// name is free), closes the line, and we sign in again as the new name.
+    public func rename(to name: String) async throws -> User {
+        let me = try signedIn()
+        guard LocalLobby.validName(name) else { throw LobbyError.badName }
+        if name == me.name { return me }
+        let done = expect { l in
+            guard l.hasPrefix("SERVERMSG ") else { return nil }
+            let m = String(l.dropFirst(10))
+            if m.hasPrefix("Your account has been renamed") { return .ok }
+            if m.hasPrefix("Failed to rename") {
+                return .fail(.refused(m.hasSuffix("already exists.") ? "The name '\(name)' is taken" : m))
+            }
+            if m.hasPrefix("too many recent renames") { return .fail(.refused("Too many renames; try again later")) }
+            if m.hasPrefix("Only ASCII") || m.hasPrefix("Username is") { return .fail(.badName) }
+            return nil
+        }
+        // The lobby closes the line after a rename: no reconnect as the old name.
+        wantName = nil
+        send("RENAMEACCOUNT \(name)")
+        do {
+            _ = try await wait(done)
+        } catch {
+            if connection != nil { wantName = me.name }
+            throw error
+        }
+        if myBattle != nil {
+            myBattle = nil
+            hub.send(.leftBattle(reason: ""))
+        }
+        return try await signIn(name: name, password: "")
     }
 
     private func connectAndLogin() async throws {
@@ -821,6 +854,15 @@ public actor SpringLobby: LobbyService {
             guard let name = Self.tag(rest, "userName") else { break }
             friendList[name] = nil
             hub.send(.friends(friendsSorted()))
+        case "SERVERMSG":
+            // Newest sign-in wins: another device of ours took the name. Stop here, or
+            // the two devices would take it back and forth.
+            if rest.hasPrefix("Signed in on "), loginDone {
+                let device = String(rest.dropFirst("Signed in on ".count))
+                wantName = nil
+                if myBattle != nil { myBattle = nil; hub.send(.leftBattle(reason: "")) }
+                hub.send(.signedInElsewhere(device: device))
+            }
         default:
             break
         }

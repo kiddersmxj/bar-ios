@@ -9,6 +9,7 @@ struct SettingsScreen: View {
     @State private var quality = Quality.choice.map { $0.rawValue } ?? "auto"
     @State private var name = Settings.playerName
     @State private var contentSize = ""
+    @State private var renaming = false
 
     var body: some View {
         BarScreen(background: .room) {
@@ -31,9 +32,11 @@ struct SettingsScreen: View {
                         Text("Display name").barText(11, .regular, Bar.grey)
                         HStack(spacing: 8) {
                             BarEditBox("Name", text: $name) { saveName() }
-                            BarButton("Save", kind: .link, size: 12, height: 34) { saveName() }.frame(width: 72)
+                            BarButton(renaming ? "..." : "Rename", kind: .link, size: 12, height: 34) { saveName() }
+                                .frame(width: 82).disabled(renaming)
                         }
-                        Text("Used from the next sign in. PC players see this name.").barText(10.5, .regular, Bar.grey)
+                        Text("Your one name on this server, on phones and PCs. Renaming frees the old one.")
+                            .barText(10.5, .regular, Bar.grey)
                         BarLine()
                         row("Tailscale", app.me?.login.map { $0 + (app.me?.device.map { " on \($0)" } ?? "") } ?? "on the tailnet")
                         row("Server", Settings.contentURL.host ?? "")
@@ -70,15 +73,28 @@ struct SettingsScreen: View {
         }
     }
 
+    /// Renames the account on the lobby: the Tailscale login keeps one name, and the old
+    /// one is free for anyone afterwards.
     private func saveName() {
         let n = name.trimmingCharacters(in: .whitespaces)
-        guard !n.isEmpty, n.count <= 32,
-              n.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "_-[]".contains($0)) }) else {
-            app.say("Name: letters, digits, _ - [ ], up to 32")
+        guard LocalLobby.validName(n) else {
+            app.say("Name: " + LocalLobby.nameRule)
             return
         }
-        Settings.playerName = n
-        app.say("Saved. Used from the next sign in.")
+        guard n != app.me?.name else { return }
+        renaming = true
+        Task {
+            defer { renaming = false }
+            do {
+                let u = try await app.service.rename(to: n)
+                Settings.playerName = u.name
+                app.me = u
+                app.say("You are \(u.name) now")
+            } catch {
+                name = app.me?.name ?? Settings.playerName
+                app.show(error)
+            }
+        }
     }
 
     nonisolated static func size(_ dir: URL) -> String {

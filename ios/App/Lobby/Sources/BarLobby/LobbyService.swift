@@ -291,6 +291,9 @@ public enum LobbyEvent: Sendable {
     case inviteGone(id: String)
     /// The battle's game is running: join it.
     case gameStarting(GameLaunch)
+    /// The name was signed in on another device (newest sign-in wins). The backend has
+    /// stopped reconnecting; signing in again takes the name back.
+    case signedInElsewhere(device: String)
 }
 
 public enum LobbyError: Error, Sendable, Equatable, CustomStringConvertible {
@@ -307,7 +310,7 @@ public enum LobbyError: Error, Sendable, Equatable, CustomStringConvertible {
         case .wrongPassword: return "Wrong password"
         case .noSuchUser: return "No such player"
         case .noSuchInvite: return "That invite is gone"
-        case .badName: return "Name: letters, digits, _ - [ ], up to 32"
+        case .badName: return LocalLobby.nameRule
         case .notReady(let names): return "Not ready: " + names.joined(separator: ", ")
         case .unsynced(let names): return "Missing the game or map: " + names.joined(separator: ", ")
         case .refused(let why): return why
@@ -326,6 +329,9 @@ public protocol LobbyService: AnyObject, Sendable {
     func signIn(name: String, password: String) async throws -> User
     func signOut() async
     var me: User? { get async }
+    /// Change the signed in name. The old name is free for anyone afterwards; the
+    /// session signs in again as the new one.
+    func rename(to name: String) async throws -> User
 
     // Battles
     func battles() async throws -> [BattleSummary]
@@ -382,6 +388,12 @@ public protocol LobbyService: AnyObject, Sendable {
 }
 
 public extension LobbyService {
+    /// A backend without renames: sign out and in again with the new name.
+    func rename(to name: String) async throws -> User {
+        await signOut()
+        return try await signIn(name: name, password: "")
+    }
+
     /// A backend without a user list offers the friends it knows of.
     func people() async throws -> [User] { try await friends().map(\.user) }
 

@@ -166,6 +166,13 @@ final class LobbyApp {
             play(g)
         case .connection(.offline(let why)):
             say("Lost the lobby: \(why)")
+        case .signedInElsewhere(let device):
+            // Back to the launch window: Signed in on <device>, Sign in here.
+            closeRoom()
+            pages.removeAll()
+            battle = nil
+            launch.signedInElsewhere(device)
+            phase = .launching
         default:
             break
         }

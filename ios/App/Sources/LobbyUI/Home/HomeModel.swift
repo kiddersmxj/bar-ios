@@ -128,7 +128,10 @@ final class HomeModel {
 
     private func apply(_ e: LobbyEvent) {
         switch e {
-        case .connection(let c): connection = c
+        case .connection(let c):
+            connection = c
+            // A rename or a sign-in on this phone again: who we are may have changed.
+            if c == .online { Task { me = await env.service.me } }
         case .battles(let s): setRooms(s)
         case .battle(let b): current = b
         case .leftBattle: current = nil

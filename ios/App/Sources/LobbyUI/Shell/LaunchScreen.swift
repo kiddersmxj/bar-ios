@@ -33,7 +33,8 @@ struct LaunchScreen: View {
         .onAppear { app.launch.start() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             // Back from the Tailscale app or the background after a failure: try again.
-            if app.launch.failure != nil { app.launch.retry() }
+            // Not after another device took the name: that waits for Sign in here.
+            if app.launch.failure != nil, app.launch.elsewhere == nil { app.launch.retry() }
         }
     }
 
@@ -117,7 +118,16 @@ struct LaunchScreen: View {
                         }
                     }
                 }
-                BarButton("Retry", kind: .simple, size: 12.5, height: 40) { flow.retry() }
+                if flow.elsewhere != nil {
+                    BarButton("Sign in here", kind: .link, focused: true, size: 12.5, height: 40) { flow.signInHere() }
+                } else if let n = flow.suggestedName {
+                    BarButton("Sign in as \(n)", kind: .link, focused: true, size: 12.5, height: 40) { flow.signIn(as: n) }
+                } else {
+                    BarButton("Retry", kind: .simple, size: 12.5, height: 40) { flow.retry() }
+                }
+                if flow.offerChangeName {
+                    BarButton("Change name", kind: .simple, size: 12.5, height: 40) { flow.changeName() }
+                }
             }
         }
         .padding(.top, 14)
@@ -127,7 +137,7 @@ struct LaunchScreen: View {
         @Bindable var flow = flow
         return VStack(alignment: .leading, spacing: 8) {
             Text("Your name").barText(14, .heading)
-            Text("What other players see, on phones and PCs. You can change it in Settings.")
+            Text("What other players see, on phones and PCs. One name per Tailscale login; you can rename it in Settings.")
                 .barText(11, .regular, Bar.grey).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 BarEditBox("Name", text: $flow.name) { flow.confirmName() }

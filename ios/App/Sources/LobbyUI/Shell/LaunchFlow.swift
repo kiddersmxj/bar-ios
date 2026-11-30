@@ -31,6 +31,13 @@ final class LaunchFlow {
     /// Set when a step failed: the line to show and what can be done.
     var failure: String?
     var offerTailscale = false
+    /// The lobby refused the name: offer the name prompt again.
+    var offerChangeName = false
+    /// The login already has this name (the lobby said so): offer to sign in as it.
+    var suggestedName: String?
+    /// Another device signed in with our name (newest sign-in wins). Nothing retries by
+    /// itself until the player taps Sign in here, or the two devices would fight.
+    var elsewhere: String?
     /// First launch: the name prompt shows in the panel before signing in.
     var askName = false
     var name = Settings.playerName
@@ -47,7 +54,7 @@ final class LaunchFlow {
     static let nameKey = "BarNameConfirmed"
 
     func start() {
-        guard !running else { return }
+        guard !running, elsewhere == nil else { return }
         running = true
         failure = nil
         offerTailscale = false
@@ -63,12 +70,55 @@ final class LaunchFlow {
         start()
     }
 
+    /// The lobby dropped us: the name was signed in on another device.
+    func signedInElsewhere(_ device: String) {
+        task?.cancel()
+        running = false
+        elsewhere = device
+        askName = false
+        server.state = .failed
+        server.detail = "Signed in on \(device)"
+        failure = "Your name \(Settings.playerName) is signed in on \(device)."
+        offerTailscale = false
+        offerChangeName = true
+        suggestedName = nil
+        AppLog.write("launch: signed in on \(device)")
+    }
+
+    /// Sign in here: take the name back from the other device.
+    func signInHere() {
+        elsewhere = nil
+        retry()
+    }
+
+    /// Back to the name prompt after a refusal.
+    func changeName() {
+        task?.cancel()
+        running = false
+        elsewhere = nil
+        failure = nil
+        offerChangeName = false
+        suggestedName = nil
+        server.state = .waiting
+        server.detail = ""
+        name = Settings.playerName
+        nameError = nil
+        askName = true
+    }
+
+    /// The lobby said this login already has a name: use it.
+    func signIn(as n: String) {
+        Settings.playerName = n
+        name = n
+        suggestedName = nil
+        retry()
+    }
+
     /// The name prompt's Continue.
     func confirmName() {
         let n = name.trimmingCharacters(in: .whitespaces)
-        guard !n.isEmpty, n.count <= 32,
-              n.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "_-[]".contains($0)) }) else {
-            nameError = "Letters, digits, _ - [ ], up to 32"
+        guard LocalLobby.validName(n) else {
+            nameError = LocalLobby.nameRule
             return
         }
         Settings.playerName = n
@@ -119,7 +169,13 @@ final class LaunchFlow {
                 }
             } catch {
                 server.state = .failed
-                fail("The lobby said: \((error as? LobbyError)?.description ?? error.localizedDescription)", tailscale: false)
+                let said = (error as? LobbyError)?.description ?? error.localizedDescription
+                fail("The lobby said: \(said)", tailscale: false)
+                // A refused name will not work by retrying: offer another one.
+                if error is LobbyError {
+                    offerChangeName = true
+                    suggestedName = LaunchFlow.existingName(in: said)
+                }
                 return
             }
         }
@@ -141,9 +197,20 @@ final class LaunchFlow {
         if let me { app.enterLobby(me: me) }
     }
 
+    /// "Your Tailscale login already has the name 'x'. ..." gives x.
+    nonisolated static func existingName(in refusal: String) -> String? {
+        guard let r = refusal.range(of: "already has the name '") else { return nil }
+        let rest = refusal[r.upperBound...]
+        guard let end = rest.firstIndex(of: "'") else { return nil }
+        let n = String(rest[..<end])
+        return LocalLobby.validName(n) ? n : nil
+    }
+
     private func fail(_ text: String, tailscale: Bool) {
         failure = text
         offerTailscale = tailscale
+        offerChangeName = false
+        suggestedName = nil
         running = false
         AppLog.write("launch: \(text)")
     }

@@ -33,6 +33,14 @@ final class FakeLobby: @unchecked Sendable {
     /// Drops every client, as a lobby restart would.
     func dropAll() { queue.sync { clients.forEach { $0.cancel() }; clients = [] } }
 
+    /// As the lobby does when another device of the login signs in with the name.
+    func signedInElsewhere(_ device: String) {
+        queue.sync {
+            for c in clients { sendAndClose(c, "SERVERMSG Signed in on \(device)") }
+            clients = []
+        }
+    }
+
     private func accept(_ c: NWConnection) {
         clients.append(c)
         c.start(queue: queue)
@@ -56,6 +64,11 @@ final class FakeLobby: @unchecked Sendable {
 
     private func send(_ c: NWConnection, _ lines: String...) {
         for l in lines { c.send(content: Data((l + "\n").utf8), completion: .idempotent) }
+    }
+
+    /// As twisted's loseConnection: the line goes out, then the connection closes.
+    private func sendAndClose(_ c: NWConnection, _ line: String) {
+        c.send(content: Data((line + "\n").utf8), completion: .contentProcessed { _ in c.cancel() })
     }
 
     private func answer(_ c: NWConnection, _ line: String) {
@@ -107,6 +120,9 @@ final class FakeLobby: @unchecked Sendable {
         case "SAY":
             let (ch, text) = SpringLobby.split(rest)
             send(c, "SAID \(ch) \(name) \(text)")
+        case "RENAMEACCOUNT":
+            if rest == "pcfriend" { send(c, "SERVERMSG Failed to rename to <pcfriend>: Username already exists."); break }
+            sendAndClose(c, "SERVERMSG Your account has been renamed to <\(rest)>. Reconnect with the new username (you will now be automatically disconnected).")
         default: break
         }
     }
@@ -284,6 +300,44 @@ final class SpringLobbyTests: XCTestCase {
 
         try await l.leaveBattle()
         await l.signOut()
+    }
+
+    func testSignedInElsewhereStopsReconnecting() async throws {
+        let (f, l) = try fake()
+        let log = Log(l.events())
+        _ = try await l.signIn(name: "kestrel", password: "")
+        f.signedInElsewhere("iphone-4")
+        let e = await log.wait { if case .signedInElsewhere = $0 { return true }; return false }
+        guard case .signedInElsewhere(let device)? = e else { return XCTFail("no signedInElsewhere") }
+        XCTAssertEqual(device, "iphone-4")
+        // No sign-in again by itself.
+        try await Task.sleep(nanoseconds: 2_500_000_000)
+        XCTAssertEqual(f.lines().filter { $0.hasPrefix("LOGIN ") }.count, 1)
+        // Sign in here takes it back.
+        _ = try await l.signIn(name: "kestrel", password: "")
+        XCTAssertEqual(f.lines().filter { $0.hasPrefix("LOGIN ") }.count, 2)
+        await l.signOut()
+    }
+
+    func testRename() async throws {
+        let (f, l) = try fake()
+        _ = try await l.signIn(name: "kestrel", password: "")
+        do { _ = try await l.rename(to: "pcfriend"); XCTFail() } catch {
+            XCTAssertEqual(error as? LobbyError, .refused("The name 'pcfriend' is taken"))
+        }
+        do { _ = try await l.rename(to: "x-y"); XCTFail() } catch { XCTAssertEqual(error as? LobbyError, .badName) }
+        let u = try await l.rename(to: "kestrel_new")
+        XCTAssertEqual(u.name, "kestrel_new")
+        XCTAssertEqual(f.lines().filter { $0.hasPrefix("LOGIN ") }.map { $0.split(separator: " ")[1] }, ["kestrel", "kestrel_new"])
+        await l.signOut()
+    }
+
+    func testNameRule() {
+        XCTAssertTrue(LocalLobby.validName("kestrel"))
+        XCTAssertTrue(LocalLobby.validName("[TAG]pilot_2"))
+        XCTAssertFalse(LocalLobby.validName("mx"))
+        XCTAssertFalse(LocalLobby.validName("pilot-k"))
+        XCTAssertFalse(LocalLobby.validName(String(repeating: "a", count: 21)))
     }
 
     func testReconnects() async throws {

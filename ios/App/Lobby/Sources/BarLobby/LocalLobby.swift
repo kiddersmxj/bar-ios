@@ -148,11 +148,14 @@ public actor LocalLobby: LobbyService {
         hub.send(.connection(.signedOut))
     }
 
-    /// The start script's rule for a player name.
+    /// The lobby server's rule for a name (uberserver): 3 to 20 of letters, digits, [ ] _.
     public static func validName(_ name: String) -> Bool {
-        !name.isEmpty && name.count <= 32
-            && name.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "_-[]".contains($0)) }
+        (3...20).contains(name.count)
+            && name.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "_[]".contains($0)) }
     }
+
+    /// The rule as a line for the name box.
+    public static let nameRule = "3 to 20 letters, digits, _ [ ]"
 
     // MARK: Battles
 
