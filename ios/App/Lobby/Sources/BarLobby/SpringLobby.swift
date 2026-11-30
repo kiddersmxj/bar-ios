@@ -719,6 +719,10 @@ public actor SpringLobby: LobbyService {
             peopleChanged()
         case "REMOVEUSER":
             users[rest] = nil
+            // Forget the status too: a bot that comes back (bar-room restarted) gets
+            // ADDUSER before its CLIENTSTATUS, and only a status change sends the people
+            // list again. With the old status kept it stayed counted as a person.
+            rawStatus[rest] = nil
             if loginDone, friendList[rest] != nil { hub.send(.friends(friendsSorted())) }
             peopleChanged()
         case "CLIENTSTATUS":

@@ -41,6 +41,11 @@ final class FakeLobby: @unchecked Sendable {
         }
     }
 
+    /// Sends lines to every client, as the lobby does when others come and go.
+    func push(_ lines: String...) {
+        queue.sync { for c in clients { for l in lines { send(c, l) } } }
+    }
+
     private func accept(_ c: NWConnection) {
         clients.append(c)
         c.start(queue: queue)
@@ -219,6 +224,19 @@ final class SpringLobbyTests: XCTestCase {
             }
             return nil
         }
+    }
+
+    /// The room bot reconnecting (bar-room restarted) is still a bot, not a person online.
+    func testBotThatComesBackIsNotAPerson() async throws {
+        let (f, l) = try fake()
+        let log = Log(l.events())
+        _ = try await l.signIn(name: "kestrel", password: "")
+        _ = await log.wait { if case .people = $0 { return true }; return false }
+        f.push("REMOVEUSER barhost", "ADDUSER barhost ?? 1 bar-room 0.1", "CLIENTSTATUS barhost 64")
+        _ = await log.wait { if case .people(let p) = $0 { return p.contains { $0.name == "barhost" } }; return false }
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        let last = log.all.compactMap { e -> [User]? in if case .people(let p) = e { return p }; return nil }.last
+        XCTAssertEqual(last?.filter(\.online).map(\.name), ["kestrel", "pcfriend"])
     }
 
     func testAgainstFakeRoom() async throws {

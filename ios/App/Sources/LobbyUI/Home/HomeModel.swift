@@ -155,7 +155,8 @@ final class HomeModel {
     var serverLine: String {
         switch connection {
         case .online:
-            let n = people.filter(\.online).count
+            // People only: bots (the room bots) are not players online.
+            let n = people.filter { $0.online && !$0.isBot }.count
             return n > 0 ? "\(env.serverName), \(n) online" : env.serverName
         case .connecting: return "Connecting to \(env.serverName)"
         case .signedOut: return "Signed out"
