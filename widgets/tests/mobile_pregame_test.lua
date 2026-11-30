@@ -85,6 +85,11 @@ function widget:Update(dt)
 		check("grid shows in the pregame", st and st.visible, st and tostring(st.visible))
 		local start = UnitDefs[Spring.GetTeamRulesParam(myTeam, "startUnit") or -1]
 		windName = start and (start.name:find("^cor") and "corwin" or "armwin")
+		if windName and Spring.GetTeamRulesParam(myTeam, "unitdef_blocked_" .. UnitDefNames[windName].id) then
+			-- BAR blocks wind on a windless map (Red Comet) and the grid dims it: use solar
+			check("blocked wind dimmed in the pregame grid", not (st and st.enabled or {})[UnitDefNames[windName].id])
+			windName = windName:gsub("win$", "solar")
+		end
 		local fx, fy
 		if mb then
 			fx, fy = mb.where("cell", windName)
