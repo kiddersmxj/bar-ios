@@ -92,17 +92,21 @@ struct EngineLaunch {
     var host: String
     var port: Int
     var playerName: String
+    /// The lobby's script password for this player; nil when joining a host directly.
+    var scriptPassword: String? = nil
 
-    /// Client script, as `bar-script client` prints it (docs/server.md).
+    /// Client script, as `bar-script client` prints it (docs/server.md), with the
+    /// lobby's password when there is one (docs/lobby-protocol.md, Start and the game).
     var startScript: String {
-        """
+        let pw = scriptPassword.map { "\tMyPasswd=\($0);\n" } ?? ""
+        return """
         [GAME]
         {
         \tHostIP=\(host);
         \tHostPort=\(port);
         \tIsHost=0;
         \tMyPlayerName=\(playerName);
-        }
+        \(pw)}
 
         """
     }

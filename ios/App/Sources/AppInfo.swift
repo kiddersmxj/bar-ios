@@ -112,11 +112,23 @@ enum Settings {
     }
     /// Test hook: join with the remembered settings as soon as the join screen shows.
     static var autoJoin: Bool { d.bool(forKey: "BarAutoJoin") }
-    /// The lobby backend that takes this phone's push token (Push.swift). None yet: the
-    /// lobby is still being designed, so only `-BarLobbyURL <url>` sets it.
+    /// Where this phone's push token goes (Push.swift): the content server, which takes
+    /// `POST v1/push-token` for the lobby's invites (docs/ios-app.md). `-BarLobbyURL ""`
+    /// turns it off.
     static var lobbyURL: URL? {
-        d.string(forKey: "BarLobbyURL").flatMap { $0.isEmpty ? nil : URL(string: $0) }
+        guard let v = d.string(forKey: "BarLobbyURL") else { return contentURL.deletingLastPathComponent() }
+        return v.isEmpty ? nil : URL(string: v)
     }
+    /// The lobby server (Spring protocol, docs/lobby-protocol.md).
+    static var lobbyHost: String {
+        d.string(forKey: "BarLobbyHost").flatMap { $0.isEmpty ? nil : $0 } ?? "lobby.example.invalid"
+    }
+    static var lobbyPort: Int {
+        let p = d.integer(forKey: "BarLobbyPort"); return (1...65535).contains(p) ? p : 8200
+    }
+    /// Debug switch: the in-memory lobby with made-up players instead of the real one
+    /// (`-BarLocalLobby YES`).
+    static var useLocalLobby: Bool { d.bool(forKey: "BarLocalLobby") }
 }
 
 /// A small log of the app's own events, next to the engine's infolog.txt.
