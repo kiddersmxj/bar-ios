@@ -112,6 +112,11 @@ enum Settings {
     }
     /// Test hook: join with the remembered settings as soon as the join screen shows.
     static var autoJoin: Bool { d.bool(forKey: "BarAutoJoin") }
+    /// The lobby backend that takes this phone's push token (Push.swift). None yet: the
+    /// lobby is still being designed, so only `-BarLobbyURL <url>` sets it.
+    static var lobbyURL: URL? {
+        d.string(forKey: "BarLobbyURL").flatMap { $0.isEmpty ? nil : URL(string: $0) }
+    }
 }
 
 /// A small log of the app's own events, next to the engine's infolog.txt.

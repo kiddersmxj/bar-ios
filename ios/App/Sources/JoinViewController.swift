@@ -9,6 +9,8 @@ final class JoinViewController: LandscapeViewController, UITextFieldDelegate {
     private let nameField = UITextField()
     private let joinButton = UIButton(type: .system)
     private let errorLabel = UILabel()
+    /// "Invite from max": shown when a tapped invite filled in the host and port.
+    private let inviteLabel = UILabel()
     /// Graphics quality: Auto (the tier the app picks, named in the title), Low, Medium, High.
     private let qualityControl = UISegmentedControl()
     /// Set when this screen follows a game: the engine's exit code.
@@ -70,7 +72,12 @@ final class JoinViewController: LandscapeViewController, UITextFieldDelegate {
                 + (ended.map { $0 == 0 ? "" : " Engine exit code \($0)." } ?? "")
         }
 
-        let stack = UIStackView(arrangedSubviews: [title, info, hostRow, nameField, qualityRow, joinButton, errorLabel, warning])
+        inviteLabel.font = .systemFont(ofSize: 15, weight: .semibold)
+        inviteLabel.textColor = .systemGreen
+        inviteLabel.textAlignment = .center
+        inviteLabel.isHidden = true
+
+        let stack = UIStackView(arrangedSubviews: [title, inviteLabel, info, hostRow, nameField, qualityRow, joinButton, errorLabel, warning])
         stack.axis = .vertical
         stack.alignment = .center
         stack.spacing = 12
@@ -83,6 +90,26 @@ final class JoinViewController: LandscapeViewController, UITextFieldDelegate {
             warning.widthAnchor.constraint(lessThanOrEqualToConstant: 520),
         ])
         view.addGestureRecognizer(UITapGestureRecognizer(target: view, action: #selector(UIView.endEditing(_:))))
+        NotificationCenter.default.addObserver(self, selector: #selector(applyInvite),
+                                               name: Push.inviteArrived, object: nil)
+        applyInvite()
+    }
+
+    /// A tapped invite fills in its host and port. The player still taps Join. After a
+    /// game the engine cannot start again in this process, so the invite stays pending
+    /// for the next launch and the screen says so.
+    @objc private func applyInvite() {
+        guard let invite = Invite.pending else { return }
+        inviteLabel.isHidden = false
+        if EngineHost.shared.started {
+            inviteLabel.text = "Invite from \(invite.from). Close BAR and open it again to join."
+            return
+        }
+        hostField.text = invite.host
+        portField.text = String(invite.port)
+        inviteLabel.text = "Invite from \(invite.from), room \(invite.room). Tap Join."
+        errorLabel.text = nil
+        Invite.pending = nil
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -115,6 +142,7 @@ final class JoinViewController: LandscapeViewController, UITextFieldDelegate {
         Settings.host = host
         Settings.port = port
         Settings.playerName = name
+        Push.shared.sendToLobby()
         let q = qualityControl.selectedSegmentIndex
         Quality.choice = q > 0 ? QualityTier.allCases[q - 1] : nil
         swap(to: GameViewController(launch: EngineLaunch(host: host, port: port, playerName: name)))

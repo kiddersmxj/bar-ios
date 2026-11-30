@@ -25,7 +25,18 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         }
         AppLog.write("build \(AppInfo.buildStamp), executable \(AppInfo.executableUUID())")
         AppLog.write("launch, available memory \(AppInfo.availableMemoryMB()) MB")
+        Push.shared.start()
         return true
+    }
+
+    func application(_ application: UIApplication,
+                     didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        Push.shared.registered(deviceToken)
+    }
+
+    func application(_ application: UIApplication,
+                     didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        Push.shared.failed(error)
     }
 
     func application(_ application: UIApplication,

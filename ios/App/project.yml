@@ -59,6 +59,9 @@ targets:
       properties:
         com.apple.developer.kernel.increased-memory-limit: true
         com.apple.developer.kernel.extended-virtual-addressing: true
+        # Game invites (docs/ios-app.md, Push notifications). sign.sh signs device
+        # builds with whatever the profile says: development, or production for ad hoc.
+        aps-environment: development
     postBuildScripts:
       - name: Copy engine base content
         basedOnDependencyAnalysis: false
