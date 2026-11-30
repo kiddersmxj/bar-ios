@@ -1182,6 +1182,9 @@ function widget:Initialize()
 			applyShift()
 		end,
 		reset = queueReset,
+		-- "First" from More: the next order or placement goes to the front of the queue
+		first = function() return arm.first end,
+		clearFirst = function() arm.first = false end,
 	}
 
 	WG.mobileOrders = {
