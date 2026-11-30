@@ -1,0 +1,449 @@
+--- a/rts/Lua/LuaVAOImpl.cpp
++++ b/rts/Lua/LuaVAOImpl.cpp
+@@ -12,6 +12,7 @@
+ #include "Rendering/GL/VBO.h"
+ #include "Rendering/GL/VAO.h"
+ #include "Rendering/Models/3DModel.hpp"
++#include "Rendering/Models/3DModelVAO.hpp"
+ #include "LuaVBOImpl.h"
+ 
+ #include "LuaUtils.h"
+@@ -140,6 +141,7 @@
+ 
+ 	S3DModel* model = obj->model;
+ 	assert(model);
++	WantModelOnGPU(model); // mem-0016: count 0 until it is in the GPU buffers
+ 	return SIndexAndCount(model->indxStart, model->indxCount);
+ }
+ 
+--- a/rts/Rendering/Env/Particles/Classes/FlyingPiece.cpp
++++ b/rts/Rendering/Env/Particles/Classes/FlyingPiece.cpp
+@@ -229,6 +229,10 @@
+ 	RECOIL_DETAILED_TRACY_ZONE;
+ 	CheckDrawStateChange(prev);
+ 
++	// mem-0016: a piece of a model not in the GPU buffers yet has no indices to draw
++	if (piece->indxCount == 0)
++		return;
++
+ 	const float3 dragFactors = GetDragFactors(); // speedDrag, gravityDrag, interAge
+ 
+ 	for (auto& cp: splitterParts) {
+--- a/rts/Rendering/Env/Particles/ProjectileDrawer.cpp
++++ b/rts/Rendering/Env/Particles/ProjectileDrawer.cpp
+@@ -20,6 +20,7 @@
+ #include "Rendering/GL/SubState.h"
+ #include "Rendering/GL/RenderBuffers.h"
+ #include "Rendering/Models/3DModelPiece.hpp"
++#include "Rendering/Models/3DModelVAO.hpp"
+ #include "Rendering/Shaders/Shader.h"
+ #include "Rendering/Textures/ColorMap.h"
+ #include "Rendering/Textures/TextureAtlas.h"
+@@ -1407,8 +1408,10 @@
+ 		renderProjectiles.push_back(const_cast<CProjectile*>(p));
+ 	}
+ 
+-	if (p->model != nullptr)
++	if (p->model != nullptr) {
++		WantModelOnGPU(p->model); // mem-0016
+ 		modelRenderers[MDL_TYPE(p)].AddObject(p);
++	}
+ }
+ 
+ void CProjectileDrawer::RenderProjectileDestroyed(const CProjectile* p)
+--- a/rts/Rendering/Features/FeatureDrawerData.cpp
++++ b/rts/Rendering/Features/FeatureDrawerData.cpp
+@@ -10,6 +10,7 @@
+ #include "Rendering/LuaObjectDrawer.h"
+ #include "Rendering/ShadowHandler.h"
+ #include "Rendering/Common/ModelDrawerHelpers.h"
++#include "Rendering/Models/3DModelVAO.hpp"
+ 
+ #include "System/Misc/TracyDefs.h"
+ 
+@@ -41,6 +42,7 @@
+ 		feature->def->drawType != DRAWTYPE_MODEL ||
+ 		std::find(unsortedObjects.begin(), unsortedObjects.end(), feature) != unsortedObjects.end()
+ 	);
++	WantModelOnGPU(feature->model); // mem-0016: in the GPU buffers before its first frame
+ }
+ 
+ void CFeatureDrawerData::RenderFeatureDestroyed(const CFeature* feature)
+--- a/rts/Rendering/Models/3DModelPiece.cpp
++++ b/rts/Rendering/Models/3DModelPiece.cpp
+@@ -252,8 +252,10 @@
+ void S3DModelPiece::DrawElements(GLuint prim) const
+ {
+ 	RECOIL_DETAILED_TRACY_ZONE;
+-	if (indxCount == 0)
++	if (indxCount == 0) {
++		WantModelOnGPU(model); // mem-0016: not in the GPU buffers yet
+ 		return;
++	}
+ 	assert(indxCount != ~0u);
+ 
+ 	S3DModelVAO::GetInstance().DrawElements(prim, indxStart, indxCount);
+--- a/rts/Rendering/Models/3DModelVAO.cpp
++++ b/rts/Rendering/Models/3DModelVAO.cpp
+@@ -8,6 +8,7 @@
+ #include "3DModel.hpp"
+ #include "3DModelPiece.hpp"
+ #include "IModelParser.h"
++#include "System/Config/ConfigHandler.h"
+ #include "Rendering/ModelsDataUploader.h"
+ #include "Sim/Units/Unit.h"
+ #include "Sim/Units/UnitDef.h"
+@@ -63,8 +64,12 @@
+ S3DModelVAO::S3DModelVAO()
+ {
+ 	RECOIL_DETAILED_TRACY_ZONE;
+-	vertData.reserve(VERT_SIZE0);
+-	indxData.reserve(INDX_SIZE0);
++	lazyGPU = configHandler->GetBool("ModelsToGPUOnFirstDraw");
++	// mem-0016: with lazyGPU the CPU vectors hold one model at a time
++	if (!lazyGPU) {
++		vertData.reserve(VERT_SIZE0);
++		indxData.reserve(INDX_SIZE0);
++	}
+ 
+ 	vertVBO = VBO{ GL_ARRAY_BUFFER        , false };
+ 	indxVBO = VBO{ GL_ELEMENT_ARRAY_BUFFER, false };
+@@ -189,6 +194,38 @@
+ 	glBindBuffer(GL_COPY_READ_BUFFER, 0);
+ 	glBindBuffer(GL_COPY_WRITE_BUFFER, 0);
+ 	glDeleteBuffers(1, &tmp);
++}
++
++CONFIG(bool, ModelsToGPUOnFirstDraw).defaultValue(false).description("Put a model's vertices and indices in the GPU buffers when it is first drawn, read again from its file, instead of every loaded model at load. Models a game never shows take no GPU memory. For low memory devices.");
++
++void S3DModelVAO::WantOnGPU(const S3DModel* model)
++{
++	if (model == nullptr || model->id < 0)
++		return;
++	if (static_cast<size_t>(model->id) >= gpuState.size())
++		gpuState.resize(model->id + 1, lazyGPU ? 0 : 2);
++	if (gpuState[model->id] != 0)
++		return;
++	gpuState[model->id] = 1;
++	wantedOnGPU.push_back(model);
++}
++
++void S3DModelVAO::SetOnGPU(const S3DModel* model)
++{
++	if (model == nullptr || model->id < 0)
++		return;
++	if (static_cast<size_t>(model->id) >= gpuState.size())
++		gpuState.resize(model->id + 1, lazyGPU ? 0 : 2);
++	gpuState[model->id] = 2;
++}
++
++void WantModelOnGPU(const S3DModel* model)
++{
++	if (!S3DModelVAO::IsValid())
++		return;
++	auto& inst = S3DModelVAO::GetInstance();
++	if (inst.LazyGPU())
++		inst.WantOnGPU(model);
+ }
+ 
+ void S3DModelVAO::UploadVBOs(bool deferAppend)
+@@ -199,16 +236,33 @@
+ 		return;
+ 	}
+ 	uploadPending = false;
++	// mem-0016: nothing to upload at first use (CModelLoader::Upload); UploadWanted does it
++	if (lazyGPU && deferAppend)
++		return;
+ 	static constexpr size_t MEM_STEP = 8 * 1024 * 1024;
+ 	bool reinitVAO = (vao.GetIdRaw() == 0);
+ 
++	// mem-0016: the buffers get storage once, small, and from then on only grow keeping
++	// their GL names (BAR's Lua VAOs hold the names they were given at start)
++	static constexpr size_t LAZY_VERT_SIZE0 = 1 << 18;
++	static constexpr size_t LAZY_INDX_SIZE0 = LAZY_VERT_SIZE0 * 4;
++	if (lazyGPU && vertVBO.GetSize() == 0) {
++		vertVBO.Bind();
++		vertVBO.New(LAZY_VERT_SIZE0 * sizeof(SVertexData), GL_STATIC_DRAW);
++		vertVBO.Unbind();
++		indxVBO.Bind();
++		indxVBO.New(LAZY_INDX_SIZE0 * sizeof(uint32_t), GL_STATIC_DRAW);
++		indxVBO.Unbind();
++		reinitVAO = true;
++	}
++
+ 	if (vertData.size() > vertUploadIndex) {
+-		if (vertBase > 0)
++		if (vertBase > 0 && !lazyGPU)
+ 			LOG("[S3DModelVAO::%s] a model loaded after the preload: %u vertices behind %u", __func__, static_cast<unsigned>(vertData.size() - vertUploadIndex), static_cast<unsigned>(vertBase));
+ 		vertVBO.Bind();
+-		const size_t reqSize = AlignUp(std::max(vertBase + vertData.size(), S3DModelVAO::VERT_SIZE0) * sizeof(SVertexData), MEM_STEP);
++		const size_t reqSize = AlignUp(std::max(vertBase + vertData.size(), lazyGPU ? LAZY_VERT_SIZE0 : S3DModelVAO::VERT_SIZE0) * sizeof(SVertexData), MEM_STEP);
+ 		reinitVAO |= (reqSize > vertVBO.GetSize());
+-		if (vertBase > 0)
++		if (vertBase > 0 || lazyGPU)
+ 			GrowKeepingName(vertVBO, reqSize);
+ 		else
+ 			vertVBO.Resize(reqSize, GL_STATIC_DRAW); //noop if size hasn't changed, will copy data if changed
+@@ -220,9 +274,9 @@
+ 
+ 	if (indxData.size() > indxUploadIndex) {
+ 		indxVBO.Bind();
+-		const size_t reqSize = AlignUp(std::max(indxBase + indxData.size(), S3DModelVAO::INDX_SIZE0) * sizeof(   uint32_t), MEM_STEP);
++		const size_t reqSize = AlignUp(std::max(indxBase + indxData.size(), lazyGPU ? LAZY_INDX_SIZE0 : S3DModelVAO::INDX_SIZE0) * sizeof(   uint32_t), MEM_STEP);
+ 		reinitVAO |= (reqSize > indxVBO.GetSize());
+-		if (indxBase > 0)
++		if (indxBase > 0 || lazyGPU)
+ 			GrowKeepingName(indxVBO, reqSize);
+ 		else
+ 			indxVBO.Resize(reqSize, GL_STATIC_DRAW); //noop if size hasn't changed, will copy data if changed
+@@ -382,6 +436,7 @@
+ 	RECOIL_DETAILED_TRACY_ZONE;
+ 	assert(model);
+ 
++	WantModelOnGPU(model); // mem-0016
+ 	return AddToSubmissionImpl(model, model->indxStart, model->indxCount, paletteIndex);
+ }
+ 
+@@ -393,6 +448,7 @@
+ 	const S3DModel* model = unit->model;
+ 	assert(model);
+ 
++	WantModelOnGPU(model); // mem-0016
+ 	return AddToSubmissionImpl(unit, model->indxStart, model->indxCount, unit->paletteIndex);
+ }
+ 
+@@ -404,6 +460,7 @@
+ 	const S3DModel* model = feature->model;
+ 	assert(model);
+ 
++	WantModelOnGPU(model); // mem-0016
+ 	return AddToSubmissionImpl(feature, model->indxStart, model->indxCount, feature->paletteIndex);
+ }
+ 
+@@ -415,6 +472,7 @@
+ 	const S3DModel* model = unitDef->model;
+ 	assert(model);
+ 
++	WantModelOnGPU(model); // mem-0016
+ 	return AddToSubmissionImpl(unitDef, model->indxStart, model->indxCount, paletteIndex);
+ }
+ 
+@@ -543,6 +601,7 @@
+ {
+ 	RECOIL_DETAILED_TRACY_ZONE;
+ 	assert(model);
++	WantModelOnGPU(model); // mem-0016
+ 	return SubmitImmediatelyImpl(model, model->indxStart, model->indxCount, paletteIndex, mode, bindUnbind);
+ }
+ 
+@@ -554,6 +613,7 @@
+ 	const S3DModel* model = unit->model;
+ 	assert(model);
+ 
++	WantModelOnGPU(model); // mem-0016
+ 	return SubmitImmediatelyImpl(unit, model->indxStart, model->indxCount, unit->paletteIndex, mode, bindUnbind);
+ }
+ 
+@@ -565,6 +625,7 @@
+ 	const S3DModel* model = feature->model;
+ 	assert(model);
+ 
++	WantModelOnGPU(model); // mem-0016
+ 	return SubmitImmediatelyImpl(feature, model->indxStart, model->indxCount, feature->paletteIndex, mode, bindUnbind);
+ }
+ 
+@@ -576,5 +637,6 @@
+ 	const S3DModel* model = unitDef->model;
+ 	assert(model);
+ 
++	WantModelOnGPU(model); // mem-0016
+ 	return SubmitImmediatelyImpl(unitDef, model->indxStart, model->indxCount, static_cast<uint16_t>(teamID), mode, bindUnbind);
+ }
+--- a/rts/Rendering/Models/3DModelVAO.hpp
++++ b/rts/Rendering/Models/3DModelVAO.hpp
+@@ -18,6 +18,10 @@
+ 
+ struct SDrawElementsIndirectCommand;
+ 
++// mem-0016: ask for a model to be put in the GPU buffers before the next frame (no-op
++// without ModelsToGPUOnFirstDraw, or when it is there already)
++void WantModelOnGPU(const S3DModel* model);
++
+ struct SIndexAndCount {
+ 	SIndexAndCount() = default;
+ 	SIndexAndCount(uint32_t index_, uint32_t count_)
+@@ -90,6 +94,13 @@
+ 
+ 	auto GetVertElemCount() const { return vertUploadSize; }
+ 	auto GetIndxElemCount() const { return indxUploadSize; }
++
++	// mem-0016 (BAR Mobile, ModelsToGPUOnFirstDraw): models reach the GPU buffers when
++	// first drawn, not when loaded. Until then their pieces draw nothing (index count 0).
++	bool LazyGPU() const { return lazyGPU; }
++	void WantOnGPU(const S3DModel* model);
++	void SetOnGPU(const S3DModel* model);
++	void TakeWanted(std::vector<const S3DModel*>& out) { out.swap(wantedOnGPU); wantedOnGPU.clear(); }
+ private:
+ 	template<typename TObj>
+ 	bool SubmitImmediatelyImpl(
+@@ -136,6 +147,11 @@
+ 	// loaded after that are placed behind them (BAR Mobile, PreloadBuildableModelsOnly)
+ 	size_t vertBase = 0;
+ 	size_t indxBase = 0;
++
++	// mem-0016: per model id, 0 not on the GPU, 1 wanted, 2 on the GPU
++	bool lazyGPU = false;
++	std::vector<uint8_t> gpuState;
++	std::vector<const S3DModel*> wantedOnGPU;
+ 	bool uploadPending = false;
+ 
+ 	std::vector<SVertexData> vertData;
+--- a/rts/Rendering/Models/IModelParser.cpp
++++ b/rts/Rendering/Models/IModelParser.cpp
+@@ -37,6 +37,7 @@
+ #endif
+ 
+ #include "System/Misc/TracyDefs.h"
++#include "System/Misc/SpringTime.h"
+ 
+ 
+ CModelLoader modelLoader;
+@@ -453,13 +454,95 @@
+ 	{
+ 		auto lock = CModelsLock::GetScopedLock(); // working with S3DModelVAO needs locking
+ 		auto& inst = S3DModelVAO::GetInstance();
+-		inst.ProcessVertices(model);
+-		inst.ProcessIndicies(model);
++		if (inst.LazyGPU()) {
++			// mem-0016: nothing in the GPU buffers until first drawn (UploadWanted); the
++			// pieces draw nothing until then
++			model->indxStart = 0;
++			model->indxCount = 0;
++			for (auto* p : model->pieceObjects) {
++				p->indxStart = 0;
++				p->indxCount = 0;
++			}
++		} else {
++			inst.ProcessVertices(model);
++			inst.ProcessIndicies(model);
++		}
+ 		model->loadStatus = S3DModel::LoadStatus::LOADED;
+ 	}
+ 	cv.notify_all();
+ }
+ 
++void CModelLoader::UploadWanted()
++{
++	RECOIL_DETAILED_TRACY_ZONE;
++	if (!S3DModelVAO::IsValid())
++		return;
++
++	auto& inst = S3DModelVAO::GetInstance();
++	if (!inst.LazyGPU())
++		return;
++
++	std::vector<const S3DModel*> wanted;
++	inst.TakeWanted(wanted);
++	if (wanted.empty())
++		return;
++
++	const auto t0 = spring_gettime();
++	const size_t verts0 = inst.GetVertElemCount();
++	const size_t indxs0 = inst.GetIndxElemCount();
++
++	for (const S3DModel* cm : wanted) {
++		S3DModel* model = const_cast<S3DModel*>(cm);
++		if (model->loadStatus != S3DModel::LoadStatus::LOADED || model->name.empty()) {
++			inst.SetOnGPU(model);
++			continue;
++		}
++
++		// the same steps as the load (FillModel, PostProcessGeometry) on a copy read again
++		// from the file; the pieces come in the same order, so their offsets carry over
++		S3DModel tmp;
++		tmp.loadStatus = S3DModel::LoadStatus::LOADING;
++		ParseModel(tmp, model->name, model->name);
++
++		if (tmp.pieceObjects.size() == model->pieceObjects.size()) {
++			for (size_t i = 0; i < tmp.pieceObjects.size(); ++i) {
++				tmp.pieceObjects[i]->PostProcessGeometry(static_cast<uint32_t>(i));
++				tmp.pieceObjects[i]->CreateShatterPieces();
++			}
++			{
++				auto lock = CModelsLock::GetScopedLock();
++				inst.ProcessVertices(&tmp);
++				inst.ProcessIndicies(&tmp);
++			}
++			inst.UploadVBOs();
++
++			model->indxStart = tmp.indxStart;
++			model->indxCount = tmp.indxCount;
++			for (size_t i = 0; i < tmp.pieceObjects.size(); ++i) {
++				S3DModelPiece* dst = model->pieceObjects[i];
++				const S3DModelPiece* src = tmp.pieceObjects[i];
++				dst->vertIndex = src->vertIndex;
++				dst->indxStart = src->indxStart;
++				dst->indxCount = src->indxCount;
++				dst->shatterParts = src->shatterParts; // index ranges of the shatter indices just uploaded
++			}
++		} else {
++			LOG_L(L_WARNING, "[CModelLoader::%s] %s read again has %u pieces, not %u; not drawn", __func__, model->name.c_str(), static_cast<unsigned>(tmp.pieceObjects.size()), static_cast<unsigned>(model->pieceObjects.size()));
++		}
++
++		for (auto* p : tmp.pieceObjects) {
++			p->ReleaseShatterIndices();
++			p->ReleaseGeometry();
++		}
++		inst.SetOnGPU(model);
++	}
++
++	LOG("[CModelLoader::%s] %u models to the GPU on first draw in %.1f ms: model buffers %u to %u vertices, %u to %u indices", __func__,
++		static_cast<unsigned>(wanted.size()), (spring_gettime() - t0).toMilliSecsf(),
++		static_cast<unsigned>(verts0), static_cast<unsigned>(inst.GetVertElemCount()),
++		static_cast<unsigned>(indxs0), static_cast<unsigned>(inst.GetIndxElemCount()));
++}
++
+ CONFIG(bool, ReleaseModelGeometry).defaultValue(false).description("Free each model piece's CPU vertices and indices once the model is in the GPU buffers, keeping the two vertices the simulation reads (piece emit position and direction). For low memory devices.");
+ 
+ // With every model preloaded and in the GPU buffers, free the CPU geometry of all of
+--- a/rts/Rendering/Models/IModelParser.h
++++ b/rts/Rendering/Models/IModelParser.h
+@@ -36,6 +36,9 @@
+ 	void PreloadModel(const std::string& name);
+ 	void LogErrors();
+ 	void ReleaseGeometry();
++	// mem-0016 (ModelsToGPUOnFirstDraw): read the models asked for since the last call
++	// again from their files and put them in the GPU buffers; between frames only
++	void UploadWanted();
+ 
+ 	void DrainPreloadFutures(uint32_t numAllowed = 0);
+ 
+--- a/rts/Rendering/Units/UnitDrawerData.cpp
++++ b/rts/Rendering/Units/UnitDrawerData.cpp
+@@ -14,6 +14,7 @@
+ #include "Rendering/Common/ModelDrawerHelpers.h"
+ #include "Rendering/Units/UnitDrawer.h"
+ #include "Rendering/Models/IModelParser.h"
++#include "Rendering/Models/3DModelVAO.hpp"
+ #include "Rendering/LuaObjectDrawer.h"
+ #include "Rendering/IconHandler.h"
+ #include "Rendering/Textures/Bitmap.h"
+@@ -615,6 +616,7 @@
+ 	RECOIL_DETAILED_TRACY_ZONE;
+ 	assert(std::find(unsortedObjects.begin(), unsortedObjects.end(), unit) != unsortedObjects.end());
+ 	UpdateCurrentUnitIcon(unit);
++	WantModelOnGPU(GetUnitModel(unit)); // mem-0016: in the GPU buffers before its first frame
+ }
+ 
+ S3DModel* CUnitDrawerData::GetUnitModel(const CUnit* unit) const
+--- a/rts/Rendering/WorldDrawer.cpp
++++ b/rts/Rendering/WorldDrawer.cpp
+@@ -275,6 +275,8 @@
+ 
+ 	// models loaded during the load after the preload (PreloadBuildableModelsOnly)
+ 	S3DModelVAO::GetInstance().UploadPending();
++	// models first drawn since the last frame (mem-0016, ModelsToGPUOnFirstDraw)
++	modelLoader.UploadWanted();
+ 
+ 	LuaObjectDrawer::Update(numUpdates == 0);
+ 	readMap->UpdateDraw(numUpdates == 0);
