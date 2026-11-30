@@ -12,7 +12,16 @@ enum Lobby {
         cacheDir: AppPaths.writeDir.appendingPathComponent("lobby-cache", isDirectory: true))
 
     static let service: LobbyService = {
-        if Settings.useLocalLobby {
+        // Autojoin test launches (live-test.sh, device-test.sh, perf-run.sh) join a game
+        // host directly and need no lobby: they never sign in to the live one unless
+        // asked with -BarAllowLiveLobby YES, on the Simulator and on phones alike.
+        let autoJoinLocal = Settings.autoJoin && !Settings.allowLiveLobby
+            && Settings.isLiveLobby(Settings.lobbyHost, resolve: Settings.isSimulator)
+        if autoJoinLocal {
+            AppLog.write("LOBBY: autojoin test launch, the in-memory lobby instead of the live \(Settings.lobbyHost) (-BarAllowLiveLobby YES to sign in there)")
+        }
+        if Settings.useLocalLobby || autoJoinLocal {
+            if Settings.useLocalLobby { AppLog.write("LOBBY: the in-memory lobby (-BarLocalLobby YES)") }
             var o = LocalLobby.Options()
             o.launchHost = Settings.host
             o.launchPort = Settings.port
@@ -21,6 +30,15 @@ enum Lobby {
         var o = SpringLobby.Options()
         o.host = Settings.lobbyHost
         o.port = Settings.lobbyPort
+        if Settings.liveLobbyRefused {
+            // A name that never resolves (RFC 6761), so the app shows the lobby as
+            // unreachable and nothing is sent.
+            o.host = "live-lobby-refused.invalid"
+            AppLog.write("LOBBY REFUSED: \(Settings.lobbyHost):\(Settings.lobbyPort) is the LIVE lobby and this is a Simulator build. Pass -BarLobbyHost and -BarLobbyPort for a test lobby, or -BarAllowLiveLobby YES to use the live one on purpose")
+        } else {
+            let live = Settings.isLiveLobby(o.host, resolve: Settings.isSimulator)
+            AppLog.write("LOBBY: \(o.host):\(o.port) (\(live ? "LIVE lobby" : "not the live lobby")\(Settings.isSimulator ? ", Simulator" : ""))")
+        }
         o.agent = "BAR-iOS \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0")"
         // The sync bit: unsynced while the room's map is not on the phone.
         o.hasContent = { map, _ in MapFiles.shared.has(mapNamed: map) }

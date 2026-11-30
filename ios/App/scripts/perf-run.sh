@@ -17,6 +17,7 @@
 #   MVKPERF  1 (default): MoltenVK performance tracking, GPU time per frame in the report
 #   HUD      1: Metal performance HUD on screen (shows in the screenshots)
 #   TIMEOUT  wall clock limit in seconds (default 1500)
+#   LOBBY_ARGS  lobby for the app, plain words (default -BarLocalLobby YES)
 set -u
 NAME=${1:?usage: perf-run.sh NAME}
 BUNDLE=${BUNDLE:-com.example.bar}
@@ -54,6 +55,8 @@ ENVJSON="{\"MVK_CONFIG_LOG_LEVEL\":\"$([ "$MVKPERF" = 1 ] && echo 3 || echo 1)\"
 ENVJSON="$ENVJSON}"
 # Auto join needs a valid name even for a demo.
 ARGS=(-BarAutoJoin YES -BarAskNotifications NO -BarName armjoin)
+read -ra LOBBYARG <<< "${LOBBY_ARGS--BarLocalLobby YES}"
+ARGS+=(${LOBBYARG[@]+"${LOBBYARG[@]}"})
 if [ "$MODE" = demo ]; then ARGS+=(-BarDemo $DEMO); else ARGS+=(-BarHost $IP -BarPort "$PORT"); fi
 # Lines from the app's stdout and stderr, each led by the Mac's time (for the GPU figures).
 stamp() { perl -MTime::HiRes=time -ne 'BEGIN{$|=1} printf "%.2f %s", time, $_'; }

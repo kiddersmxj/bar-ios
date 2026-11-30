@@ -147,13 +147,64 @@ enum Settings {
     /// Where this phone's push token goes (Push.swift): the content server, which takes
     /// `POST v1/push-token` for the lobby's invites (docs/ios-app.md). `-BarLobbyURL ""`
     /// turns it off.
+    /// The Simulator sends no token to the live content server, whatever lobby it uses,
+    /// unless `-BarLobbyURL` names one or `-BarAllowLiveLobby YES` is given.
     static var lobbyURL: URL? {
-        guard let v = d.string(forKey: "BarLobbyURL") else { return contentURL.deletingLastPathComponent() }
+        guard let v = d.string(forKey: "BarLobbyURL") else {
+            return isSimulator && !allowLiveLobby ? nil : contentURL.deletingLastPathComponent()
+        }
         return v.isEmpty ? nil : URL(string: v)
     }
     /// The lobby server (Spring protocol, docs/lobby-protocol.md).
+    static let liveLobbyHost = "lobby.example.invalid"
     static var lobbyHost: String {
-        d.string(forKey: "BarLobbyHost").flatMap { $0.isEmpty ? nil : $0 } ?? "lobby.example.invalid"
+        d.string(forKey: "BarLobbyHost").flatMap { $0.isEmpty ? nil : $0 } ?? liveLobbyHost
+    }
+    /// Opt-in for a Simulator build to use the live lobby (`-BarAllowLiveLobby YES`).
+    static var allowLiveLobby: Bool { d.bool(forKey: "BarAllowLiveLobby") }
+    static var isSimulator: Bool {
+        #if targetEnvironment(simulator)
+        return true
+        #else
+        return false
+        #endif
+    }
+    /// True in the Simulator when the lobby host is the live one and there is no
+    /// opt-in. A test client that lost its launch arguments would otherwise register
+    /// test names on a real login in the live database (2026-11-30, operations.md).
+    /// Device builds never refuse.
+    static let liveLobbyRefused: Bool = {
+        guard isSimulator, !allowLiveLobby else { return false }
+        return isLiveLobby(lobbyHost)
+    }()
+
+    /// The live lobby by name (full or short) or, with `resolve`, by any address it
+    /// resolves to (a blocking lookup, so the device skips it).
+    static func isLiveLobby(_ host: String, resolve: Bool = true) -> Bool {
+        var h = host.lowercased()
+        if h.hasSuffix(".") { h.removeLast() }
+        if h == liveLobbyHost || h == "bar-lobby" || h.hasPrefix("bar-lobby.") { return true }
+        guard resolve else { return false }
+        let live = addresses(liveLobbyHost)
+        return !live.isDisjoint(with: addresses(h))
+    }
+
+    private static func addresses(_ host: String) -> Set<String> {
+        var hints = addrinfo()
+        hints.ai_socktype = SOCK_STREAM
+        var res: UnsafeMutablePointer<addrinfo>?
+        guard getaddrinfo(host, nil, &hints, &res) == 0, let first = res else { return [] }
+        defer { freeaddrinfo(first) }
+        var out = Set<String>()
+        var p: UnsafeMutablePointer<addrinfo>? = first
+        while let a = p {
+            var buf = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            if getnameinfo(a.pointee.ai_addr, a.pointee.ai_addrlen, &buf, socklen_t(buf.count), nil, 0, NI_NUMERICHOST) == 0 {
+                out.insert(String(cString: buf))
+            }
+            p = a.pointee.ai_next
+        }
+        return out
     }
     static var lobbyPort: Int {
         let p = d.integer(forKey: "BarLobbyPort"); return (1...65535).contains(p) ? p : 8200
