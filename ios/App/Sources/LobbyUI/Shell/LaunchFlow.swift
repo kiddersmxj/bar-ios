@@ -105,6 +105,8 @@ final class LaunchFlow {
         if server.state != .done {
             server.state = .working
             server.detail = Settings.contentURL.host ?? ""
+            // The social model listens from before sign-in, so it sees the first friends list.
+            app.social.start()
             do {
                 let name = Settings.playerName.isEmpty ? "player" : Settings.playerName
                 me = try await app.service.signIn(name: name, password: "")
@@ -121,7 +123,11 @@ final class LaunchFlow {
                 return
             }
         }
-        // 3. Game content.
+        // 3. Game content. Test hook: -BarSkipContent YES (lobby screenshots without 2 GB).
+        if UserDefaults.standard.bool(forKey: "BarSkipContent") {
+            content.state = .done
+            content.detail = "Skipped (test)"
+        }
         if content.state != .done {
             guard await sync() else { return }
         }
