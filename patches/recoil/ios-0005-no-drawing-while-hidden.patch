@@ -13,7 +13,7 @@
  
  #include <Rml/Backends/RmlUi_Backend.h>
  #include <RmlUi/Core.h>
-@@ -1456,6 +1462,29 @@
+@@ -1456,6 +1462,33 @@
  
  	SCOPED_SPECIAL_TIMER("Draw");
  	SCOPED_GL_DEBUGGROUP("Draw");
@@ -28,13 +28,17 @@
 +		LOG("[Game::%s] window hidden: engine paused at frame %d", __func__, gs->frameNum);
 +		for (bool shown = false; !shown; ) {
 +			spring_sleep(spring_msecs(50));
-+			Watchdog::ClearTimer(WDT_MAIN);
++			// every thread's timer, not only main's: the audio thread does not clear
++			// its own while the app is away, and a suspended app comes back with all
++			// of them stale (a hang report and stack dumps on each return)
++			Watchdog::ClearTimers(true);
 +
 +			SDL_Event evs[16];
 +			const int n = SDL_PeepEvents(evs, 16, SDL_PEEKEVENT, SDL_WINDOWEVENT, SDL_WINDOWEVENT);
 +			for (int i = 0; i < n; i++)
 +				shown |= (evs[i].window.event == SDL_WINDOWEVENT_SHOWN);
 +		}
++		Watchdog::ClearTimers();
 +		LOG("[Game::%s] window shown: engine resumed", __func__);
 +		return false;
 +	}

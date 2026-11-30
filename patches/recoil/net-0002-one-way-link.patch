@@ -1,0 +1,104 @@
+diff --git a/rts/System/Net/UDPConnection.cpp b/rts/System/Net/UDPConnection.cpp
+index f000bd6c..43d52b5a 100644
+--- a/rts/System/Net/UDPConnection.cpp
++++ b/rts/System/Net/UDPConnection.cpp
+@@ -1,6 +1,9 @@
+ /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
+ 
+ #include "UDPConnection.h"
++#if defined(__APPLE__)
++#include <TargetConditionals.h>
++#endif
+ 
+ #include <cinttypes>
+ 
+@@ -528,7 +531,12 @@ void UDPConnection::ProcessRawPacket(Packet& incoming)
+ 		LOG_L(L_INFO, "\t[%s] checksum=(%u : %u) mtu=%u", __func__, incoming.GetChecksum(), incoming.checksum, mtu);
+ 	#endif
+ 
++	// a gap in what we receive (the app was away, or the link was down) starts
++	// the one way check afresh: the other end gets a chance to ack first
++	const spring_time prevRecvTime = lastPacketRecvTime;
+ 	lastPacketRecvTime = spring_gettime();
++	if ((lastPacketRecvTime - prevRecvTime) > spring_secs(5))
++		ackWaitSince = spring_notime;
+ 	dataRecv += incoming.GetSize();
+ 	recvOverhead += Packet::headerSize;
+ 	recvPackets += 1;
+@@ -548,9 +556,17 @@ void UDPConnection::ProcessRawPacket(Packet& incoming)
+ 	}
+ 
+ 
++	const size_t unackedBefore = unackedChunks.size();
+ 	AckChunks(incoming.lastContinuous);
+ 	UpdateResendRequests();
+ 
++	if (unackedChunks.empty() || unackedChunks.size() < unackedBefore) {
++		ackWaitSince = spring_notime;
++		oneWayLogged = false;
++	} else if (!spring_istime(ackWaitSince)) {
++		ackWaitSince = lastPacketRecvTime;
++	}
++
+ 	if (!unackedChunks.empty()) {
+ 		const int nextCont = incoming.lastContinuous + 1;
+ 		const int unAckDiff = unackedChunks[0]->chunkNumber - nextCont;
+@@ -766,10 +782,32 @@ void UDPConnection::Flush(const bool forced)
+ 	SendIfNecessary(forced);
+ }
+ 
++bool UDPConnection::OneWay() const {
++	if (unackedChunks.empty() || !spring_istime(ackWaitSince))
++		return false;
++	// only while the other end is still sending; silence is the plain timeout's
++	if ((spring_gettime() - lastPacketRecvTime) > spring_secs(5))
++		return false;
++	return (spring_gettime() - ackWaitSince) > spring_secs(ONE_WAY_SECS);
++}
++
+ bool UDPConnection::CheckTimeout(int seconds, bool initial) const {
+ 
+ 	int timeout;
+ 
++#if defined(__APPLE__) && TARGET_OS_IPHONE
++	// iOS: after the app was suspended, the phone can go on receiving from the
++	// host while nothing it sends arrives (the host's pregame timeout never
++	// drops it). Call that a lost connection instead of waiting for ever.
++	if (seconds == 0 && OneWay()) {
++		if (!oneWayLogged) {
++			oneWayLogged = true;
++			LOG_L(L_WARNING, "[UDPConnection::%s] one way link: the server has acknowledged nothing we sent for %d s while still sending to us", __func__, ONE_WAY_SECS);
++		}
++		return true;
++	}
++#endif
++
+ 	if (seconds == 0) {
+ 		timeout = (dataRecv && !initial)
+ 				? globalConfig.networkTimeout
+diff --git a/rts/System/Net/UDPConnection.h b/rts/System/Net/UDPConnection.h
+index 72a7b793..efd39867 100644
+--- a/rts/System/Net/UDPConnection.h
++++ b/rts/System/Net/UDPConnection.h
+@@ -100,6 +100,10 @@ public:
+ 	void DeleteBufferPacketAt(unsigned index) override;
+ 	void Flush(const bool forced) override;
+ 	bool CheckTimeout(int seconds = 0, bool initial = false) const override;
++	/// true when the other end keeps sending but has acknowledged nothing of
++	/// ours for ONE_WAY_SECS: our packets no longer reach it
++	bool OneWay() const;
++	static constexpr int ONE_WAY_SECS = 20;
+ 
+ 	void ReconnectTo(CConnection& conn) override;
+ 	bool CanReconnect() const override;
+@@ -162,6 +166,10 @@ private:
+ 
+ 	spring_time lastUnackResentTime;
+ 	spring_time lastNakTime;
++	/// one way link check (iOS): since when the other end has been sending to
++	/// us without acknowledging what we sent; spring_notime when nothing waits
++	spring_time ackWaitSince = spring_notime;
++	mutable bool oneWayLogged = false;
+ 	#ifdef ENABLE_DEBUG_STATS
+ 	spring_time lastDebugMessageTime;
+ 	spring_time lastFramePacketRecvTime;
