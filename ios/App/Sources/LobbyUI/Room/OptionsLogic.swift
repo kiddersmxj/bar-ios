@@ -17,11 +17,12 @@ struct OptionsState {
                                                 "scav_defense_options": "ScavengersAI"]
 
     /// Tabs in BAR's order (by weight, highest first; unweighted after), the PvE tabs
-    /// only when their AI is present.
+    /// only when their AI is present, Cheats only when one is set.
     func sections(bots: [BattleBot]) -> [ModOptionSection] {
         let present = Set(bots.map(\.shortName))
         let shown = data.sections.filter { s in
-            !s.hidden && !Self.devSections.contains(s.key)
+            // Cheats only when the room already has one set, so every change is reachable.
+            (s.key == "options_cheats" ? !changed(in: s.key).isEmpty : !s.hidden && !Self.devSections.contains(s.key))
                 && (Self.pveSections[s.key].map(present.contains) ?? true)
                 && data.options.contains { $0.section == s.key && $0.visible && $0.isSetting }
         }

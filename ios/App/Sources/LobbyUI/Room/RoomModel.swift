@@ -103,7 +103,8 @@ final class RoomModel {
         let bosses = battle.bosses.compactMap { id in battle.user(id)?.user.name ?? (id == me?.id ? me?.name : nil) }
         var parts = [host]
         if !bosses.isEmpty { parts.append("boss " + bosses.joined(separator: ", ")) }
-        let ranked = OptionsState.truthy(battle.modOptions["ranked_game"] ?? "0")
+        let ranked = OptionsState.truthy(options.flatMap { o in o.data.option("ranked_game").map(o.value) }
+                                         ?? battle.modOptions["ranked_game"] ?? "0")
         parts.append(ranked ? "ranked" : "unranked")
         return parts.joined(separator: ", ")
     }

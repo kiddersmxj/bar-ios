@@ -39,11 +39,14 @@ struct RoomScreen: View {
     @State private var rowWidth: CGFloat = 300
 
     /// `page` and `sheet` open a setup screen at once (the harness's screenshots).
-    init(model: RoomModel, page: Page = .room, sheet: Sheet? = nil) {
+    /// `lift` holds that row up over the first team, as a drag would (harness only).
+    init(model: RoomModel, page: Page = .room, sheet: Sheet? = nil, lift: String? = nil) {
         _model = State(initialValue: model)
         _page = State(initialValue: page)
         _sheet = State(initialValue: sheet)
+        self.lift = lift
     }
+    private var lift: String?
 
     var body: some View {
         ZStack {
@@ -55,6 +58,14 @@ struct RoomScreen: View {
             if let sheet { sheetView(sheet) }
         }
         .task { model.start() }
+        .task(id: lift) {
+            guard let lift else { return }
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard let m = model.layout.spectators.map({ RoomMember.user($0) }).first(where: { $0.id == lift })
+                    ?? model.layout.teams.flatMap(\.members).first(where: { $0.id == lift }),
+                  let r = targets[.team(0)] else { return }
+            drag = Drag(member: m, location: CGPoint(x: r.midX - 40, y: r.maxY - 20), width: rowWidth, moved: true, over: .team(0))
+        }
     }
 
     // MARK: Room
@@ -85,7 +96,8 @@ struct RoomScreen: View {
             if let drag {
                 row(drag.member, lifted: true)
                     .frame(width: drag.width)
-                    .position(x: drag.location.x + 20, y: drag.location.y - 18)
+                    // Follows the finger up and down, kept inside the margins.
+                    .position(x: (targets.values.first?.midX ?? drag.location.x) + 6, y: drag.location.y - 18)
                     .allowsHitTesting(false)
             }
         }
@@ -163,7 +175,8 @@ struct RoomScreen: View {
             .padding(.horizontal, 2)
             ForEach(block.members) { m in member(m) }
             if showSlot { DropSlot() }
-            ForEach(0..<max(0, block.freeSlots - (showSlot ? 1 : 0)), id: \.self) { _ in freeRow }
+            let free = block.freeSlots - (showSlot ? 1 : 0)
+            if free > 0 { freeRow(free) }
         }
         .background(frameReader(target))
     }
@@ -184,8 +197,9 @@ struct RoomScreen: View {
         .background(frameReader(.spectators))
     }
 
-    private var freeRow: some View {
-        Text("Open seat").barText(11.5, .regular, Bar.dim)
+    /// Free seats in one row, so a big room still fits a phone.
+    private func freeRow(_ n: Int) -> some View {
+        Text(n == 1 ? "Open seat" : "\(n) open seats").barText(11.5, .regular, Bar.dim)
             .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 12)
             .frame(height: Bar.rowHeight)
             .barButtonBackground(.simple, k: 0.9)
@@ -199,9 +213,9 @@ struct RoomScreen: View {
     private func row(_ m: RoomMember, lifted: Bool = false) -> some View {
         switch m {
         case .user(let u):
-            return PlayerRow(name: u.user.name, rank: 1, side: u.status.side, ready: u.isSpectator ? nil : u.status.ready,
+            return PlayerRow(name: u.user.name, rank: u.user.rank + 1, side: u.status.side, ready: u.isSpectator ? nil : u.status.ready,
                              boss: model.battle.bosses.contains(u.id), teamColour: u.isSpectator ? nil : Bar.team(u.status.allyTeam),
-                             you: model.isMe(m), dim: u.isSpectator && !lifted, lifted: lifted,
+                             you: model.isMe(m), pc: u.user.isPC, dim: u.isSpectator && !lifted, lifted: lifted,
                              showHandle: model.canMove(m))
         case .bot(let b):
             let pve = RoomRules.isPvE(b)
