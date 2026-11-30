@@ -11,8 +11,9 @@ CONFIG=Release   # the one variant (project.yml)
 PLAT=${1:-sim}
 export PATH=/opt/homebrew/bin:$PATH
 IOS=$HOME/build/bar/ios
-SRC=$IOS/app-src/ios/App
-OUT=$IOS/app-build
+# APP_SRC and APP_OUT let parallel work build its own copy without touching another's.
+SRC=${APP_SRC:-$IOS/app-src}/ios/App
+OUT=${APP_OUT:-$IOS/app-build}
 HERE=$(cd "$(dirname "$0")" && pwd)
 ENGINE=${ENGINE:-gfx}
 case $ENGINE in gfx) G=1 SFX=-gfx BIN=spring ;; headless) G=0 SFX= BIN=spring-headless ;;

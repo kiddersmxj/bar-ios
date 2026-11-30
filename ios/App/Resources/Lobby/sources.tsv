@@ -1,0 +1,134 @@
+# app path	source (Chobby package or game package archive path; repo path)
+skin/tech_mainwindow_cool.png	luamenu/widgets/chili/skins/armada blues/tech_mainwindow_cool.png
+skin/tech_mainwindow_cool_small.png	luamenu/widgets/chili/skins/armada blues/tech_mainwindow_cool_small.png
+skin/panel2_bg.png	luamenu/widgets/chili/skins/armada blues/panel2_bg.png
+skin/panel2_border.png	luamenu/widgets/chili/skins/armada blues/panel2_border.png
+skin/tech_button_small2_bk.png	luamenu/widgets/chili/skins/armada blues/tech_button_small2_bk.png
+skin/tech_button_small2_fg.png	luamenu/widgets/chili/skins/armada blues/tech_button_small2_fg.png
+skin/tech_button_bright_small_bk.png	luamenu/widgets/chili/skins/armada blues/tech_button_bright_small_bk.png
+skin/tech_button_bright_small_fg.png	luamenu/widgets/chili/skins/armada blues/tech_button_bright_small_fg.png
+skin/tech_button_dark_small_bk.png	luamenu/widgets/chili/skins/armada blues/tech_button_dark_small_bk.png
+skin/tech_button_dark_small_fg.png	luamenu/widgets/chili/skins/armada blues/tech_button_dark_small_fg.png
+skin/tech_button_bright_small_alt_fg.png	luamenu/widgets/chili/skins/armada blues/tech_button_bright_small_alt_fg.png
+skin/editbox_border.png	luamenu/widgets/chili/skins/armada blues/editbox_border.png
+skin/tech_checkbox_checked.png	luamenu/widgets/chili/skins/armada blues/tech_checkbox_checked.png
+skin/tech_checkbox_unchecked.png	luamenu/widgets/chili/skins/armada blues/tech_checkbox_unchecked.png
+skin/trackbar.png	luamenu/widgets/chili/skins/armada blues/trackbar.png
+skin/trackbar_thumb.png	luamenu/widgets/chili/skins/armada blues/trackbar_thumb.png
+skin/combobox_ctrl.png	luamenu/widgets/chili/skins/armada blues/combobox_ctrl.png
+skin/combobox_ctrl_arrow.png	luamenu/widgets/chili/skins/armada blues/combobox_ctrl_arrow.png
+skin/combobox_wnd.png	luamenu/widgets/chili/skins/armada blues/combobox_wnd.png
+skin/tech_progressbar_empty.png	luamenu/widgets/chili/skins/armada blues/tech_progressbar_empty.png
+skin/tech_progressbar_full.png	luamenu/widgets/chili/skins/armada blues/tech_progressbar_full.png
+skin/tech_line.png	luamenu/widgets/chili/skins/armada blues/tech_line.png
+skin/tech_line_vert.png	luamenu/widgets/chili/skins/armada blues/tech_line_vert.png
+skin/tech_startboxwindow.png	luamenu/widgets/chili/skins/armada blues/tech_startboxwindow.png
+skin/tech_overlaywindow.png	luamenu/widgets/chili/skins/armada blues/tech_overlaywindow.png
+skin/tech_scrollbar.png	luamenu/widgets/chili/skins/armada blues/tech_scrollbar.png
+skin/tech_scrollbar_knob.png	luamenu/widgets/chili/skins/armada blues/tech_scrollbar_knob.png
+skin/tech_tabbaritem_bk.png	luamenu/widgets/chili/skins/armada blues/tech_tabbaritem_bk.png
+skin/star_on.png	luamenu/widgets/chili/skins/armada blues/star_on.png
+skin/star_off.png	luamenu/widgets/chili/skins/armada blues/star_off.png
+images/online.png	luamenu/images/online.png
+images/away.png	luamenu/images/away.png
+images/offline.png	luamenu/images/offline.png
+images/ingame.png	luamenu/images/ingame.png
+images/playing.png	luamenu/images/playing.png
+images/battle.png	luamenu/images/battle.png
+images/spectating.png	luamenu/images/spectating.png
+images/ready.png	luamenu/images/ready.png
+images/unready.png	luamenu/images/unready.png
+images/unknown_sync.png	luamenu/images/unknown_sync.png
+images/boss-icon.png	luamenu/images/boss-icon.png
+images/partyinvite.png	luamenu/images/partyinvite.png
+images/runningbattle.png	luamenu/images/runningbattle.png
+images/settings.png	luamenu/images/settings.png
+images/download.png	luamenu/images/download.png
+images/downloadready.png	luamenu/images/downloadready.png
+images/downloadnotready.png	luamenu/images/downloadnotready.png
+images/link.png	luamenu/images/link.png
+images/lock.png	luamenu/images/lock.png
+images/key.png	luamenu/images/key.png
+images/connecting.png	luamenu/images/connecting.png
+images/mute.png	luamenu/images/mute.png
+images/ignored.png	luamenu/images/ignored.png
+images/blocked.png	luamenu/images/blocked.png
+images/solo.png	luamenu/images/solo.png
+images/external-website.png	luamenu/images/external-website.png
+images/minimapnotfound.png	luamenu/images/minimapnotfound.png
+images/gametype_raptors.png	luamenu/images/gametype_raptors.png
+images/gametype_scavengers.png	luamenu/images/gametype_scavengers.png
+images/startboxsplit_c.png	luamenu/images/startboxsplit_c.png
+images/startboxsplit_c1.png	luamenu/images/startboxsplit_c1.png
+images/startboxsplit_c2.png	luamenu/images/startboxsplit_c2.png
+images/startboxsplit_h.png	luamenu/images/startboxsplit_h.png
+images/startboxsplit_v.png	luamenu/images/startboxsplit_v.png
+images/startboxsplit_s.png	luamenu/images/startboxsplit_s.png
+images/startboxsplit_3v3.png	luamenu/images/startboxsplit_3v3.png
+images/startboxsplit_add.png	luamenu/images/startboxsplit_add.png
+images/startboxsplit_remove.png	luamenu/images/startboxsplit_remove.png
+ranks/1.png	luamenu/images/ranks/1.png
+ranks/2.png	luamenu/images/ranks/2.png
+ranks/3.png	luamenu/images/ranks/3.png
+ranks/4.png	luamenu/images/ranks/4.png
+ranks/5.png	luamenu/images/ranks/5.png
+ranks/6.png	luamenu/images/ranks/6.png
+ranks/7.png	luamenu/images/ranks/7.png
+ranks/8.png	luamenu/images/ranks/8.png
+ranks/9.png	luamenu/images/ranks/9.png
+ranks/10.png	luamenu/images/ranks/10.png
+ranks/11.png	luamenu/images/ranks/11.png
+ranks/12.png	luamenu/images/ranks/12.png
+ranks/13.png	luamenu/images/ranks/13.png
+ranks/14.png	luamenu/images/ranks/14.png
+ranks/15.png	luamenu/images/ranks/15.png
+ranks/16.png	luamenu/images/ranks/16.png
+ranks/17.png	luamenu/images/ranks/17.png
+ranks/18.png	luamenu/images/ranks/18.png
+ranks/19.png	luamenu/images/ranks/19.png
+ranks/20.png	luamenu/images/ranks/20.png
+ranks/21.png	luamenu/images/ranks/21.png
+ranks/1m.png	luamenu/images/ranks/1m.png
+ranks/2m.png	luamenu/images/ranks/2m.png
+ranks/3m.png	luamenu/images/ranks/3m.png
+ranks/4m.png	luamenu/images/ranks/4m.png
+ranks/5m.png	luamenu/images/ranks/5m.png
+ranks/6m.png	luamenu/images/ranks/6m.png
+ranks/7m.png	luamenu/images/ranks/7m.png
+ranks/8m.png	luamenu/images/ranks/8m.png
+ranks/19m.png	luamenu/images/ranks/19m.png
+ranks/20m.png	luamenu/images/ranks/20m.png
+ranks/21m.png	luamenu/images/ranks/21m.png
+ranks/robot.png	luamenu/images/ranks/robot.png
+ranks/friend.png	luamenu/images/ranks/friend.png
+ranks/player.png	luamenu/images/ranks/player.png
+ranks/moderator.png	luamenu/images/ranks/moderator.png
+gametype/1v1.jpg	luamenu/images/skirmish/gametype/1v1.jpg
+gametype/2v2.jpg	luamenu/images/skirmish/gametype/2v2.jpg
+gametype/3v3.jpg	luamenu/images/skirmish/gametype/3v3.jpg
+gametype/raptors.jpg	luamenu/images/skirmish/gametype/raptors.jpg
+gametype/scavengers.jpg	luamenu/images/skirmish/gametype/scavengers.jpg
+difficulty/beginner.jpg	luamenu/images/skirmish/difficulty/beginner.jpg
+difficulty/easy.jpg	luamenu/images/skirmish/difficulty/easy.jpg
+difficulty/medium.jpg	luamenu/images/skirmish/difficulty/medium.jpg
+difficulty/hard.jpg	luamenu/images/skirmish/difficulty/hard.jpg
+difficulty/expert.jpg	luamenu/images/skirmish/difficulty/expert.jpg
+sidepics/armada.png	luamenu/configs/gameconfig/byar/sidepics/armada.png
+sidepics/cortex.png	luamenu/configs/gameconfig/byar/sidepics/cortex.png
+sidepics/legion.png	luamenu/configs/gameconfig/byar/sidepics/legion.png
+sidepics/random.png	luamenu/configs/gameconfig/byar/sidepics/random.png
+logo/logo.png	luamenu/configs/gameconfig/byar/skinning/logo.png
+logo/headinglarge.png	luamenu/configs/gameconfig/byar/skinning/headinglarge.png
+backgrounds/loadingscreen_1.jpg	luamenu/configs/gameconfig/byar/skinning/loadpictures/bar4k_loadingscreen_1.jpg
+backgrounds/loadingscreen_2.jpg	luamenu/configs/gameconfig/byar/skinning/loadpictures/bar4k_loadingscreen_2.jpg
+backgrounds/loadingscreen_3.jpg	luamenu/configs/gameconfig/byar/skinning/loadpictures/bar4k_loadingscreen_3.jpg
+backgrounds/loadingscreen_5.jpg	luamenu/configs/gameconfig/byar/skinning/loadpictures/bar4k_loadingscreen_5.jpg
+backgrounds/loadingscreen_7.jpg	luamenu/configs/gameconfig/byar/skinning/loadpictures/bar4k_loadingscreen_7.jpg
+backgrounds/loadingscreen_8.jpg	luamenu/configs/gameconfig/byar/skinning/loadpictures/bar4k_loadingscreen_8.jpg
+backgrounds/loadingscreen_10.jpg	luamenu/configs/gameconfig/byar/skinning/loadpictures/bar4k_loadingscreen_10.jpg
+backgrounds/loadingscreen_11.jpg	luamenu/configs/gameconfig/byar/skinning/loadpictures/bar4k_loadingscreen_11.jpg
+fonts/poppins-regular.otf	fonts/poppins-regular.otf
+fonts/poppins-medium.otf	fonts/poppins-medium.otf
+fonts/exo2-semibold.otf	fonts/exo2-semibold.otf
+fonts/exo2-regular.otf	fonts/exo2-regular.otf
+logo/bar-icon.png	art/official/bar-icon-512.png

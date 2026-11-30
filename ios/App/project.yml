@@ -26,6 +26,12 @@ targets:
         excludes:
           - Info.plist
           - Bar.entitlements
+          - "Lobby/**"
+      # Lobby art and fonts from BAR's archives (scripts/lobby-assets.py), kept as a
+      # folder so Bar.app/Lobby/<path> matches Resources/Lobby/<path>.
+      - path: Resources/Lobby
+        type: folder
+        buildPhase: resources
       - path: ../../config/phone/springsettings.cfg
         buildPhase: resources
       - path: ../../config/phone/tiers.cfg

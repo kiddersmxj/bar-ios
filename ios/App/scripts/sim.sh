@@ -8,7 +8,8 @@
 #                                     -BarName armjoin -BarAutoJoin YES
 #   sim.sh container                  print the data container path
 #   sim.sh stop
-# SIM_DEVICE names the simulator (default bar-headless, made as in development.md).
+# SIM_DEVICE names the simulator (default bar-headless, made as in development.md);
+# APP_OUT the build output build.sh used (default ~/build/bar/ios/app-build).
 set -eu
 DEV=${SIM_DEVICE:-bar-headless}
 IOS=$HOME/build/bar/ios
@@ -16,7 +17,7 @@ ID() { /usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$1/Info.plist"; }
 boot() { xcrun simctl bootstatus "$DEV" -b > /dev/null; }
 case ${1:-} in
   install)
-    APP=$IOS/app-build/Build/Products/Release-iphonesimulator/Bar.app
+    APP=${APP_OUT:-$IOS/app-build}/Build/Products/Release-iphonesimulator/Bar.app
     boot; xcrun simctl install "$DEV" "$APP"; echo "installed $(ID "$APP")" ;;
   seed)
     SRC=${2:-$HOME/build/bar/content-test}
