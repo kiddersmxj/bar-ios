@@ -11,6 +11,8 @@
 # test at a time; a busy slot ends this at once with "test-slot: busy".
 # The host also stops once the remote client has left (a phone that died) or
 # when no remote client has connected after JOIN_WAIT seconds (default 240).
+# KEEP_ON_LEAVE=1 keeps it running when the remote client leaves, for a client
+# that leaves and joins again (the app's second game in one launch).
 set -u
 ENGINE=$1 DATA=$2 OUT=$3 IP=$4 PORT=$5; shift 5
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -31,7 +33,7 @@ watch() {
     pgrep -f "$ENG" > /dev/null || { [ $(( $(date +%s) - t0 )) -gt 60 ] && return; continue; }
     j=$(grep -E "Connection attempt from " "$log" 2>/dev/null | grep -vc "from x86ref")
     l=$(grep -E "(Player|Spectator) [^ ]+ left the game" "$log" 2>/dev/null | grep -vc " x86ref left")
-    if [ "$j" -gt 0 ] && [ "$l" -ge "$j" ]; then
+    if [ "$j" -gt 0 ] && [ "$l" -ge "$j" ] && [ "${KEEP_ON_LEAVE:-0}" != 1 ]; then
       echo "live-host: remote client left, stopping the host"; break
     elif [ "$j" = 0 ] && [ $(( $(date +%s) - t0 )) -gt "${JOIN_WAIT:-240}" ]; then
       echo "live-host: nobody joined in ${JOIN_WAIT:-240} s, stopping the host"; break

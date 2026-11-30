@@ -16,7 +16,8 @@ SRC=${APP_SRC:-$IOS/app-src}/ios/App
 OUT=${APP_OUT:-$IOS/app-build}
 HERE=$(cd "$(dirname "$0")" && pwd)
 ENGINE=${ENGINE:-gfx}
-case $ENGINE in gfx) G=1 SFX=-gfx BIN=spring ;; headless) G=0 SFX= BIN=spring-headless ;;
+# ETAG=-name links the graphical engine from a tree of one's own (engine.sh).
+case $ENGINE in gfx) G=1 SFX=-gfx${ETAG:-} BIN=spring ;; headless) G=0 SFX= BIN=spring-headless ;;
                 *) echo "ENGINE must be gfx or headless" >&2; exit 2 ;; esac
 case $PLAT in sim) SDK=iphonesimulator DEST='generic/platform=iOS Simulator' ;;
               dev) SDK=iphoneos DEST='generic/platform=iOS' ;;
@@ -31,7 +32,7 @@ for p in sim dev; do
   [ -f "$bin" ] || continue
   mesa=$HOME/build/bar/ios-mesa-$p/lib/libbar-mesa.a
   if [ ! -f "$lib" ] || [ "$bin" -nt "$lib" ] || { [ $G = 1 ] && [ "$mesa" -nt "$lib" ]; }; then
-    PLAT=$p GFX=$G "$HERE/engine-lib.sh"
+    PLAT=$p GFX=$G ETAG=${ETAG:-} "$HERE/engine-lib.sh"
   fi
 done
 

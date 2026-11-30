@@ -3,11 +3,14 @@
 #   PLAT=sim|dev [GFX=1 [NO_SOUND=1]] engine.sh configure|build|all
 # spring-headless from ~/build/bar/ios/recoil: build tree build-$PLAT, install engine-$PLAT.
 # GFX=1, the graphical engine from ~/build/bar/ios/recoil-gfx: build-gfx-$PLAT, engine-gfx-$PLAT.
+# ETAG=-name uses a tree of one's own: recoil-gfx-name, build-gfx-name-$PLAT, engine-gfx-name-$PLAT
+# (prepare-source.sh with DST=~/build/bar/ios/recoil-gfx-name makes the source).
 # Compiles in Mac build leases of at most 13 minutes each.
 set -u
 . "$(dirname "$0")/env.sh"
 if [ "${GFX:-0}" = 1 ]; then
-  SRCT=$IOS/recoil-gfx B=$IOS/build-gfx-$PLAT INST=$IOS/engine-gfx-$PLAT TARGET=install-spring-legacy
+  E=${ETAG:-}
+  SRCT=$IOS/recoil-gfx$E B=$IOS/build-gfx$E-$PLAT INST=$IOS/engine-gfx$E-$PLAT TARGET=install-spring-legacy
   SEL=(-DBUILD_spring-legacy=ON -DBUILD_spring-headless=OFF)
   # Sound through OpenAL Soft from the prefix (build-deps.sh openal), never the SDK's
   # OpenAL.framework. NO_SOUND=1 builds without sound.

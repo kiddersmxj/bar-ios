@@ -1,6 +1,6 @@
 #!/bin/bash
 # Turn an iOS engine build tree into something the app links.
-#   PLAT=sim|dev [GFX=1] engine-lib.sh
+#   PLAT=sim|dev [GFX=1] [ETAG=-name] engine-lib.sh
 # Reads ~/build/bar/ios/build-$PLAT, or build-gfx-$PLAT for the graphical engine
 # (engine.sh must have built it), and writes to app-engine-$PLAT (app-engine-gfx-$PLAT):
 #   libbar-engine-objs.a  the executable's own objects, main renamed to bar_engine_main
@@ -14,7 +14,9 @@ PLAT=${PLAT:-sim}
 case $PLAT in sim|dev) ;; *) echo "PLAT must be sim or dev" >&2; exit 2 ;; esac
 IOS=$HOME/build/bar/ios
 if [ "${GFX:-0}" = 1 ]; then
-  B=$IOS/build-gfx-$PLAT E=$IOS/engine-gfx-$PLAT OUT=$IOS/app-engine-gfx-$PLAT EXE=spring DIR=engine-legacy.dir
+  # ETAG picks an engine tree of one's own (engine.sh): build-gfx$ETAG-$PLAT and so on.
+  T=${ETAG:-}
+  B=$IOS/build-gfx$T-$PLAT E=$IOS/engine-gfx$T-$PLAT OUT=$IOS/app-engine-gfx$T-$PLAT EXE=spring DIR=engine-legacy.dir
 else
   B=$IOS/build-$PLAT E=$IOS/engine-$PLAT OUT=$IOS/app-engine-$PLAT EXE=spring-headless DIR=engine-headless.dir
 fi
