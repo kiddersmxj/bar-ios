@@ -63,6 +63,8 @@ final class GameViewController: ShellViewController {
     // Lost connection (docs/ios-app.md): the BAR window over the game, and what to do
     // once the engine has returned.
     private var lost: LostReason?
+    /// A sim frame has been seen: the game had started when it was lost.
+    private var started = false
     private var lostHost: UIHostingController<LostGameView>?
     private enum AfterExit { case lobby, rejoin }
     private var afterExit: AfterExit = .lobby
@@ -287,6 +289,7 @@ final class GameViewController: ShellViewController {
             bar_display_quit()
         }
         guard lost == nil, EngineHost.shared.running else { return }
+        if s.lastFrame != nil { started = true }
         var reason: LostReason?
         if let why = s.removed {
             reason = .removed(why)
@@ -329,14 +332,15 @@ final class GameViewController: ShellViewController {
             GameViewController.lostAutoUsed = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
                 AppLog.write("test: lost game, picking \(a)")
-                self?.endLostGame(a == "rejoin" && reason.canRejoin ? .rejoin : .lobby)
+                guard let self else { return }
+                self.endLostGame(a == "rejoin" && reason.canRejoin && self.started ? .rejoin : .lobby)
             }
         }
     }
     private static var lostAutoUsed = false
 
     private func lostView(busy: Bool) -> LostGameView {
-        LostGameView(reason: lost ?? .disconnected, busy: busy,
+        LostGameView(reason: lost ?? .disconnected, started: started, busy: busy,
                      rejoin: { [weak self] in self?.endLostGame(.rejoin) },
                      leave: { [weak self] in self?.endLostGame(.lobby) })
     }

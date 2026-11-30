@@ -41,8 +41,15 @@ enum LostReason: Equatable {
     var canRejoin: Bool { self != .gameOver }
 }
 
+/// Before the start, Rejoin is not offered: the host drops the old connection when the
+/// new one comes in, and BAR ends a game whose player leaves before the start (seen on a
+/// test host, run `netlost-a`). The room starts a new one instead.
+
+
 struct LostGameView: View {
     var reason: LostReason
+    /// The game had started (a sim frame was seen): Rejoin can work.
+    var started: Bool
     var busy: Bool
     var rejoin: () -> Void
     var leave: () -> Void
@@ -53,7 +60,8 @@ struct LostGameView: View {
             VStack(spacing: 14) {
                 Text(reason.title.uppercased()).barText(17, .heading, Bar.gold)
                     .multilineTextAlignment(.center)
-                Text(reason.detail).barText(13.5, .regular)
+                Text(reason.detail + (started || reason == .gameOver ? "" : " The game had not started, so the room can start it again."))
+                    .barText(13.5, .regular)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                 if busy {
@@ -61,7 +69,7 @@ struct LostGameView: View {
                         .frame(height: Bar.primaryTouch)
                 } else {
                     HStack(spacing: 12) {
-                        if reason.canRejoin {
+                        if reason.canRejoin && started {
                             Button(action: rejoin) {
                                 Text("Rejoin").barText(14, .medium)
                                     .frame(maxWidth: .infinity, minHeight: Bar.primaryTouch)
@@ -72,7 +80,7 @@ struct LostGameView: View {
                             Text("Back to lobby").barText(14, .medium)
                                 .frame(maxWidth: .infinity, minHeight: Bar.primaryTouch)
                         }
-                        .buttonStyle(.bar(reason.canRejoin ? .button : .positive))
+                        .buttonStyle(.bar(reason.canRejoin && started ? .button : .positive))
                     }
                 }
             }
