@@ -81,6 +81,14 @@ final class Push: NSObject, UNUserNotificationCenterDelegate {
     /// learns the player name that goes with this phone. Interface: docs/ios-app.md.
     func sendToLobby() {
         guard let token, let base = Settings.lobbyURL else { return }
+        #if targetEnvironment(simulator)
+        // A Simulator is no phone: its token would get real invites.
+        // `-BarPushTest YES` sends it anyway (push tests).
+        guard UserDefaults.standard.bool(forKey: "BarPushTest") else {
+            AppLog.write("push: Simulator, token not sent to the lobby")
+            return
+        }
+        #endif
         var req = URLRequest(url: base.appendingPathComponent("v1/push-token"))
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")

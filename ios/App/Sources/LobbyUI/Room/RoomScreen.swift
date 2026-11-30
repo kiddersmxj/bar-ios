@@ -328,15 +328,11 @@ struct RoomScreen: View {
             .frame(width: 100)
             .disabled(model.mine == nil)
             if model.battle.inGame {
-                if model.battle.canRejoin {
-                    Button { Task { await model.rejoinGame() } } label: {
-                        twoLine(icon: .runningBattle, "REJOIN GAME", "Your game is still running", colour: Bar.white)
-                    }
-                    .buttonStyle(.bar(.positive, focused: true))
-                } else {
-                    twoLine(icon: .runningBattle, "GAME RUNNING", "You play in the next one", colour: Bar.white)
-                        .barButtonBackground(.default)
+                // Chobby: while the room's game runs, Start reads Rejoin, for everyone.
+                Button { Task { await model.rejoinGame() } } label: {
+                    twoLine(icon: .runningBattle, "REJOIN", "Game in progress", colour: Bar.white)
                 }
+                .buttonStyle(.bar(.ready, focused: true))
             } else if model.amSpectator {
                 if model.isBoss { startButton } else {
                     BarButton("Watching", kind: .default, size: 14, height: Bar.primaryTouch) {}

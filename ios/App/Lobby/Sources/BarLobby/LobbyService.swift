@@ -162,9 +162,6 @@ public struct Battle: Codable, Sendable, Hashable, Identifiable {
     public var startedAt: Date? = nil
     /// The room's open vote, if any.
     public var vote: RoomVote? = nil
-    /// The room's game is running and this player is in it (left the game, or came back
-    /// to the room): `rejoinGame()` goes back in.
-    public var canRejoin = false
 
     public var players: [BattleUser] { users.filter { $0.status.isPlayer } }
     public var spectators: [BattleUser] { users.filter(\.isSpectator) }
@@ -386,8 +383,9 @@ public protocol LobbyService: AnyObject, Sendable {
     func callStartVote(force: Bool) async throws
     /// Yes or no on the room's open vote (SPADS: !vote y | n).
     func vote(_ yes: Bool) async throws
-    /// Back into the room's running game this player was in (`Battle.canRejoin`):
-    /// gameStarting again, with the script password the game knows.
+    /// Into the room's running game, as Chobby's Rejoin: anyone in the room while it
+    /// runs. The autohost adds us with our script password (SPADS: /adduser), so a player
+    /// of that game takes their seat back and anyone else spectates.
     func rejoinGame() async throws
 
     // Chat

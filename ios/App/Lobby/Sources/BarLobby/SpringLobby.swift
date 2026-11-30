@@ -102,8 +102,6 @@ public actor SpringLobby: LobbyService {
     private var myStatus = BattleStatus()
     private var myColour = TeamColour(0.10, 0.45, 1.00)
     private var botProfiles: [String: String] = [:]
-    /// The running game this player is in, per room: how to go back in.
-    private var rejoin: [BattleID: GameLaunch] = [:]
     private var chat: [ChatTarget: [ChatMessage]] = [:]
     private var channels: Set<String> = []
     private var friendList: [String: Friend] = [:]
@@ -539,10 +537,13 @@ public actor SpringLobby: LobbyService {
         try await roomCommand("vote \(yes ? "y" : "n")", ok: { $0.hasPrefix("\(me.name) votes ") })
     }
 
+    /// Chobby's Rejoin (Interface:RejoinBattle): connect to the running game with the
+    /// script password this room join was made with.
     public func rejoinGame() async throws {
         let r = try currentRoom()
-        guard r.battle.inGame, let g = rejoin[r.battle.id] else { throw LobbyError.refused("No game to rejoin") }
-        hub.send(.gameStarting(g))
+        guard r.battle.inGame, let me = myself else { throw LobbyError.refused("No game is running in this room") }
+        hub.send(.gameStarting(GameLaunch(host: r.ip, port: r.port, playerName: me.name,
+                                          scriptPassword: scriptPassword, spectator: !myStatus.isPlayer)))
     }
 
     /// `!boss <name>` hands the room over; `!unboss` leaves it with no boss.
@@ -946,15 +947,11 @@ public actor SpringLobby: LobbyService {
         if name == myself?.name { myself = u }
         for (id, r) in rooms where r.battle.founder == name {
             rooms[id]!.battle.inGame = u.inGame
-            if !u.inGame { rejoin[id] = nil }
             if id == myBattle, loginDone, old & 1 == 0, u.inGame, let me = myself {
                 // The room's game host is up: everyone who was in the room joins it.
-                let g = GameLaunch(host: r.ip, port: r.port, playerName: me.name,
-                                   scriptPassword: scriptPassword, spectator: !myStatus.isPlayer)
-                rejoin[id] = g
-                hub.send(.gameStarting(g))
+                hub.send(.gameStarting(GameLaunch(host: r.ip, port: r.port, playerName: me.name,
+                                                  scriptPassword: scriptPassword, spectator: !myStatus.isPlayer)))
             }
-            rooms[id]!.battle.canRejoin = u.inGame && rejoin[id] != nil
             changed(id)
         }
         if let i = rooms[u.battleID ?? -1]?.battle.users.firstIndex(where: { $0.id == name }) {
@@ -987,15 +984,6 @@ public actor SpringLobby: LobbyService {
                              at: Date())
             invites[inv.id] = inv
             hub.send(.invite(inv))
-            return true
-        }
-        if let id = myBattle, let r = rooms[id], r.battle.founder == from, let me = myself,
-           let m = text.wholeMatch(of: #/Rejoin the running game with script password (\S+)/#) {
-            // Back in the room while our game runs: the host knows us by the old password.
-            rejoin[id] = GameLaunch(host: r.ip, port: r.port, playerName: me.name, scriptPassword: String(m.1),
-                                    spectator: false)
-            rooms[id]!.battle.canRejoin = r.battle.inGame
-            changed(id)
             return true
         }
         if let id = myBattle, rooms[id]?.battle.founder == from, text.contains(" State: ") {

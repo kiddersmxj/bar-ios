@@ -174,7 +174,7 @@ final class FakeLobby: @unchecked Sendable {
                  + "\"ranked\":false,\"specs\":0,\"started\":null,\"vote\":{\"by\":\"\(name)\",\"cmd\":\"\(words[1])\","
                  + "\"ends\":1764500060,\"need\":2,\"no\":[],\"yes\":[\"\(name)\"]}}")
         case "rejoinme":
-            send(c, "CLIENTSTATUS \(founder) 65", "SAIDPRIVATE \(founder) Rejoin the running game with script password oldpw")
+            send(c, "CLIENTSTATUS \(founder) 65")
         case "vote":
             send(c, "SAIDBATTLEEX \(founder) \(name) votes yes (1 of 2 yes needed)",
                  "SAIDBATTLEEX \(founder) Vote passed: start")
@@ -350,11 +350,16 @@ final class SpringLobbyTests: XCTestCase {
         XCTAssertTrue(f.lines().contains("SAYPRIVATE barhost !vote y"))
         _ = await log.wait { if case .battle(let b) = $0 { return b.vote == nil }; return false }
 
-        // Back in the room while our game runs: the room hands back the old password.
+        // The room's game runs: Rejoin connects with this join's script password, as
+        // Chobby does (the room adds it to the game with /adduser).
         try await l.say("!rejoinme", to: .battle(1))
-        _ = await log.wait { if case .battle(let b) = $0 { return b.canRejoin }; return false }
+        _ = await log.wait { if case .gameStarting = $0 { return true }; return false }
         try await l.rejoinGame()
-        let go = await log.wait { if case .gameStarting(let g) = $0 { return g.scriptPassword == "oldpw" }; return false }
+        let joinLine = f.lines().last { $0.hasPrefix("JOINBATTLE ") }!
+        let pw = String(joinLine.split(separator: " ").last!)
+        let go = await log.wait { e in
+            if case .gameStarting(let g) = e { return g.scriptPassword == pw }; return false
+        }
         XCTAssertNotNil(go)
         await l.signOut()
     }

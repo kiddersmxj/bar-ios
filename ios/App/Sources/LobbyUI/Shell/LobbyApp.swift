@@ -198,6 +198,11 @@ final class LobbyApp {
             play(g)
         case .connection(.offline(let why)):
             say("Lost the lobby: \(why)")
+        case .connection(.online):
+            if phase == .lobby, let l = pendingLink {
+                pendingLink = nil
+                handle(l)
+            }
         case .signedInElsewhere(let device):
             // Back to the launch window: Signed in on <device>, Sign in here.
             closeRoom()
@@ -232,7 +237,14 @@ final class LobbyApp {
                     if battle?.id == id, let b = battle { openRoom(b); return }
                     if battle != nil { try await service.leaveBattle() }
                     openRoom(try await service.joinBattle(id, password: nil))
-                case .invite(let id, let accept, _):
+                case .invite(let id, let accept, let room):
+                    if accept, let room, !social.invites.contains(where: { $0.id == id }) {
+                        // The lobby forgot the invite (signed in again since): join its room.
+                        if battle?.id == room, let b = battle { openRoom(b); return }
+                        if battle != nil { try await service.leaveBattle() }
+                        openRoom(try await service.joinBattle(room, password: nil))
+                        return
+                    }
                     // The social model answers and, on Join, opens the room (openRoom).
                     await social.answer(inviteID: id, accept: accept)
                 case .test(let a):
@@ -248,6 +260,11 @@ final class LobbyApp {
                     default: break
                     }
                 }
+            } catch LobbyError.notSignedIn {
+                // iOS closed the lobby line while the app was away (a tapped invite wakes
+                // it signed out). The client signs in again by itself: run the link then.
+                AppLog.write("deep link \(link) waits for the lobby to sign in again")
+                pendingLink = link
             } catch {
                 show(error)
             }
