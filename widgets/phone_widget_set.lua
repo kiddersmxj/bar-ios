@@ -76,6 +76,28 @@ local REPLACED = {
 	"Logo adjuster",
 }
 
+-- Off by default on a phone, but not kept off: switched off once per write dir with BAR's
+-- own DisableWidget, so BAR's settings (or the widget list) turn any of them back on and
+-- the choice is kept. Each costs Lua every frame; together about 25 ms a second late in a
+-- 2v2 on the iPhone 12 (quality.md, Full content on the iPhone 12).
+-- Kept on: Sensor Ranges Radar Preview and Jammer Preview (the range while placing a radar
+-- or jammer, with no settings switch to bring them back) and AdvPlayersList Music Player
+-- New, which plays BAR's music.
+local DEFAULT_OFF = {
+	"Sensor Ranges Radar", -- radar circles of own units; Settings, Interface
+	"Sensor Ranges Sonar", -- Settings, Interface
+	"Sensor Ranges LOS", -- Settings, Interface
+	"Defense Range GL4", -- defence range rings; Settings, Interface
+	"Attack Range GL4", -- selected units' range rings; Settings, Interface
+	"Converter Usage", -- Settings, Interface
+	"Commander Name Tags",
+	"BuildETA", -- ETA text over buildings being built
+	"Replay buttons", -- replays only; the phone joins games
+}
+
+-- Bump when DEFAULT_OFF gains a widget, so the new one is switched off once too.
+local DEFAULTS_VERSION = 1
+
 function widget:GetInfo()
 	return {
 		name = "Phone Widget Set",
@@ -85,6 +107,34 @@ function widget:GetInfo()
 		license = "GNU GPL, v2 or later",
 		layer = 0,
 		enabled = true,
+		handler = true, -- the real widgetHandler, for DisableWidget
 		replaces = REPLACED,
 	}
+end
+
+local appliedVersion = 0
+
+function widget:Update()
+	-- once the other widgets have started, so BAR finds them; DisableWidget is queued by
+	-- the handler, so calling it here is safe
+	if appliedVersion < DEFAULTS_VERSION then
+		local off = {}
+		for _, name in ipairs(DEFAULT_OFF) do
+			if widgetHandler.knownWidgets[name] then
+				widgetHandler:DisableWidget(name)
+				off[#off + 1] = name
+			end
+		end
+		appliedVersion = DEFAULTS_VERSION
+		Spring.Echo("Phone Widget Set: off by default (BAR's settings turn them back on): " .. table.concat(off, ", "))
+	end
+	widgetHandler:RemoveWidgetCallIn("Update", widget)
+end
+
+function widget:GetConfigData()
+	return { appliedVersion = appliedVersion }
+end
+
+function widget:SetConfigData(data)
+	appliedVersion = tonumber(data.appliedVersion) or 0
 end
