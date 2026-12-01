@@ -40,7 +40,11 @@ local tier = spGetConfigString("BarQualityTier", "medium")
 -- Thresholds. BarGov* config keys override them, for tests on a fast Mac.
 local FPS_LOW = spGetConfigInt("BarGovFpsLow", 25)        -- step down below this (5 s mean)
 local FPS_HIGH = spGetConfigInt("BarGovFpsHigh", 40)      -- step up above this, held UP_HOLD s
-local MEM_LOW = spGetConfigInt("BarGovMemLowMB", 400)     -- available MB: step down at once
+local MEM_LOW = spGetConfigInt("BarGovMemLowMB", 400)     -- available MB: step down when it holds MEM_HOLD s
+local MEM_CRITICAL = spGetConfigInt("BarGovMemCriticalMB", 200) -- available MB: step down at once
+local MEM_HOLD = 3        -- seconds under MEM_LOW before a memory step. On the iPhone 12 the two
+                          -- memory steps of a 44 min 2v2 each came from one 1 s spike of about
+                          -- 150 MB; the next sample was back above 450 MB, and the cut freed nothing
 local MEM_SAFE = spGetConfigInt("BarGovMemSafeMB", 700)   -- available MB needed to step up
 local WINDOW = 5          -- seconds of FPS samples averaged
 local DOWN_COOLDOWN = 6   -- seconds after any step before another step down
@@ -61,14 +65,27 @@ local COSTLY_WIDGETS = {
 	"Volumetric Clouds", "Depth of Field",
 }
 
+-- BAR widgets whose cost is Lua every frame, switched off at level 4 when they are on, the
+-- costliest first. Measured on the iPhone 12 replay of a late 2v2 (quality.md, Full content
+-- on the iPhone 12): Show Builder Queue's ghosts 100 to 360 ms a second, the range and
+-- sensor widgets and name tags a few each. Off for this game only: what they show (queued
+-- buildings of other builders, range rings) is extra information, not the game.
+local LUA_WIDGETS = {
+	"Show Builder Queue", "Defense Range GL4", "Attack Range GL4", "Sensor Ranges Radar",
+	"Sensor Ranges LOS", "Sensor Ranges Sonar", "Commander Name Tags", "BuildETA",
+	"Converter Usage",
+}
+
 -- The cuts, in order. Level n has every cut up to STEPS[n]. Shadows come first: on the
 -- Mac profile of a late fight they were the only cut that moved GPU time (27% of it,
 -- 21 render passes a frame); particles, icons, features and ground moved none
--- (graphics.md, GPU time on phones).
+-- (graphics.md, GPU time on phones). Late in a game half the phone's frame is Lua, so the
+-- costliest Lua widgets go before icons and ground.
 local STEPS = {
 	"shadows off",
 	"particles to 60%",
 	"BAR effect widgets off",
+	"costly Lua widgets off",
 	"units turn to icons at 70% of the distance",
 	"features and ground mesh to 60%",
 	"particles to 30%, icons at 50%",
@@ -93,9 +110,9 @@ end
 
 -- what a level means, as settings
 local function target(level)
-	local p = level >= 6 and 0.3 or level >= 2 and 0.6 or 1
-	local i = level >= 6 and 0.5 or level >= 4 and 0.7 or 1
-	local f = level >= 5 and 0.6 or 1
+	local p = level >= 7 and 0.3 or level >= 2 and 0.6 or 1
+	local i = level >= 7 and 0.5 or level >= 5 and 0.7 or 1
+	local f = level >= 6 and 0.6 or 1
 	return {
 		particles = math.floor(base.particles * p),
 		nano = math.floor(base.nano * p),
@@ -105,30 +122,36 @@ local function target(level)
 		featureFade = math.floor(base.featureFade * f),
 		ground = math.max(60, math.floor(base.ground * f)),
 		widgetsOff = level >= 3,
+		luaOff = level >= 4,
 		shadows = base.shadows and level < 1,
 	}
 end
 
 local applied = {}      -- the settings last sent
-local removed = {}      -- widget names this widget switched off, to switch back on
+local removed = {}      -- effect widgets this widget switched off, to switch back on
+local removedLua = {}   -- the same for LUA_WIDGETS
 local level = 0
 
-local function setWidgets(off)
+-- switches the widgets of `list` that are on off (for this game; BAR's saved choice is
+-- untouched), or the ones in `done` back on; returns the names for the log
+local function setWidgets(off, list, done)
 	if off then
-		for _, name in ipairs(COSTLY_WIDGETS) do
+		for _, name in ipairs(list) do
 			local w = widgetHandler:FindWidget(name)
 			if w then
-				widgetHandler:RemoveWidget(w) -- off for this game; BAR's saved choice is untouched
-				removed[#removed + 1] = name
+				widgetHandler:RemoveWidget(w)
+				done[#done + 1] = name
 			end
 		end
-		return #removed > 0 and table.concat(removed, ", ") or "none on"
+		return #done > 0 and table.concat(done, ", ") or "none on"
 	end
-	local names = table.concat(removed, ", ")
-	for _, name in ipairs(removed) do
+	local names = table.concat(done, ", ")
+	for _, name in ipairs(done) do
 		widgetHandler:EnableWidget(name)
 	end
-	removed = {}
+	for i = #done, 1, -1 do
+		done[i] = nil
+	end
 	return names ~= "" and names or "none"
 end
 
@@ -153,9 +176,15 @@ local function apply(t)
 		out[#out + 1] = "shadows " .. (t.shadows and "on" or "off")
 	end
 	if (applied.widgetsOff or false) ~= t.widgetsOff then
-		local names = setWidgets(t.widgetsOff)
+		local names = setWidgets(t.widgetsOff, COSTLY_WIDGETS, removed)
 		if names ~= "none on" and names ~= "none" then
 			out[#out + 1] = "widgets " .. (t.widgetsOff and "off: " or "back on: ") .. names
+		end
+	end
+	if (applied.luaOff or false) ~= t.luaOff then
+		local names = setWidgets(t.luaOff, LUA_WIDGETS, removedLua)
+		if names ~= "none on" and names ~= "none" then
+			out[#out + 1] = "Lua widgets " .. (t.luaOff and "off: " or "back on: ") .. names
 		end
 	end
 	applied = t
@@ -215,21 +244,27 @@ local function releaseMemory()
 end
 
 -- A level whose cut changes nothing here: shadows already off (always on Low), or none
--- of the costly widgets on (Low has none on). On the iPhone 12's Low tier levels 1 and 3
--- logged "Sent: nothing" and cost 6 s each before a cut that did something.
+-- of the level's widgets on (Low has no effect widget on). On the iPhone 12's Low tier
+-- levels 1 and 3 logged "Sent: nothing" and cost 6 s each before a cut that did something.
+local function noneOn(list, done)
+	if #done > 0 then
+		return false
+	end
+	for _, name in ipairs(list) do
+		if widgetHandler:FindWidget(name) then
+			return false
+		end
+	end
+	return true
+end
+
 local function emptyLevel(l)
 	if l == 1 then
 		return not base.shadows
 	elseif l == 3 then
-		if #removed > 0 then
-			return false
-		end
-		for _, name in ipairs(COSTLY_WIDGETS) do
-			if widgetHandler:FindWidget(name) then
-				return false
-			end
-		end
-		return true
+		return noneOn(COSTLY_WIDGETS, removed)
+	elseif l == 4 then
+		return noneOn(LUA_WIDGETS, removedLua)
 	end
 	return false
 end
@@ -293,6 +328,7 @@ local function stepUp(why)
 end
 
 local manual = false    -- /qgov <level> holds a level until /qgov auto
+local lowFor = 0        -- seconds in a row with less than MEM_LOW available
 
 local function evaluate()
 	if manual or spGetGameFrame() < WARMUP_FRAMES then
@@ -301,6 +337,11 @@ local function evaluate()
 	local fps = meanFPS()
 	local memKnown = mem.available >= 0
 	if memKnown and mem.available < MEM_LOW then
+		lowFor = lowFor + 1
+	else
+		lowFor = 0
+	end
+	if memKnown and (mem.available < MEM_CRITICAL or (mem.available < MEM_LOW and lowFor >= MEM_HOLD)) then
 		-- never up on memory; down one level and release what can be released
 		local atFloor = level >= MAX_LEVEL
 		if clock - lastMemAt >= (atFloor and MEM_FLOOR_EVERY or MEM_COOLDOWN) then
@@ -409,8 +450,8 @@ function widget:Initialize()
 	-- BAR raises MaxParticles to 15000 and GroundDetail to 200 at start, so the tier's
 	-- own values are applied here, as level 0.
 	local changes = apply(target(0))
-	log("tier %s, level 0. Sent: %s. Down under %d fps or %d MB left, up over %d fps.",
-		tier, changes, FPS_LOW, MEM_LOW, FPS_HIGH)
+	log("tier %s, level 0. Sent: %s. Down under %d fps, or %d MB left for %d s (%d MB at once), up over %d fps.",
+		tier, changes, FPS_LOW, MEM_LOW, MEM_HOLD, MEM_CRITICAL, FPS_HIGH)
 	setDrawers()
 	WG.qualityGovernor = { level = 0, tier = tier, steps = STEPS }
 	widgetHandler.actionHandler:AddAction(widget, "qgov", qgovCmd, nil, "t")
@@ -444,7 +485,10 @@ function widget:Shutdown()
 	end
 	widgetHandler.actionHandler:RemoveAction(widget, "qgov")
 	if #removed > 0 then
-		setWidgets(false)
+		setWidgets(false, COSTLY_WIDGETS, removed)
+	end
+	if #removedLua > 0 then
+		setWidgets(false, LUA_WIDGETS, removedLua)
 	end
 	-- The commands above saved some values to springsettings.cfg; put the tier's back.
 	-- The app writes them at every join anyway.

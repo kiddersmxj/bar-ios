@@ -21,7 +21,7 @@ local config = {
 local sent, echoes = {}, {}
 local gameFrame = 0
 local memText = nil
-local active = { ["SSAO"] = true, ["Decals GL4"] = true }
+local active = { ["SSAO"] = true, ["Decals GL4"] = true, ["Show Builder Queue"] = true }
 
 local env = setmetatable({
 	Spring = {
@@ -85,34 +85,45 @@ check("steps again after the cooldown", level(), 2)
 check("level 2 cuts particles", has("maxparticles 3600"), true)
 run(6.5, 20)
 check("level 3 switches off costly widgets", level() == 3 and active["SSAO"], nil)
+check("level 3 leaves the Lua widgets", active["Show Builder Queue"], true)
+run(6.5, 20)
+check("level 4 switches off costly Lua widgets", level() == 4 and active["Show Builder Queue"], nil)
 
 run(20, 32)
-check("between thresholds nothing changes", level(), 3)
+check("between thresholds nothing changes", level(), 4)
 run(25, 50)
-check("not up before 30 s of good frames", level(), 3)
+check("not up before 30 s of good frames", level(), 4)
 run(10, 50)
-check("up after 30 s over 40 fps", level(), 2)
-check("widgets back on", active["SSAO"] and active["Decals GL4"], true)
+check("up after 30 s over 40 fps", level(), 3)
+check("Lua widgets back on", active["Show Builder Queue"], true)
+check("effect widgets still off", active["SSAO"], nil)
 
 run(8, 15)
-check("a quick drop steps down again", level(), 3)
+check("a quick drop steps down again", level(), 4)
 run(40, 50)
-check("bounce doubled the hold: still down at 40 s", level(), 3)
+check("bounce doubled the hold: still down at 40 s", level(), 4)
 run(30, 50)
-check("up after the doubled hold", level(), 2)
+check("up after the doubled hold", level(), 3)
 
 memText = "2200 350\n"
-run(2, 50)
-check("memory short steps down even at good fps", level(), 3)
+run(1.5, 50)
+memText = "2000 650\n"
+run(3, 50)
+check("one second under the memory line is not a step", level(), 3)
+memText = "2200 350\n"
+run(1.9, 50)
+check("memory short for 2 s: no step yet", level(), 3)
+run(1.2, 50)
+check("memory short for 3 s steps down even at good fps", level(), 4)
 check("a memory step sets a sound cap", config.SoundBufferMemoryMB, 64)
 run(5, 50)
-check("memory steps wait 10 s for the footprint to answer", level(), 3)
+check("memory steps wait 10 s for the footprint to answer", level(), 4)
 run(40, 50)
-check("memory short keeps stepping, to the floor", level(), 6)
+check("memory short keeps stepping, to the floor", level(), 7)
 check("each memory step halves the sound cap, to 16 MB", config.SoundBufferMemoryMB, 16)
 memText = "2000 650\n"
 run(120, 50)
-check("no step up while memory is under the safe line", level(), 6)
+check("no step up while memory is under the safe line", level(), 7)
 
 w.widget:Shutdown()
 check("shutdown restores the tier's icon distance in config", config.UnitIconFadeStart, 2700)
@@ -141,7 +152,8 @@ do
 	for _, x in ipairs(lsent) do off = off or x == "shadows 0" end
 	check("low: shadows off at start", off, true)
 
-	-- on Low, levels 1 (shadows) and 3 (no effect widget on) change nothing: passed over
+	-- on Low, levels 1 (shadows), 3 (no effect widget on) and 4 (no costly Lua widget on)
+	-- change nothing: passed over
 	local savedActive = active
 	memText = nil -- no memory file, as on the Mac: only FPS counts
 	active = {}
@@ -158,13 +170,13 @@ do
 	lrun(5.5, 20)
 	check("low: the first step down goes to level 2 (particles)", llevel(), 2)
 	lrun(6.5, 20)
-	check("low: the next step down goes to level 4 (icons)", llevel(), 4)
+	check("low: the next step down goes to level 5 (icons)", llevel(), 5)
 	lrun(6.5, 20)
-	check("low: then level 5", llevel(), 5)
+	check("low: then level 6", llevel(), 6)
 	lrun(35, 50)
-	check("low: a step up from 5 goes to 4", llevel(), 4)
+	check("low: a step up from 6 goes to 5", llevel(), 5)
 	lrun(35, 50)
-	check("low: a step up from 4 goes to 2", llevel(), 2)
+	check("low: a step up from 5 goes to 2", llevel(), 2)
 	lrun(35, 50)
 	check("low: a step up from 2 goes to 0", llevel(), 0)
 	local logged = false
