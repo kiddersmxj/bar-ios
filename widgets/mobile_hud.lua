@@ -81,6 +81,7 @@ local unread = 0
 local buildOpen = false
 local started = false
 local cursorCheckAt = 0
+local cursorSince = 0 -- when the twice a second checks began
 local readoutsOffAt
 
 local function now()
@@ -777,12 +778,10 @@ local function short(v)
 	return tostring(floor(v))
 end
 
-local function slantPanel(r, key)
+local function slantPanel(r)
 	local h = r[4] - r[2]
 	local sl = ui.slant(h) * 0.5
-	ui.cached("hud.tb." .. key, table.concat(r, ","), function()
-		ui.panel(r[1], r[2], r[3], r[4], { hang = true, skew = { tlx = 0, trx = 0, blx = sl, brx = -sl } })
-	end)
+	ui.panel(r[1], r[2], r[3], r[4], { hang = true, skew = { tlx = 0, trx = 0, blx = sl, brx = -sl } })
 	return sl
 end
 
@@ -793,76 +792,120 @@ local function icon(tex, cx, cy, half, a)
 	gl.Texture(false)
 end
 
-local function drawResource(res, r)
-	local pt = ui.pt
+-- What the top bar shows, as strings and pixel widths; read every frame (cheap), drawn
+-- only when it changes (drawTopBar below).
+local function resourceState(res, r)
 	local cur, stor, _, inc, exp = spGetTeamResources(myTeam, res)
 	cur, stor, inc, exp = cur or 0, stor or 0, inc or 0, exp or 0
-	local sl = slantPanel(r, res)
+	local pt = ui.pt
+	local sl = ui.slant(r[4] - r[2]) * 0.5
+	local bx0, bx1 = r[1] + sl + pt(38), r[3] - sl - pt(4)
+	local f = stor > 0 and min(1, cur / stor) or 0
+	return { exp = "-" .. short(exp), inc = "+" .. short(inc), cur = short(cur), stor = short(stor),
+		fill = floor((bx1 - bx0) * f + 0.5) }
+end
+
+local function drawResource(res, r, st)
+	local pt = ui.pt
+	local sl = slantPanel(r)
 	local h = r[4] - r[2]
 	local x0 = r[1] + sl
 	local x1 = r[3] - sl
 	local rowTop = r[4] - h * 0.36
 	local rowBot = r[2] + h * 0.3
 	icon(IMG[res], x0 + pt(10), r[2] + h * 0.5, pt(7), 0.9)
-	ui.text("-" .. short(exp), x0 + pt(34), rowTop, 8.5, { font = 1, color = ui.color.expense, align = "r" })
-	ui.text("+" .. short(inc), x0 + pt(34), rowBot, 8.5, { font = 1, color = ui.color.income, align = "r" })
+	ui.text(st.exp, x0 + pt(34), rowTop, 8.5, { font = 1, color = ui.color.expense, align = "r" })
+	ui.text(st.inc, x0 + pt(34), rowBot, 8.5, { font = 1, color = ui.color.income, align = "r" })
 	local bx0, bx1 = x0 + pt(38), x1 - pt(4)
-	ui.text(short(cur), (bx0 + bx1) / 2, rowTop, 11, { font = 1, color = ui.color.white, align = "c" })
-	ui.text(short(stor), bx1, rowTop, 7.5, { font = 1, color = ui.color.storage, align = "r" })
+	ui.text(st.cur, (bx0 + bx1) / 2, rowTop, 11, { font = 1, color = ui.color.white, align = "c" })
+	ui.text(st.stor, bx1, rowTop, 7.5, { font = 1, color = ui.color.storage, align = "r" })
 	local by0, by1 = rowBot - pt(1.5), rowBot + pt(1.5)
 	gl.Color(0, 0, 0, 0.4)
 	gl.Rect(bx0, by0, bx1, by1)
-	local f = stor > 0 and min(1, cur / stor) or 0
 	local c = res == "metal" and ui.color.metal or ui.color.energy
 	gl.Color(c[1], c[2], c[3], 0.9)
-	gl.Rect(bx0, by0, bx0 + (bx1 - bx0) * f, by1)
+	gl.Rect(bx0, by0, bx0 + st.fill, by1)
 	gl.Color(1, 1, 1, 1)
 end
 
-local function drawTopBar()
+local function topBarState()
+	local b = L.blocks
+	local st = { metal = resourceState("metal", b.metal), energy = resourceState("energy", b.energy) }
+	local _, _, _, strength = Spring.GetWind()
+	st.wind = string.format("%.1f", strength or 0)
+	if b.speed then
+		local sp, _, paused = Spring.GetGameSpeed()
+		st.paused = paused and true or false
+		st.speed = paused and "II" or (sp == floor(sp) and string.format("%dx", sp) or string.format("%.1fx", sp))
+	end
+	st.badge = (unread > 0 and not chatOpen) and (unread > 9 and "9+" or tostring(unread)) or nil
+	return st
+end
+
+local function drawTopBarContents(st)
 	local pt = ui.pt
 	local b = L.blocks
-	drawResource("metal", b.metal)
-	drawResource("energy", b.energy)
+	drawResource("metal", b.metal, st.metal)
+	drawResource("energy", b.energy, st.energy)
 	do
 		local r = b.wind
-		slantPanel(r, "wind")
-		local _, _, _, strength = Spring.GetWind()
+		slantPanel(r)
 		local cy = (r[2] + r[4]) / 2
 		icon(IMG.wind, r[1] + pt(18), cy, pt(7), 0.9)
-		ui.text(string.format("%.1f", strength or 0), r[1] + pt(28), cy, 11, { font = 1 })
+		ui.text(st.wind, r[1] + pt(28), cy, 11, { font = 1 })
 	end
 	if b.speed then
 		local r = b.speed
-		slantPanel(r, "speed")
-		local sp, _, paused = Spring.GetGameSpeed()
+		slantPanel(r)
 		local cy = (r[2] + r[4]) / 2
 		if topPressed == "speed" then
 			gl.Color(1, 1, 1, 0.12)
 			gl.Rect(r[1] + pt(8), r[2] + pt(2), r[3] - pt(8), r[4])
 		end
-		icon(paused and IMG.play or IMG.pause, r[1] + pt(21), cy, pt(6), 0.9)
-		local label = paused and "II" or (sp == floor(sp) and string.format("%dx", sp) or string.format("%.1fx", sp))
-		ui.text(label, r[1] + pt(32), cy, 11, { font = 1, color = paused and ui.color.gold or ui.color.text })
+		icon(st.paused and IMG.play or IMG.pause, r[1] + pt(21), cy, pt(6), 0.9)
+		ui.text(st.speed, r[1] + pt(32), cy, 11, { font = 1, color = st.paused and ui.color.gold or ui.color.text })
 	end
 	do
 		local r = b.menu
-		slantPanel(r, "menu")
+		slantPanel(r)
 		if topPressed == "menu" or menu then
 			gl.Color(1, 1, 1, 0.12)
 			gl.Rect(r[1] + pt(8), r[2] + pt(2), r[3] - pt(8), r[4])
 		end
 		local cy = (r[2] + r[4]) / 2
 		ui.text("Menu", (r[1] + r[3]) / 2, cy, 12, { font = 2, align = "c", color = menu and ui.color.dimText or ui.color.text })
-		if unread > 0 and not chatOpen then
-			local s = unread > 9 and "9+" or tostring(unread)
+		if st.badge then
 			local bx, by = r[3] - pt(14), r[4] - pt(8)
 			gl.Color(0.85, 0.15, 0.12, 1)
 			gl.Rect(bx - pt(6), by - pt(6), bx + pt(6), by + pt(6))
-			ui.text(s, bx, by, 8, { font = 1, align = "c" })
+			ui.text(st.badge, bx, by, 8, { font = 1, align = "c" })
 		end
 	end
 	gl.Color(1, 1, 1, 1)
+end
+
+-- The top bar is drawn into one display list and redrawn only when what it shows changes:
+-- at once for a press, the menu or the chat badge, at most five times a second for the
+-- numbers. Drawn every frame it cost 20 to 27 ms of Lua a second on the iPhone 12 late in
+-- a 2v2 (eleven text batches and five panels a frame; quality.md, Full content on the
+-- iPhone 12).
+local TOPBAR_EVERY = 0.2
+local topBar = { sig = nil, urgent = nil, at = -1 }
+
+local function drawTopBar()
+	local st = topBarState()
+	local urgent = table.concat({ tostring(topPressed), tostring(menu ~= nil), st.badge or "", st.speed or "",
+		table.concat(L.topbar, ",") }, "|")
+	local m, e = st.metal, st.energy
+	local sig = table.concat({ urgent, st.wind, m.exp, m.inc, m.cur, m.stor, m.fill, e.exp, e.inc, e.cur, e.stor, e.fill }, "|")
+	local t = now()
+	if sig ~= topBar.sig and (urgent ~= topBar.urgent or t - topBar.at >= TOPBAR_EVERY or not topBar.sig) then
+		topBar.sig, topBar.urgent, topBar.at = sig, urgent, t
+		ui.uncache("hud.topbar")
+	end
+	ui.cached("hud.topbar", "", function()
+		drawTopBarContents(st)
+	end)
 end
 
 local function drawMinimapFrame()
@@ -1225,6 +1268,11 @@ function widget:UnitDestroyed(uid)
 	untrack(uid)
 end
 
+function widget:GameStart()
+	cursorCheckAt = 0
+	cursorSince = now()
+end
+
 function widget:PlayerChanged()
 	if spGetMyTeamID() ~= myTeam then
 		rescan()
@@ -1351,7 +1399,7 @@ function widget:Shutdown()
 	for _, n in ipairs({ "hud.topbar", "hud.rail", "hud.menu" }) do
 		ui.unregisterPanel(n)
 	end
-	for _, k in ipairs({ "hud.minimap", "hud.rail", "hud.tb.metal", "hud.tb.energy", "hud.tb.wind", "hud.tb.speed", "hud.tb.menu" }) do
+	for _, k in ipairs({ "hud.minimap", "hud.rail", "hud.topbar" }) do
 		ui.uncache(k)
 	end
 	if WG.chat then
@@ -1382,6 +1430,7 @@ function widget:ViewResize()
 	placedFrame = nil
 	layout()
 	cursorCheckAt = 0
+	cursorSince = now()
 end
 
 local idleCheckAt = 0
@@ -1396,8 +1445,11 @@ function widget:Update()
 			widgetHandler:EnableWidget("Minimap")
 		end
 	end
+	-- BAR swaps its cursor set in over the first frames, so the blank one goes back in
+	-- twice a second at first; after 20 s once every 10 s is enough (each pass replaces 32
+	-- cursors)
 	if hideCursor and t >= cursorCheckAt then
-		cursorCheckAt = t + 0.5
+		cursorCheckAt = t + (t - cursorSince < 20 and 0.5 or 10)
 		blankCursors()
 	end
 	if WG.chat and WG.chat.getHide and WG.chat.getHide() == chatOpen then

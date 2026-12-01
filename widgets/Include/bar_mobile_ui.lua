@@ -287,18 +287,54 @@ function M.textWidth(s, sizePt, which)
 	return #s * px * 0.55
 end
 
+local captured -- while M.cached builds a display list: the texts, drawn after the list
+
+local function printOpts(opts)
+	local align = opts and opts.align or "l"
+	return (align == "c" and "c" or align == "r" and "r" or "") .. ((opts and opts.vcenter == false) and "o" or "vo")
+end
+
 function M.text(s, x, y, sizePt, opts)
+	if captured then
+		captured[#captured + 1] = { s, x, y, sizePt * M.ppp(), opts and opts.font or 2,
+			opts and opts.color or M.color.text, printOpts(opts) }
+		return
+	end
 	local font = getFont(opts and opts.font or 2)
 	if not font then
 		return
 	end
 	local c = opts and opts.color or M.color.text
-	local align = opts and opts.align or "l"
-	local o = (align == "c" and "c" or align == "r" and "r" or "") .. ((opts and opts.vcenter == false) and "o" or "vo")
 	font:Begin()
 	font:SetTextColor(c[1], c[2], c[3], c[4] or 1)
-	font:Print(s, x, y, sizePt * M.ppp(), o)
+	font:Print(s, x, y, sizePt * M.ppp(), printOpts(opts))
 	font:End()
+end
+
+-- Texts captured by M.cached, one font batch per font (a batch is a buffer upload and a
+-- draw: on Zink each upload can end the render pass).
+local function drawTexts(list)
+	for which = 1, 2 do
+		local font
+		for i = 1, #list do
+			local t = list[i]
+			if t[5] == which then
+				if not font then
+					font = getFont(which)
+					if not font then
+						break
+					end
+					font:Begin()
+				end
+				local c = t[6]
+				font:SetTextColor(c[1], c[2], c[3], c[4] or 1)
+				font:Print(t[1], t[2], t[3], t[4], t[7])
+			end
+		end
+		if font then
+			font:End()
+		end
+	end
 end
 
 --------------------------------------------------------------------------------
@@ -345,6 +381,9 @@ end
 -- Draw through a display list kept per key, rebuilt when sig changes. For backgrounds that
 -- only move on a layout change (FlowUI elements are many small quads):
 --   ui.cached("rail.bg", x0 .. ":" .. y0, function() ui.panel(...) end)
+-- Text does not draw from a display list on the phone's engine (font prints in a list came
+-- out blank on Zink), so M.text calls made while the list is built are kept and printed
+-- after it each time, batched per font.
 local lists = {}
 function M.cached(key, sig, fn)
 	local l = lists[key]
@@ -352,10 +391,20 @@ function M.cached(key, sig, fn)
 		if l then
 			gl.DeleteList(l.list)
 		end
-		l = { sig = sig, list = gl.CreateList(fn) }
+		local texts = {}
+		captured = texts
+		local ok, list = pcall(gl.CreateList, fn)
+		captured = nil
+		if not ok then
+			error(list)
+		end
+		l = { sig = sig, list = list, texts = texts }
 		lists[key] = l
 	end
 	gl.CallList(l.list)
+	if #l.texts > 0 then
+		drawTexts(l.texts)
+	end
 end
 
 function M.uncache(key)

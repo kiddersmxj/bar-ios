@@ -74,6 +74,7 @@ end
 
 local segments = {} -- { kind, cells = { {kind, x0, y0, x1, y1, ...} }, x0, y0, x1, y1 }
 local stripRect
+local stripSig = ""
 
 local function selectionTypes()
 	local sorted = spGetSelectedUnitsSorted() or {}
@@ -335,6 +336,16 @@ local function layout()
 	else
 		stripRect = nil
 	end
+	-- what the strip draws, for its display list (DrawScreen)
+	local parts = {}
+	for _, sg in ipairs(segments) do
+		parts[#parts + 1] = table.concat({ sg.kind, sg.x0, sg.y0, sg.x1, sg.y1, tostring(sg.repeating) }, ",")
+		for _, c in ipairs(sg.cells) do
+			parts[#parts + 1] = table.concat({ c.kind, c.x0, c.y0, c.udid or "", c.count or "", c.gid or "",
+				tostring(c.current), tostring(c.plus) }, ",")
+		end
+	end
+	stripSig = table.concat(parts, ";")
 end
 
 local function cellAt(x, y)
@@ -598,6 +609,7 @@ end
 
 function widget:Shutdown()
 	ui.unregisterPanel("selection.strip")
+	ui.uncache("selection.strip")
 	WG.mobileSelection = nil
 end
 
@@ -632,8 +644,14 @@ function widget:DrawScreen()
 	if Spring.IsGUIHidden() then
 		return
 	end
-	for _, s in ipairs(segments) do
-		drawSegment(s)
-	end
+	-- One display list for the strip, redrawn when the layout (every 0.1 s) or a press
+	-- changes it. Drawn every frame it cost 6 to 9 ms of Lua a second on the iPhone 12
+	-- (FlowUI panels and cells are many small quads; quality.md, Full content).
+	local pressed = pressedCell and (pressedCell.x0 or 0) .. "," .. (pressedCell.y0 or 0) or ""
+	ui.cached("selection.strip", stripSig .. "#" .. pressed, function()
+		for _, s in ipairs(segments) do
+			drawSegment(s)
+		end
+	end)
 	gl.Color(1, 1, 1, 1)
 end
