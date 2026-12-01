@@ -1,6 +1,7 @@
 #!/bin/bash
 # setup.sh dev|sim [vk-driver]: configure Mesa (zink + a Vulkan driver) for iOS on mac-host.
-# Host tools (mesa_clc, vtn_bindgen2, kk_clc) come from the macOS build tree.
+# Host tools (mesa_clc, vtn_bindgen2, kk_clc) come from the macOS build tree. That
+# tree is deleted after each macOS install, so the copies kept in mesa-hosttools serve then.
 set -e
 . ~/build/bar/scripts/env.sh
 plat=${1:-dev}; vk=${2:-kosmickrisp}
@@ -8,7 +9,8 @@ B=~/build/bar
 export PATH=$B/mesa-venv/bin:$B/mesa-hosttools:$PATH
 mkdir -p $B/mesa-hosttools
 for t in compiler/clc/mesa_clc compiler/spirv/vtn_bindgen2 kosmickrisp/clc/kk_clc; do
-  cp -p $B/mesa-build/src/$t $B/mesa-hosttools/
+  if [ -f $B/mesa-build/src/$t ]; then cp -p $B/mesa-build/src/$t $B/mesa-hosttools/
+  else [ -x $B/mesa-hosttools/${t##*/} ] || { echo "no ${t##*/}: build macOS Mesa first" >&2; exit 1; }; fi
 done
 $B/scripts/ios-mesa/cross-ios.sh $plat > $B/ios-mesa-$plat.cross
 # Zink on Apple always wants MoltenVK headers; Homebrew's are the same on iOS.
