@@ -1,0 +1,19 @@
+--- a/src/gallium/drivers/zink/zink_screen.c
++++ b/src/gallium/drivers/zink/zink_screen.c
+@@ -3021,6 +3021,16 @@
+    case VK_DRIVER_ID_MESA_NVK:
+    case VK_DRIVER_ID_MESA_KOSMICKRISP:
+    case VK_DRIVER_ID_QUALCOMM_PROPRIETARY:
++      screen->driver_workarounds.implicit_sync = false;
++      break;
++   case VK_DRIVER_ID_MOLTENVK:
++      /* BAR on iPhone: MoltenVK's vkQueuePresentKHR waits on the present
++       * semaphore on the GPU before it presents the drawable, and there is no
++       * window system to sync with. The implicit sync path made the present
++       * thread wait on a fence until the GPU had finished each frame, and the
++       * next frame could not start on the CPU until then, so CPU and GPU never
++       * overlapped.
++       */
+       screen->driver_workarounds.implicit_sync = false;
+       break;
+    default:
