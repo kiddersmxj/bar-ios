@@ -29,6 +29,9 @@ p.add_argument("--map", default="Red Comet Remake 1.8")
 # phone run without a finger never does. fixed and random use the map's start
 # positions, and the game starts once everyone has loaded.
 p.add_argument("--start-pos", choices=["choose", "fixed", "random"], default="choose")
+# Unit cap per team. 500 is the old test default; 0 leaves it out, so BAR's own default
+# (2000) holds, as in phone games since 2026-11-30 (full content).
+p.add_argument("--maxunits", type=int, default=500)
 a = p.parse_args()
 
 if a.kind == "join":
@@ -53,6 +56,7 @@ if n == 1:
 else:
     # ally 0 the even colours, ally 1 the odd ones
     colour = {t: COLOURS[2 * (t % n) + t // n] for t in range(2 * n)}
+maxunits = f"\t\tmaxunits={a.maxunits};\n" if a.maxunits > 0 else ""
 out = []
 w = out.append
 w(f"""[GAME]
@@ -67,8 +71,7 @@ w(f"""[GAME]
 \tMyPlayerName=x86ref;
 \t[ModOptions]
 \t{{
-\t\tmaxunits=500;
-\t\tdeathmode=com;
+{maxunits}\t\tdeathmode=com;
 \t\tMinSpeed={a.speed};
 \t\tMaxSpeed={a.speed};
 \t}}

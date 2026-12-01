@@ -16,6 +16,10 @@
 --   seg=NAME,FRAME,SECONDS,CAMERA   CAMERA is overview, base or fight; in frame order
 --   quit=1              end the engine when the last segment is done
 --   speed=2             live mode only: play at this speed (a demo at 2x for a long run)
+--   profile=300,60      every 300 s of wall time, turn the engine's full profiler on for
+--                       60 s (/debug 1 0: timers on, nothing drawn) and log a "prof" line
+--                       with every timer's ms per second over that window. Off between
+--                       windows, since the timers cost a little themselves
 --
 -- Output: LuaUI/Config/bar-perf.log in the write dir (one line a second, key=value), and the
 -- same lines in infolog.txt with the prefix "[perf]" when the file cannot be written.
@@ -49,6 +53,7 @@ local drawTimes = {}     -- frame intervals (ms) drawn this second
 local lastDraw
 local profLast = {}
 local hot = { x = mapX / 2, z = mapZ / 2, t = -1 }
+local prof = { period = 0, len = 0, on = false, start = nil, totals = nil, frame = 0 }
 
 local function since(t)
 	return spDiffTimers(spGetTimer(), t, false, micros)
@@ -77,6 +82,9 @@ local function readPlan()
 		elseif k == "enabled" then p.enabled = (v == "1")
 		elseif k == "settle" then p.settle = tonumber(v) or 8
 		elseif k == "quit" then p.quit = (v == "1")
+		elseif k == "profile" then
+			local per, len = v:match("^(%d+),(%d+)$")
+			p.profPeriod, p.profLen = tonumber(per), tonumber(len)
 		elseif k then p[k] = v
 		end
 	end
@@ -111,6 +119,46 @@ local function percentile(sorted, p)
 	if n == 0 then return -1 end
 	local i = math.max(1, math.min(n, math.ceil(p * n)))
 	return sorted[i]
+end
+
+-- Full profiler windows: all timers' totals at the start, rates at the end.
+local function profSnapshot()
+	local names = Spring.GetProfilerRecordNames and Spring.GetProfilerRecordNames() or {}
+	local t = {}
+	for _, n in ipairs(names) do t[n] = profTotal(n) end
+	return t
+end
+
+local function profWindow()
+	if prof.period <= 0 then return end
+	local el = since(wallStart)
+	if not prof.on then
+		if el >= prof.nextAt then
+			Spring.SendCommands("debug 1 0")
+			prof.on, prof.start, prof.frame = true, spGetTimer(), Spring.GetGameFrame()
+			prof.totals = nil   -- the names appear once the timers run: snapshot 1 s later
+		end
+	elseif not prof.totals then
+		if since(prof.start) >= 1 then prof.totals, prof.start = profSnapshot(), spGetTimer() end
+	elseif since(prof.start) >= prof.len then
+		local secs = since(prof.start)
+		local now = profSnapshot()
+		local rows = {}
+		for n, t in pairs(now) do
+			local p0 = prof.totals[n]
+			if t and p0 then rows[#rows + 1] = { n, (t - p0) / secs } end
+		end
+		table.sort(rows, function(a, b) return a[2] > b[2] end)
+		local parts = {}
+		for _, r in ipairs(rows) do
+			if r[2] >= 0.5 then parts[#parts + 1] = string.format("%s=%.1f", r[1], r[2]) end
+		end
+		out(string.format("prof t=%.1f f0=%d f=%d secs=%.1f units=%d %s", el, prof.frame,
+			Spring.GetGameFrame(), secs, #Spring.GetAllUnits(), table.concat(parts, " ")))
+		Spring.SendCommands("debug 0")
+		prof.on, prof.totals = false, nil
+		prof.nextAt = prof.nextAt + prof.period
+	end
 end
 
 -- Camera -----------------------------------------------------------------------
@@ -255,6 +303,10 @@ function widget:Initialize()
 		out(string.format("plan seg=%s frame=%d secs=%d cam=%s", s.name, s.frame, s.secs, s.cam))
 	end
 	if plan.mode == "demo" then setSpeed(1) elseif tonumber(plan.speed) then setSpeed(tonumber(plan.speed)) end
+	if plan.profPeriod and plan.profLen and plan.profLen < plan.profPeriod then
+		prof.period, prof.len, prof.nextAt = plan.profPeriod, plan.profLen, plan.profPeriod
+		out(string.format("plan profile period=%d len=%d", prof.period, prof.len))
+	end
 end
 
 function widget:DrawScreen()
@@ -266,6 +318,7 @@ end
 
 function widget:Update()
 	if not plan or phase == "done" then return end
+	profWindow()
 	if phase == "wait" then
 		if Spring.GetGameFrame() > 0 then nextSegment() end
 	else
@@ -291,18 +344,22 @@ function widget:Update()
 	out(string.format(
 		"t=%.1f seg=%s phase=%s f=%d fps=%.1f present=%.1f ft50=%.1f ft90=%.1f ft99=%.1f ftmax=%.1f "
 			.. "sim=%.2f speed=%.2f want=%.2f efps=%d mem=%d avail=%d gov=%d units=%d "
-			.. "draw_ms=%.0f sim_ms=%.0f",
+			.. "draw_ms=%.0f sim_ms=%.0f luau_ms=%.0f luas_ms=%.0f gc_ms=%.0f prof=%d",
 		since(wallStart), seg and seg.name or "-", phase, f, draws / secs, presents,
 		percentile(drawTimes, 0.5), percentile(drawTimes, 0.9), percentile(drawTimes, 0.99),
 		percentile(drawTimes, 1.0),
 		(f - lastFrame) / secs / 30, actualSpeed or -1, userSpeed or -1, Spring.GetFPS(),
 		fp, av, gov, #Spring.GetAllUnits(),
-		profRate("Draw", secs), profRate("Sim", secs)))
+		profRate("Draw", secs), profRate("Sim", secs),
+		profRate("Lua::Callins::Unsynced", secs), profRate("Lua::Callins::Synced", secs),
+		profRate("Lua::CollectGarbage::Unsynced", secs) + profRate("Lua::CollectGarbage::Synced", secs),
+		prof.on and 1 or 0))
 	drawTimes = {}
 	lastTick, lastFrame, lastPresents = now, f, pr
 end
 
 function widget:Shutdown()
+	if prof.on then Spring.SendCommands("debug 0") end
 	if logFile then
 		out("event shutdown")
 		logFile:close()
