@@ -1,0 +1,54 @@
+diff --git a/src/gallium/drivers/zink/zink_descriptors.c b/src/gallium/drivers/zink/zink_descriptors.c
+index 1b0f20f..048a503 100644
+--- a/src/gallium/drivers/zink/zink_descriptors.c
++++ b/src/gallium/drivers/zink/zink_descriptors.c
+@@ -33,6 +33,14 @@
+ #include "zink_resource.h"
+ #include "zink_screen.h"
+ 
++/* The push set's template data starts at the uniform buffer infos, not at the
++ * context. MoltenVK copies every byte from the data pointer to the end of the
++ * template's last entry on each push, so offsets from the context start copied
++ * most of the context on every draw.
++ */
++#define ZINK_PUSH_BASE offsetof(struct zink_context, di.t.ubos)
++#define ZINK_PUSH_DATA(ctx) ((const void *)(ctx)->di.t.ubos)
++
+ #define XXH_INLINE_ALL
+ #include "util/xxhash.h"
+ 
+@@ -1459,14 +1467,14 @@ zink_descriptors_update(struct zink_context *ctx, enum zink_pipeline_idx pidx)
+          if (have_KHR_push_descriptor) {
+             if (ctx->dd.push_state_changed[pidx])
+                VKCTX(CmdPushDescriptorSetWithTemplateKHR)(bs->cmdbuf, pg->dd.templates[0],
+-                                                         pg->layout, 0, ctx);
++                                                         pg->layout, 0, ZINK_PUSH_DATA(ctx));
+          } else {
+             if (ctx->dd.push_state_changed[pidx]) {
+                struct zink_descriptor_pool *pool = check_push_pool_alloc(ctx, &bs->dd.push_pool[is_compute], bs, is_compute);
+                VkDescriptorSet push_set = get_descriptor_set(pool);
+                if (!push_set)
+                   mesa_loge("ZINK: failed to get push descriptor set! prepare to crash!");
+-               VKCTX(UpdateDescriptorSetWithTemplate)(screen->dev, push_set, pg->dd.templates[0], ctx);
++               VKCTX(UpdateDescriptorSetWithTemplate)(screen->dev, push_set, pg->dd.templates[0], ZINK_PUSH_DATA(ctx));
+                bs->dd.sets[pidx][0] = push_set;
+             }
+             assert(bs->dd.sets[pidx][0]);
+@@ -1680,7 +1688,7 @@ init_push_template_entry(VkDescriptorUpdateTemplateEntry *entry, unsigned bindin
+    entry->dstBinding = binding;
+    entry->descriptorCount = 1;
+    entry->descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+-   entry->offset = offsetof(struct zink_context, di.t.ubos[pstage][0]);
++   entry->offset = offsetof(struct zink_context, di.t.ubos[pstage][0]) - ZINK_PUSH_BASE;
+    entry->stride = sizeof(VkDescriptorBufferInfo);
+ }
+ 
+@@ -1705,7 +1713,7 @@ zink_descriptors_init(struct zink_context *ctx)
+    entry->dstBinding = ZINK_FBFETCH_BINDING;
+    entry->descriptorCount = 1;
+    entry->descriptorType = VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT;
+-   entry->offset = offsetof(struct zink_context, di.fbfetch);
++   entry->offset = offsetof(struct zink_context, di.fbfetch) - ZINK_PUSH_BASE;
+    entry->stride = sizeof(VkDescriptorImageInfo);
+    struct zink_descriptor_layout_key *layout_key;
+    if (!zink_descriptor_util_push_layouts_get(ctx))
