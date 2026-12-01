@@ -30,7 +30,7 @@ for p in sim dev; do
   bin=$IOS/build$SFX-$p/$BIN
   lib=$IOS/app-engine$SFX-$p/libbar-engine-objs.a
   [ -f "$bin" ] || continue
-  mesa=$HOME/build/bar/ios-mesa-$p/lib/libbar-mesa.a
+  mesa=${MESA_LIB:-$HOME/build/bar/ios-mesa-$p/lib/libbar-mesa.a}
   if [ ! -f "$lib" ] || [ "$bin" -nt "$lib" ] || { [ $G = 1 ] && [ "$mesa" -nt "$lib" ]; }; then
     PLAT=$p GFX=$G ETAG=${ETAG:-} "$HERE/engine-lib.sh"
   fi

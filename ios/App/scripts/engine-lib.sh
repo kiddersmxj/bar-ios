@@ -60,7 +60,8 @@ if [ "${GFX:-0}" = 1 ]; then
   nm "$OUT/libSDL2-bar.a" 2>/dev/null | grep -q ' T _BARSDL_SDL_GL_SwapWindow$' || { echo "SDL rename failed" >&2; exit 1; }
   MVK=$HOME/build/bar/dl-moltenvk/MoltenVK/MoltenVK/static/MoltenVK.xcframework
   MVK=$MVK/$([ "$PLAT" = sim ] && echo ios-arm64-simulator || echo ios-arm64)/libMoltenVK.a
-  MESA=$HOME/build/bar/ios-mesa-$PLAT/lib/libbar-mesa.a
+  # MESA_LIB links a Mesa archive of one's own (a patched Mesa under test).
+  MESA=${MESA_LIB:-$HOME/build/bar/ios-mesa-$PLAT/lib/libbar-mesa.a}
   [ -f "$MVK" ] && [ -f "$MESA" ] || { echo "need $MVK and $MESA (ios/mesa/static.sh)" >&2; exit 1; }
 fi
 

@@ -18,6 +18,8 @@
 #   SEGS     seconds measured per segment, "overview base fight" (default "60 60 90")
 #   MVKPERF  1 (default): MoltenVK performance tracking, GPU time per frame in the report
 #   HUD      1: Metal performance HUD on screen (shows in the screenshots)
+#   APPENV   more environment for the app, JSON members without braces
+#            ('"mesa_glthread":"false","MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS":"0"')
 #   TIMEOUT  wall clock limit in seconds (default 1500)
 #   LOBBY_ARGS  lobby for the app, plain words (default -BarLocalLobby YES)
 set -u
@@ -55,6 +57,7 @@ printf 'enabled=0\n' > "$OUT/plan-off.txt"; : > "$OUT/empty"
 ENVJSON="{\"MVK_CONFIG_LOG_LEVEL\":\"$([ "$MVKPERF" = 1 ] && echo 3 || echo 1)\""
 [ "$MVKPERF" = 1 ] && ENVJSON="$ENVJSON,\"MVK_CONFIG_PERFORMANCE_TRACKING\":\"1\",\"MVK_CONFIG_PERFORMANCE_LOGGING_FRAME_COUNT\":\"120\""
 [ "$HUD" = 1 ] && ENVJSON="$ENVJSON,\"MTL_HUD_ENABLED\":\"1\""
+[ -n "${APPENV:-}" ] && ENVJSON="$ENVJSON,$APPENV"
 ENVJSON="$ENVJSON}"
 # Auto join needs a valid name even for a demo.
 ARGS=(-BarAutoJoin YES -BarAskNotifications NO -BarName armjoin)
