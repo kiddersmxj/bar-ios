@@ -65,15 +65,16 @@ local COSTLY_WIDGETS = {
 	"Volumetric Clouds", "Depth of Field",
 }
 
--- BAR widgets whose cost is Lua every frame, switched off at level 4 when they are on, the
--- costliest first. Measured on the iPhone 12 replay of a late 2v2 (quality.md, Full content
--- on the iPhone 12): Show Builder Queue's ghosts 100 to 360 ms a second, the range and
--- sensor widgets and name tags a few each. Off for this game only: what they show (queued
--- buildings of other builders, range rings) is extra information, not the game.
+-- BAR widgets whose cost is Lua every frame, switched off at level 4 when they are on.
+-- The phone widget set leaves them off by default, so this acts when a player has turned
+-- them back on. Measured on the iPhone 12 replay of a late 2v2 (quality.md, Full content
+-- on the iPhone 12): a few ms of Lua a second each, Sensor Ranges Radar up to 19. Off for
+-- this game only: what they show (range rings, name tags) is extra information, not the
+-- game. Show Builder Queue is not here: its Lua time is the CPU waiting on the GPU, and
+-- with no ghosts drawn the frame rate was the same.
 local LUA_WIDGETS = {
-	"Show Builder Queue", "Defense Range GL4", "Attack Range GL4", "Sensor Ranges Radar",
-	"Sensor Ranges LOS", "Sensor Ranges Sonar", "Commander Name Tags", "BuildETA",
-	"Converter Usage",
+	"Sensor Ranges Radar", "Defense Range GL4", "Attack Range GL4", "Sensor Ranges LOS",
+	"Sensor Ranges Sonar", "Commander Name Tags", "BuildETA", "Converter Usage",
 }
 
 -- The cuts, in order. Level n has every cut up to STEPS[n]. Shadows come first: on the

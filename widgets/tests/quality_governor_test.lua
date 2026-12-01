@@ -21,7 +21,7 @@ local config = {
 local sent, echoes = {}, {}
 local gameFrame = 0
 local memText = nil
-local active = { ["SSAO"] = true, ["Decals GL4"] = true, ["Show Builder Queue"] = true }
+local active = { ["SSAO"] = true, ["Decals GL4"] = true, ["Defense Range GL4"] = true }
 
 local env = setmetatable({
 	Spring = {
@@ -85,9 +85,9 @@ check("steps again after the cooldown", level(), 2)
 check("level 2 cuts particles", has("maxparticles 3600"), true)
 run(6.5, 20)
 check("level 3 switches off costly widgets", level() == 3 and active["SSAO"], nil)
-check("level 3 leaves the Lua widgets", active["Show Builder Queue"], true)
+check("level 3 leaves the Lua widgets", active["Defense Range GL4"], true)
 run(6.5, 20)
-check("level 4 switches off costly Lua widgets", level() == 4 and active["Show Builder Queue"], nil)
+check("level 4 switches off costly Lua widgets", level() == 4 and active["Defense Range GL4"], nil)
 
 run(20, 32)
 check("between thresholds nothing changes", level(), 4)
@@ -95,7 +95,7 @@ run(25, 50)
 check("not up before 30 s of good frames", level(), 4)
 run(10, 50)
 check("up after 30 s over 40 fps", level(), 3)
-check("Lua widgets back on", active["Show Builder Queue"], true)
+check("Lua widgets back on", active["Defense Range GL4"], true)
 check("effect widgets still off", active["SSAO"], nil)
 
 run(8, 15)
