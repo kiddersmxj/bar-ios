@@ -1,5 +1,5 @@
-// Build settings for the one variant (Release.xcconfig adds the rest). No team ID
-// lives in this repo: scripts/sign.sh signs with the Apple team's profile.
+// Build settings for the one variant (Release.xcconfig adds the rest). No signing
+// here: the release build signs iPhone builds, the Simulator build signs ad hoc.
 
 PRODUCT_NAME = Bar
 // The App ID, registered on the Apple team with both memory capabilities.
