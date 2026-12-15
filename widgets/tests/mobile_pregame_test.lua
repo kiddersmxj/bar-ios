@@ -1,7 +1,7 @@
 -- Live test of the phone build grid before the game starts (not shipped). A user widget for
 -- a BAR Mobile skirmish with StartPosType 2 (choose in game) and one human. In the pregame
 -- it picks a start position, checks the grid shows the start unit's options, taps wind on
--- the grid, taps the ground to park the ghost and taps the ghost with /touchsim, checks
+-- the grid, double taps the ground (park, then place on the parked ghost) with /touchsim, checks
 -- BAR's pregame queue took it, screenshots the commander ghost and the queued ghost, readies,
 -- and checks the commander got the queue. Logs [pretest] lines, then quits.
 
@@ -107,12 +107,12 @@ function widget:Update(dt)
 	elseif step == 3 and t > 1.5 then
 		local st = WG.mobileBuild.state()
 		check("wind armed from the grid", st.armedName == windName, tostring(st.armedName))
+		-- 0.24: a tap parks the ghost, a tap on it places it, so a double tap places
 		local px, py = WG.mobileBuild.fingerFor(sx + 200, sz)
-		touch("tap", px, py)
+		touch("doubletap", px, py)
 		step, t = 4, 0
 	elseif step == 4 and t > 1.5 then
-		-- 0.22: the tap queues at once, under the finger
-		check("a tap queues it in BAR's pregame queue", queueLen() == 1, tostring(queueLen()))
+		check("a double tap queues it in BAR's pregame queue", queueLen() == 1, tostring(queueLen()))
 		shot("pregame-queue")
 		-- the bottom strip shows the pregame queue instead of control groups
 		local cells = WG.mobileSelection and WG.mobileSelection.cells() or {}
@@ -123,17 +123,17 @@ function widget:Update(dt)
 		end
 		check("strip shows the pregame queue, no groups", q == 1 and groups == 0, q .. " queue cells, " .. groups .. " group cells")
 		check("rail hidden before the start", not WG.mobileHud or not WG.mobileHud.button("com"))
-		-- tap the same place again: cancels it (BAR's pregame queue does this on a click)
+		-- the same place again: cancels it (BAR's pregame queue does this on a click)
 		local px, py = WG.mobileBuild.fingerFor(sx + 200, sz)
-		touch("tap", px, py)
+		touch("doubletap", px, py)
 		step, t = 41, 0
 	elseif step == 41 and t > 1.5 then
-		check("a tap on the queued one cancels it", queueLen() == 0, tostring(queueLen()))
+		check("a double tap on the queued one cancels it", queueLen() == 0, tostring(queueLen()))
 		local px, py = WG.mobileBuild.fingerFor(sx + 200, sz)
-		touch("tap", px, py)
+		touch("doubletap", px, py)
 		step, t = 42, 0
 	elseif step == 42 and t > 1.5 then
-		check("and a tap queues it again", queueLen() == 1, tostring(queueLen()))
+		check("and a double tap queues it again", queueLen() == 1, tostring(queueLen()))
 		check("still armed (Queue)", WG.mobileBuild.state().armedName == windName)
 		-- Ready, tapped through the touch layer with the building still armed: before 0.22
 		-- the armed building took the tap and Ready never got it

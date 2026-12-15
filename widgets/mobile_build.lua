@@ -9,19 +9,26 @@
 --   tap the open tab   fold the grid to its tabs; tap any tab to open it again
 --   double tap the extractor   area extractor (as a second click does in BAR)
 --   tap the armed cell in the strip   stop placing, the grid comes back
---   Queue / Direct, Row, Grid, Rotate in the strip   see below
+--   Queue / Direct, Snap, Rotate in the strip   see below
 --
--- With a building armed (BAR Mobile 0.22, docs/touch-controls.md, Build grid v2):
---   tap the map        place one exactly under the finger, as a click does in BAR
+-- With a building armed (BAR Mobile 0.24, docs/touch-controls.md, Placement 0.24). Only a
+-- second, deliberate touch queues anything, so a stray touch never builds:
 --   drag               the ghost rides 44 pt above the finger (a line joins them) so the
---                      finger does not hide it; lifting places it where the ghost is
---   hold 0.3 s, drag   a row (Row on) or a filled block (Grid on) from the held point to
---                      the finger, placed on lift
+--                      finger does not hide it; lifting parks it there
+--   tap                parks the ghost under the finger; a tap on the parked ghost places
+--                      it (so a double tap on a spot places one there)
+--   hold 0.3 s, drag   a row along the finger's path, straight or not, buildings flush,
+--                      the next one once the path has room for it; placed on lift
+--   two finger tap     a block filling the rectangle between the two fingers (BAR's
+--                      shift+alt drag), parked; a tap inside it places the block
 --   over a queued building   the placement cancels that queued building instead, as
 --                      BAR does (shift+click on a queued building, and its pregame queue)
+--   Snap               positions on BAR's building grid (Building Grid GL4: 3 build
+--                      squares, 48 elmos), drawn round the ghost while on
 -- The ghost is snapped to the build grid, extractors to the nearest free metal spot,
 -- green where it can go, red where it cannot, and a red cross over a queued building it
--- would cancel.
+-- would cancel. While a building is armed the camera looks down from overhead
+-- (touch_camera.lua, TouchBuildOverhead).
 --
 -- Queue or Direct (the strip's toggle and the order column's top button, one state:
 -- WG.mobileQueue, mobile_orders): Queue adds after the builders' queue and the building
@@ -73,6 +80,7 @@ local SPOT_SNAP = 220 -- elmos: an extractor ghost snaps to a free spot this nea
 local MAX_ROW, MAX_BLOCK = 30, 64
 
 local GREEN = { 0.3, 0.9, 0.3 }
+local drawBuildGrid -- defined with the drawing below
 local RED = { 1, 0.27, 0.22 }
 local GROUPS = "LuaUI/Images/groupicons/"
 local TAB_ICONS = { GROUPS .. "energy.png", GROUPS .. "weapon.png", GROUPS .. "util.png", GROUPS .. "builder.png" }
@@ -140,14 +148,15 @@ local queued = {} -- unitDefID -> count in the selected builders' queues
 local queuedRects = {} -- footprints of the queued buildings: { x, z, hx, hz, udid, unit, tag, index }
 
 local armedDefID, areaMex, armedAt = nil, false, 0
--- "row", "grid" or nil. On: a plain drag lays a row or a filled block, as shift+drag and
--- shift+alt+drag do in BAR. Off (the default): a drag aims the lifted ghost, and a hold
--- then drag still lays a row. Until 0.22 Row was on by default and only a held drag
--- laid anything, so Row and Grid seemed to do nothing.
-local mode = nil
-local ghost -- { x, y, z, facing, valid, spot }
+-- Snap (0.24): positions on BAR's building grid, 48 elmos (Building Grid GL4's gridSize 3
+-- build squares). Kept across games (TouchBuildSnap). 0.22 and 0.23 had Row and Grid
+-- toggles here; a held drag lays a row and a two finger tap a block instead.
+local GRID_STEP = 48
+local snapOn = Spring.GetConfigInt("TouchBuildSnap", 0) == 1
+local ghost -- { x, y, z, facing, valid, spot, parked }
 local touch -- finger in progress (fallback input)
-local plan -- { points = {...}, kind } while a row or block is being dragged
+local plan -- { points = {...}, gesture } while a row is being dragged
+local block -- { points = {...}, x0, z0, x1, z1 } a parked block from a two finger tap
 local circle -- { x, y, z, r } while an area extractor circle is dragged
 local first = false -- next placement goes to the front of the queue (More, "First")
 local gestureHandle
@@ -375,6 +384,13 @@ local function snapRaw(udid, wx, wz)
 			return { x = bx, y = by, z = bz, facing = f, valid = false }
 		end
 	end
+	if snapOn then
+		-- the footprint's corner on BAR's building grid; the corner lands on a multiple of
+		-- 16, so the engine's own snap below keeps it
+		local sx, sz = footprint(udid, f)
+		wx = math.floor((wx - sx / 2) / GRID_STEP + 0.5) * GRID_STEP + sx / 2
+		wz = math.floor((wz - sz / 2) / GRID_STEP + 0.5) * GRID_STEP + sz / 2
+	end
 	local bx, by, bz = spPos2BuildPos(udid, wx, spGetGroundHeight(wx, wz), wz, f)
 	return { x = bx, y = by, z = bz, facing = f, valid = spTestBuildOrder(udid, bx, by, bz, f) ~= 0 }
 end
@@ -484,6 +500,69 @@ local function planPoints(udid, kind, x0, z0, x1, z1)
 		end
 	end
 	return pts
+end
+
+-- A row along a drawn path (BAR Mobile 0.24): the first building under the start, then
+-- along the path, densified to 8 elmo steps, a building wherever the next snapped
+-- position no longer overlaps one already in the row. Straight drags give BAR's flush
+-- row, diagonal ones a staircase, curved ones follow the finger.
+-- state (optional) carries the plan between calls while the finger moves: only the path
+-- points added since the last call are walked, and a step still inside the last
+-- building's footprint is skipped before any snap, so a long drag costs a few snaps a
+-- frame rather than the whole path again.
+local function planPath(udid, path, state)
+	state = state or {}
+	local pts = state.pts or {}
+	state.pts = pts
+	state.seen = state.seen or {}
+	local seen = state.seen
+	if not path or #path == 0 then
+		return pts, state
+	end
+	local function px(p) return p[1] or p.x end
+	local function pz(p) return p[3] or p.z end
+	local f = facing()
+	local fx, fz = footprint(udid, f)
+	local function clashes(p)
+		for _, q in ipairs(pts) do
+			if math.abs(q.x - p.x) < fx - 0.5 and math.abs(q.z - p.z) < fz - 0.5 then
+				return true
+			end
+		end
+		return false
+	end
+	local function try(x, z)
+		if #pts >= MAX_ROW then
+			return
+		end
+		local last = pts[#pts]
+		if last and math.abs(last.x - x) < fx / 2 and math.abs(last.z - z) < fz / 2 then
+			return -- still over the last building
+		end
+		local p = snap(udid, x, z)
+		local key = math.floor(p.x) .. ":" .. math.floor(p.z)
+		if not seen[key] then
+			seen[key] = true
+			if not clashes(p) then
+				pts[#pts + 1] = p
+			end
+		end
+	end
+	local done = state.done or 0
+	if done == 0 then
+		try(px(path[1]), pz(path[1]))
+		done = 1
+	end
+	for i = done + 1, #path do
+		local ax, az, bx, bz = px(path[i - 1]), pz(path[i - 1]), px(path[i]), pz(path[i])
+		local len = math.sqrt((bx - ax) ^ 2 + (bz - az) ^ 2)
+		local n = math.max(1, math.ceil(len / 8))
+		for k = 1, n do
+			try(ax + (bx - ax) * k / n, az + (bz - az) * k / n)
+		end
+	end
+	state.done = #path
+	return pts, state
 end
 
 local function ghostOffset()
@@ -692,7 +771,15 @@ local function gestures()
 	return g and g.arm and g or nil
 end
 
-local onGhostWorld, onTapWorld, onLineWorld, onCircleWorld, disarm
+local onGhostWorld, onTapWorld, onLineWorld, onPathWorld, onTwoTapWorld, onCircleWorld, disarm
+
+-- the overhead view while placing (touch_camera.lua)
+local function overheadCamera(on)
+	local cam = WG.touchCamera
+	if cam and cam.setOverhead then
+		cam.setOverhead(on)
+	end
+end
 
 local function armGestures()
 	local g = gestures()
@@ -712,20 +799,20 @@ local function armGestures()
 		spec.shape = "ghost"
 		-- the ghost follows the finger: under it until it moves, then 44 pt above it
 		spec.onGhost = function(x, y, z, sx, sy, lifted)
-			onGhostWorld(x, z)
+			onGhostWorld(x, z, lifted)
 		end
-		-- a tap (under the finger) or the lift after a drag (where the ghost was)
+		-- a tap (under the finger: park, or place on the parked ghost) or the lift after a
+		-- drag (park where the ghost was)
 		spec.onPoint = function(x, y, z, unitID, sx, sy, how)
-			onTapWorld(x, z)
+			onTapWorld(x, z, sx, sy, how)
 		end
-		spec.lineDrag = function()
-			return mode ~= nil
-		end
+		-- a held drag: a row along the finger's path
 		spec.onLine = function(points, held)
-			local a, b = points[1], points[#points]
-			if a and b then
-				onLineWorld(a[1] or a.x, a[3] or a.z, b[1] or b.x, b[3] or b.z)
-			end
+			onPathWorld(points)
+		end
+		-- two fingers: a block between them, parked
+		spec.onTwoTap = function(a, b)
+			onTwoTapWorld(a, b)
 		end
 	end
 	spec.onCancel = function()
@@ -736,14 +823,15 @@ end
 
 local function arm(udid)
 	armedDefID, areaMex, armedAt = udid, false, now()
-	ghost, plan, circle, touch = nil, nil, nil, nil
+	ghost, plan, circle, touch, block = nil, nil, nil, nil, nil
 	sound("click")
 	armGestures()
+	overheadCamera(true)
 end
 
 local function armAreaMex(udid)
 	armedDefID, areaMex, armedAt = udid, true, now()
-	ghost, plan, circle, touch = nil, nil, nil, nil
+	ghost, plan, circle, touch, block = nil, nil, nil, nil, nil
 	if WG.areamex and WG.areamex.setAreaMexType then
 		WG.areamex.setAreaMexType(-udid)
 	end
@@ -757,8 +845,11 @@ disarm = function()
 		g.disarm(gestureHandle)
 	end
 	gestureHandle = nil
+	if armedDefID then
+		overheadCamera(false)
+	end
 	armedDefID, areaMex = nil, false
-	ghost, plan, circle, touch = nil, nil, nil, nil
+	ghost, plan, circle, touch, block = nil, nil, nil, nil, nil
 end
 
 local function stripShown()
@@ -768,8 +859,17 @@ end
 --------------------------------------------------------------------------------
 -- what a finger on the map does while armed, in world terms
 
-onGhostWorld = function(wx, wz)
-	if armedDefID and not areaMex then
+-- the finger moving with the ghost above it (lifted), or a finger landing (not lifted):
+-- a landing finger shows the ghost under it only while nothing is parked, so the touch
+-- that confirms a parked ghost does not move it first
+onGhostWorld = function(wx, wz, lifted)
+	if not armedDefID or areaMex then
+		return
+	end
+	if lifted then
+		block = nil
+		ghost = snap(armedDefID, wx, wz)
+	elseif not (ghost and ghost.parked) and not block then
 		ghost = snap(armedDefID, wx, wz)
 	end
 end
@@ -782,13 +882,34 @@ local function afterPlacement()
 	end
 end
 
--- a tap, or the lift after a drag: place one there; over a queued building, cancel that
--- one instead; where nothing can go, leave the red ghost there to show why
-onTapWorld = function(wx, wz)
-	if not armedDefID or areaMex then
-		return
+-- the finger's tap on the parked ghost: within 22 pt of its centre, or inside its
+-- footprint on screen
+local function onParked(sx, sy, wx, wz)
+	if not (ghost and ghost.parked) then
+		return false
 	end
-	local p = snap(armedDefID, wx, wz)
+	if sx then
+		local gx, gy = spWorldToScreenCoords(ghost.x, ghost.y, ghost.z)
+		if gx and (gx - sx) ^ 2 + (gy - sy) ^ 2 <= (22 * ppp) ^ 2 then
+			return true
+		end
+	end
+	local fx, fz = footprint(armedDefID, ghost.facing)
+	return math.abs(wx - ghost.x) <= fx / 2 + 8 and math.abs(wz - ghost.z) <= fz / 2 + 8
+end
+
+local function inBlock(wx, wz)
+	if not block then
+		return false
+	end
+	local m = 8
+	return wx >= block.x0 - m and wx <= block.x1 + m and wz >= block.z0 - m and wz <= block.z1 + m
+end
+
+-- place the parked ghost: over a queued building, cancel that one instead; where nothing
+-- can go, keep the red ghost there to show why
+local function placeGhost()
+	local p = snap(armedDefID, ghost.x, ghost.z)
 	if p.cancel then
 		cancelQueued(p.cancel)
 		ghost = nil
@@ -800,19 +921,82 @@ onTapWorld = function(wx, wz)
 		return
 	end
 	haptic("error")
+	p.parked = true
 	ghost = p
 end
 
-onLineWorld = function(x0, z0, x1, z1)
+-- A tap (how "tap") or the lift after a drag (how "lift", at the lifted ghost). Only a
+-- tap on what is parked queues anything (BAR Mobile 0.24): a tap inside a parked block
+-- places the block, a tap on the parked ghost places it; any other tap, and every lift,
+-- parks the ghost there. So a stray touch never builds, and a double tap on a spot does.
+onTapWorld = function(wx, wz, sx, sy, how)
 	if not armedDefID or areaMex then
 		return
 	end
-	local pts = planPoints(armedDefID, mode or "row", x0, z0, x1, z1)
+	if how ~= "lift" then
+		if block and inBlock(wx, wz) then
+			-- checked again now: something may have been queued or built there since
+			local pts = {}
+			for _, q in ipairs(block.points) do
+				local p = snap(armedDefID, q.x, q.z)
+				if not p.cancel then
+					pts[#pts + 1] = p
+				end
+			end
+			block = nil
+			if order(armedDefID, pts) > 0 then
+				ghost = nil
+				afterPlacement()
+			end
+			return
+		end
+		if onParked(sx, sy, wx, wz) then
+			placeGhost()
+			return
+		end
+	end
+	block = nil
+	ghost = snap(armedDefID, wx, wz)
+	ghost.parked = true
+	haptic("light")
+end
+
+-- a held drag: a row along the path, placed on lift (the hold is the deliberate act)
+onPathWorld = function(path)
+	if not armedDefID or areaMex then
+		return
+	end
+	local pts = planPath(armedDefID, path)
 	local n = order(armedDefID, pts)
-	ghost, plan = nil, nil
+	ghost, plan, block = nil, nil, nil
 	if n > 0 then
 		afterPlacement()
 	end
+end
+
+-- the fallback input's held drag: a straight row from a to b
+onLineWorld = function(x0, z0, x1, z1)
+	onPathWorld({ { x0, 0, z0 }, { x1, 0, z1 } })
+end
+
+-- a two finger tap: the block between the fingers, parked until a tap inside it
+onTwoTapWorld = function(a, b)
+	if not armedDefID or areaMex or not (a and b) then
+		return
+	end
+	local pts = planPoints(armedDefID, "grid", a[1], a[3], b[1], b[3])
+	if #pts == 0 then
+		return
+	end
+	local x0, z0, x1, z1 = math.huge, math.huge, -math.huge, -math.huge
+	for _, p in ipairs(pts) do
+		local fx, fz = footprint(armedDefID, p.facing)
+		x0, z0 = math.min(x0, p.x - fx / 2), math.min(z0, p.z - fz / 2)
+		x1, z1 = math.max(x1, p.x + fx / 2), math.max(z1, p.z + fz / 2)
+	end
+	block = { points = pts, x0 = x0, z0 = z0, x1 = x1, z1 = z1 }
+	ghost = nil
+	haptic("medium")
 end
 
 onCircleWorld = function(cx, cz, r)
@@ -846,10 +1030,10 @@ local function touchInput(phase, x, y)
 			end
 			return true
 		end
-		-- the ghost under the finger until it moves (where a tap places it)
+		-- the ghost under the finger until it moves, unless one is parked
 		local wx, _, wz = ground(x, y)
 		if wx then
-			ghost = snap(armedDefID, wx, wz)
+			onGhostWorld(wx, wz, false)
 			touch.wx, touch.wz = wx, wz
 		end
 		return true
@@ -867,8 +1051,8 @@ local function touchInput(phase, x, y)
 	if phase == "move" then
 		if not touch.moved and math.abs(x - touch.x0) + math.abs(y - touch.y0) > HOLD_SLOP * ppp then
 			touch.moved = true
-			if (touch.held or mode) and not areaMex and touch.wx then
-				plan = { x0 = touch.wx, z0 = touch.wz, points = {} }
+			if touch.held and not areaMex and touch.wx then
+				plan = { path = { { touch.wx, 0, touch.wz } }, points = {} }
 			end
 		end
 		if areaMex then
@@ -881,10 +1065,10 @@ local function touchInput(phase, x, y)
 			local wx, _, wz = ground(x, plan and y or (y + ghostOffset()))
 			if wx then
 				if plan then
-					plan.x1, plan.z1 = wx, wz
-					plan.points = planPoints(armedDefID, mode or "row", plan.x0, plan.z0, wx, wz)
+					plan.path[#plan.path + 1] = { wx, 0, wz }
+					plan.points = planPath(armedDefID, plan.path)
 				else
-					ghost = snap(armedDefID, wx, wz)
+					onGhostWorld(wx, wz, true)
 				end
 			end
 		end
@@ -903,13 +1087,13 @@ local function touchInput(phase, x, y)
 		elseif plan then
 			local pl = plan
 			plan = nil
-			onLineWorld(pl.x0, pl.z0, pl.x1 or pl.x0, pl.z1 or pl.z0)
+			onPathWorld(pl.path)
 		elseif not tch.moved then
 			if tch.wx then
-				onTapWorld(tch.wx, tch.wz)
+				onTapWorld(tch.wx, tch.wz, tch.x0, tch.y0, "tap")
 			end
 		elseif ghost then
-			onTapWorld(ghost.x, ghost.z)
+			onTapWorld(ghost.x, ghost.z, nil, nil, "lift")
 		end
 		return true
 	end
@@ -941,7 +1125,7 @@ local function layout()
 	local right = vsx - s.right
 	if stripShown() then
 		right = vsx - s.edge
-		local items = areaMex and { "armed", "queue" } or { "armed", "queue", "row", "grid", "rotate" }
+		local items = areaMex and { "armed", "queue" } or { "armed", "queue", "snap", "rotate" }
 		local w = #items * cell + (#items - 1) * gap + 2 * pad
 		panel = { x0 = right - w, y0 = bottom, x1 = right, y1 = bottom + cell + 2 * pad }
 		for i, what in ipairs(items) do
@@ -1027,17 +1211,24 @@ local function tapRect(r)
 				q.set(not queueOn())
 			end
 			sound("click")
-		elseif r.what == "row" then
-			mode = mode ~= "row" and "row" or nil
-			sound("click")
-		elseif r.what == "grid" then
-			mode = mode ~= "grid" and "grid" or nil
+		elseif r.what == "snap" then
+			snapOn = not snapOn
+			Spring.SetConfigInt("TouchBuildSnap", snapOn and 1 or 0)
+			if ghost then
+				local parked = ghost.parked
+				ghost = snap(armedDefID, ghost.x, ghost.z)
+				ghost.parked = parked
+			end
+			block = nil
 			sound("click")
 		elseif r.what == "rotate" then
 			Spring.SendCommands("buildfacing inc")
 			if ghost then
+				local parked = ghost.parked
 				ghost = snap(armedDefID, ghost.x, ghost.z)
+				ghost.parked = parked
 			end
+			block = nil
 			sound("click")
 		end
 	end
@@ -1096,6 +1287,9 @@ local function bannerText()
 	local name = nameOf[armedDefID]
 	if areaMex then
 		return "Area " .. name
+	end
+	if block then
+		return name .. " x" .. #block.points
 	end
 	if ghost and ghost.cancel then
 		return name, "cancel"
@@ -1181,11 +1375,11 @@ function widget:DrawScreen()
 					state = state,
 					lights = { count = 2, on = on and 2 or 1 },
 				})
-			elseif r.what == "row" or r.what == "grid" then
+			elseif r.what == "snap" then
 				ui.button(r.x0, r.y0, r.x1, r.y1, {
-					label = r.what == "row" and "Row" or "Grid",
+					label = "Snap",
 					state = state,
-					lights = { count = 2, on = mode == r.what and 2 or 1 },
+					lights = { count = 2, on = snapOn and 2 or 1 },
 				})
 			elseif r.what == "rotate" then
 				ui.button(r.x0, r.y0, r.x1, r.y1, { label = "Rotate", fontSize = 11, state = state })
@@ -1252,6 +1446,52 @@ local function drawCancel(list)
 	end
 end
 
+-- BAR's Building Grid GL4 look while Snap is on: lines every 48 elmos round the ghost in
+-- its pale green, faint, and every fourth line strong. Drawn on the ground in short
+-- segments, 11 lines each way.
+local GRID_LINES, GRID_SEG = 5, 16
+-- one display list per grid square the ghost is over: the lines follow the ground, so they
+-- are built once (about 700 height samples) and replayed until the ghost moves a square
+local gridList, gridKey
+local function buildGridLines(bx, bz)
+	local span = GRID_LINES * GRID_STEP
+	gl.LineWidth(1.5)
+	for k = -GRID_LINES, GRID_LINES do
+		local x = bx + k * GRID_STEP
+		local z = bz + k * GRID_STEP
+		local strong = (math.floor(x / GRID_STEP + 0.5) % 4 == 0)
+		gl.Color(0.7, 1, 0.7, strong and 0.6 or 0.25)
+		gl.BeginEnd(GL.LINE_STRIP, function()
+			for zz = bz - span, bz + span, GRID_SEG do
+				gl.Vertex(x, spGetGroundHeight(x, zz) + 2, zz)
+			end
+		end)
+		strong = (math.floor(z / GRID_STEP + 0.5) % 4 == 0)
+		gl.Color(0.7, 1, 0.7, strong and 0.6 or 0.25)
+		gl.BeginEnd(GL.LINE_STRIP, function()
+			for xx = bx - span, bx + span, GRID_SEG do
+				gl.Vertex(xx, spGetGroundHeight(xx, z) + 2, z)
+			end
+		end)
+	end
+	gl.LineWidth(1)
+end
+
+drawBuildGrid = function(cx, cz)
+	local bx = math.floor(cx / GRID_STEP + 0.5) * GRID_STEP
+	local bz = math.floor(cz / GRID_STEP + 0.5) * GRID_STEP
+	local key = bx .. ":" .. bz
+	if key ~= gridKey then
+		if gridList then
+			gl.DeleteList(gridList)
+		end
+		gridList = gl.CreateList(buildGridLines, bx, bz)
+		gridKey = key
+	end
+	gl.DepthTest(false)
+	gl.CallList(gridList)
+end
+
 local function dropShapes()
 	for key, id in pairs(shapes) do
 		if not shapeSeen[key] and WG.StopDrawUnitShapeGL4 then
@@ -1265,13 +1505,30 @@ end
 function widget:DrawWorld()
 	local d = armedDefID and not areaMex and drawingNow()
 	if d and d.shape == "ghost" and d.held and d.x0 then
-		plan = { x0 = d.x0, z0 = d.z0, points = planPoints(armedDefID, mode or "row", d.x0, d.z0, d.x, d.z), gesture = true }
+		-- the held row so far, extended with the path points added since last frame
+		local path = d.path or { { d.x0, d.y0, d.z0 } }
+		if not (plan and plan.gesture and plan.path == path) then
+			plan = { gesture = true, path = path, state = {} }
+		end
+		if plan.state.done ~= #path then
+			plan.points = planPath(armedDefID, path, plan.state)
+		end
 	elseif plan and plan.gesture then
 		plan = nil
 	end
 	if armedDefID and not areaMex then
+		if snapOn then
+			local gp = plan and plan.points[#plan.points] or ghost or (block and block.points[1])
+			if gp then
+				drawBuildGrid(gp.x, gp.z)
+			end
+		end
 		if plan then
 			for _, p in ipairs(plan.points) do
+				drawGhost(armedDefID, p, 0.5)
+			end
+		elseif block then
+			for _, p in ipairs(block.points) do
 				drawGhost(armedDefID, p, 0.5)
 			end
 		elseif ghost and ghost.cancel then
@@ -1448,8 +1705,11 @@ function widget:Initialize()
 				armed = armedDefID,
 				armedName = armedDefID and UnitDefs[armedDefID].name,
 				areaMex = areaMex,
-				mode = mode,
-				ghost = ghost and { x = ghost.x, z = ghost.z, valid = ghost.valid, cancel = ghost.cancel and #ghost.cancel or 0 } or nil,
+				snap = snapOn,
+				parked = ghost and ghost.parked and true or false,
+				block = block and #block.points or 0,
+				ghost = ghost and { x = ghost.x, z = ghost.z, valid = ghost.valid, cancel = ghost.cancel and #ghost.cancel or 0,
+					parked = ghost.parked and true or false } or nil,
 				queued = #queuedRects,
 				plan = plan and #plan.points or 0,
 				cells = cells,
@@ -1477,11 +1737,19 @@ function widget:Initialize()
 		end,
 		queueOn = queueOn,
 		ghostScreen = ghostScreen,
+		-- the parked block's buildings { x, z, ... }, or nil
+		blockPoints = function()
+			return block and block.points or nil
+		end,
 	}
 end
 
 function widget:Shutdown()
 	disarm()
+	if gridList then
+		gl.DeleteList(gridList)
+		gridList = nil
+	end
 	for key, id in pairs(shapes) do
 		if WG.StopDrawUnitShapeGL4 then
 			WG.StopDrawUnitShapeGL4(id)

@@ -1,9 +1,12 @@
 -- Live test of the phone build grid (widgets/mobile_build.lua), not shipped. A user widget:
 -- in a BAR Mobile skirmish at the phone's view, with the commander, it plays a scripted
--- opening through /touchsim (area extractor by double tapping the extractor, a row of wind,
--- a Bot Lab placed with the ghost and confirmed by tapping it), then a block of solars,
--- Queue red (replace) against green (add), and folding the grid. Logs [buildtest] PASS or
--- FAIL lines, takes screenshots and quits. Docs: docs/touch-controls.md, Build grid.
+-- opening through /touchsim (area extractor by double tapping the extractor, a bent row of
+-- wind from a held drag, a Bot Lab parked by a tap and placed by a tap on its ghost), then
+-- the 0.24 placement: cancel over a queued building, a double tap, a block of solars from
+-- a two finger tap, Snap on BAR's building grid, Queue red (replace) against green (add),
+-- a drag parking the ghost, the overhead camera while placing, and folding the grid. Logs
+-- [buildtest] PASS or FAIL lines, takes screenshots and quits. Docs:
+-- docs/touch-controls.md, Build grid.
 
 function widget:GetInfo()
 	return { name = "Mobile Build Test", desc = "", author = "test", layer = 0, enabled = true }
@@ -14,6 +17,7 @@ local com, comX, comZ
 local spots = {}
 local openingStart
 local labX, labZ, dragX, dragZ
+local solarsBefore = 0
 
 local function log(s)
 	Spring.Echo("[buildtest] " .. s)
@@ -62,6 +66,12 @@ local function fingerFor(x, z)
 	local vsx, vsy = Spring.GetViewGeometry()
 	local sx, sy = mb().fingerFor(x, z)
 	return sx / vsx, sy / vsy
+end
+
+-- the first building of the parked block (WG.mobileBuild.blockPoints)
+function blockFirst()
+	local pts = mb().blockPoints and mb().blockPoints()
+	return pts and pts[1]
 end
 
 local function screenFrac(x, z)
@@ -202,24 +212,36 @@ local steps = {
 	end },
 	{ 9, function()
 		local s = st()
-		check("wind armed, grid folded into the strip, Row and Grid off", s.armedName == wind and s.strip and s.mode == nil,
-			tostring(s.armedName) .. " strip " .. tostring(s.strip) .. " mode " .. tostring(s.mode))
+		check("wind armed, grid folded into the strip, Snap off", s.armedName == wind and s.strip and not s.snap,
+			tostring(s.armedName) .. " strip " .. tostring(s.strip) .. " snap " .. tostring(s.snap))
+		local cs = Spring.GetCameraState()
+		check("placing turns the camera overhead (0.24)", cs.rx and cs.rx >= math.pi * 0.93, string.format("pitch %.2f", cs.rx or -1))
 		local x, z = freeSpot(wind, 1, -0.4)
 		if not x then
 			log("no free spot for the row")
 			return
 		end
 		local fx, fy = fingerFor(x, z)
-		log(string.format("row from %.0f %.0f, finger at %.3f %.3f", x, z, fx, fy))
-		sim("line", fx, fy) -- hold 0.6 s, then drag 0.15 of the view to the right
+		log(string.format("bent row from %.0f %.0f, finger at %.3f %.3f", x, z, fx, fy))
+		sim("bentline", fx, fy) -- hold 0.45 s, then right 0.12 and up 0.15 of the view
 	end },
-	{ 9.68, function()
+	{ 9.6, function()
 		check("held drag shows a row", (st().plan or 0) >= 2, tostring(st().plan))
 		shot("row")
 	end },
 	{ 11, function()
 		local n = queueOf(wind)
-		check("row of 2 or more " .. wind .. " queued", n >= 2, n .. " queued")
+		check("bent row of 3 or more " .. wind .. " queued", n >= 3, n .. " queued")
+		-- the row follows the path: some step right, some step along z
+		local xs, zs = {}, {}
+		for _, c in ipairs(Spring.GetUnitCommands(com, 200) or {}) do
+			if c.id == -UnitDefNames[wind].id then
+				xs[#xs + 1], zs[#zs + 1] = c.params[1], c.params[3]
+			end
+		end
+		local spanX = (#xs > 0) and (math.max(unpack(xs)) - math.min(unpack(xs))) or 0
+		local spanZ = (#zs > 0) and (math.max(unpack(zs)) - math.min(unpack(zs))) or 0
+		check("the row bends with the finger", spanX >= 40 and spanZ >= 40, string.format("spans %.0f x %.0f elmos", spanX, spanZ))
 		check("still armed for the next one", st().armedName == wind)
 		tapWhere("strip", "armed")
 	end },
@@ -250,8 +272,15 @@ local steps = {
 		labX, labZ = x, z
 		sim("tap", fingerFor(x, z))
 	end },
-	{ 15, function()
-		-- 0.22: a tap places at once, exactly under the finger (was: park, then tap the ghost)
+	{ 14.7, function()
+		-- 0.24: the first tap only parks the ghost there; nothing is queued
+		local s = st()
+		check("a tap parks the Bot Lab, queues nothing", queueOf("armlab") == 0 and s.parked,
+			queueOf("armlab") .. " queued, parked " .. tostring(s.parked))
+		shot("parked")
+		sim("tap", fingerFor(labX, labZ))
+	end },
+	{ 15.5, function()
 		local n = queueOf("armlab")
 		local d = -1
 		for _, c in ipairs(Spring.GetUnitCommands(com, 200) or {}) do
@@ -259,51 +288,59 @@ local steps = {
 				d = math.sqrt((c.params[1] - labX) ^ 2 + (c.params[3] - labZ) ^ 2)
 			end
 		end
-		check("a tap queues the Bot Lab under the finger", n == 1 and d >= 0 and d < 24, string.format("%d queued, %.0f elmos off", n, d))
+		check("a tap on the parked ghost queues the Bot Lab there", n == 1 and d >= 0 and d < 24, string.format("%d queued, %.0f elmos off", n, d))
 		local t = Spring.DiffTimers(Spring.GetTimer(), openingStart)
 		local m, w, all = queueOf("armmex"), queueOf(wind), select(2, queueOf())
 		check("opening under 30 s of taps", t < 30, string.format("%.1f s, %d extractors, %d %s, %d lab, %d orders", t, m, w, wind, n, all))
 		shot("opening")
-		-- over the queued lab: hold still (the ghost under the finger shows the cancel)
-		sim("holdtap", fingerFor(labX, labZ))
-	end },
-	{ 15.35, function()
-		local s = st()
-		check("over a queued building the ghost shows a cancel", s.ghost and s.ghost.cancel and s.ghost.cancel >= 1,
-			tostring(s.ghost and s.ghost.cancel))
-		shot("cancel")
-	end },
-	{ 16.5, function()
-		check("placing over the queued Bot Lab cancels it", queueOf("armlab") == 0, queueOf("armlab") .. " queued")
-		check("still armed after a cancel", st().armedName == "armlab")
+		-- over the queued lab: a tap parks the ghost there, showing the cancel
 		sim("tap", fingerFor(labX, labZ))
 	end },
-	{ 17.5, function()
-		check("a tap there again queues it again", queueOf("armlab") == 1)
-		-- block of solars
+	{ 16.2, function()
+		local s = st()
+		check("over a queued building the parked ghost shows a cancel", s.ghost and s.ghost.cancel and s.ghost.cancel >= 1,
+			tostring(s.ghost and s.ghost.cancel))
+		check("parking over it cancels nothing yet", queueOf("armlab") == 1)
+		shot("cancel")
+		sim("tap", fingerFor(labX, labZ))
+	end },
+	{ 17, function()
+		check("a tap on it cancels the queued Bot Lab", queueOf("armlab") == 0, queueOf("armlab") .. " queued")
+		check("still armed after a cancel", st().armedName == "armlab")
+		-- a double tap on a spot places there at once
+		sim("doubletap", fingerFor(labX, labZ))
+	end },
+	{ 18, function()
+		check("a double tap queues it again", queueOf("armlab") == 1, queueOf("armlab") .. " queued")
 		tapWhere("strip", "armed")
 	end },
-	{ 18, function() tapWhere("tab", 1) end },
-	{ 18.6, function() tapWhere("cell", "armsolar") end },
-	{ 19.2, function() tapWhere("strip", "grid") end },
-	{ 20, function()
-		check("Grid on, Row off", st().mode == "grid")
+	{ 18.5, function() tapWhere("tab", 1) end },
+	{ 19.1, function() tapWhere("cell", "armsolar") end },
+	{ 19.8, function()
 		check("BAR's Grid menu replaced", not WG.gridmenu)
-		shot("toggles")
+		shot("strip")
 		local x, z = freeSpot("armsolar", 0.3, 1)
+		solarsBefore = queueOf("armsolar")
 		if x then
-			-- Grid on: a plain drag lays the block at once (BAR's shift+alt+drag), no hold
-			sim("drag", fingerFor(x, z)) -- 0.2 x 0.1 of the view over 0.35 s
+			-- two fingers tapped apart: the block between them, parked (BAR's shift+alt drag)
+			sim("blocktap", fingerFor(x, z))
 		end
 	end },
-	{ 20.27, function()
-		check("a plain drag with Grid on shows a block", (st().plan or 0) >= 4, tostring(st().plan))
+	{ 20.4, function()
+		local s = st()
+		check("a two finger tap parks a block, queues nothing", (s.block or 0) >= 4 and queueOf("armsolar") == solarsBefore,
+			tostring(s.block) .. " in the block, " .. (queueOf("armsolar") - solarsBefore) .. " queued")
 		shot("block")
+		-- a tap inside the block (its first building) places all of it
+		local p = blockFirst()
+		if p then
+			sim("tap", fingerFor(p.x, p.z))
+		end
 	end },
-	{ 22, function()
-		local n = queueOf("armsolar")
-		check("block of 4 or more solars queued", n >= 4, n .. " queued")
-		-- nothing queued overlaps anything else queued (rows flush, blocks, taps, BAR's
+	{ 21.4, function()
+		local n = queueOf("armsolar") - solarsBefore
+		check("a tap inside the block queues it", n >= 4, n .. " queued")
+		-- nothing queued overlaps anything else queued (rows, blocks, taps, BAR's
 		-- extractors): footprints from the commander's queue
 		local rects, overlaps = {}, 0
 		for _, c in ipairs(Spring.GetUnitCommands(com, 200) or {}) do
@@ -322,44 +359,66 @@ local steps = {
 			end
 		end
 		check("no queued building overlaps another", overlaps == 0, overlaps .. " overlaps in " .. #rects)
-		tapWhere("strip", "grid")
+		tapWhere("strip", "snap")
+	end },
+	{ 22, function()
+		check("Snap on", st().snap)
+		local x, z = freeSpot("armsolar", -0.5, 1)
+		if x then
+			sim("tap", fingerFor(x + 13, z - 7))
+		end
+	end },
+	{ 22.6, function()
+		local s = st()
+		local g = s.ghost
+		local fx = UnitDefs[UnitDefNames.armsolar.id].xsize * 4
+		local fz = UnitDefs[UnitDefNames.armsolar.id].zsize * 4
+		local onGrid = g and math.abs(((g.x - fx) / 48) - math.floor((g.x - fx) / 48 + 0.5)) < 0.01
+			and math.abs(((g.z - fz) / 48) - math.floor((g.z - fz) / 48 + 0.5)) < 0.01
+		check("Snap puts the parked ghost's corner on BAR's 48 elmo building grid", onGrid and true or false,
+			g and string.format("ghost %.0f %.0f", g.x, g.z) or "no ghost")
+		shot("snap")
+		tapWhere("strip", "snap")
 	end },
 	-- Queue (adds, stays armed) against Direct (replaces the queue, then stops placing),
 	-- flipped with the strip's toggle
-	{ 23, function()
+	{ 23.2, function()
+		check("Snap off again", not st().snap)
 		local q = WG.mobileQueue
 		check("Queue on for a builder", q and q.on and q.on() and mb().queueOn())
 		tapWhere("strip", "queue")
 	end },
-	{ 23.6, function()
+	{ 23.8, function()
 		check("the strip's toggle turns it to Direct", not WG.mobileQueue.on() and not mb().queueOn())
 		shot("direct")
 		local x, z = freeSpot("armsolar", -1, 0.4)
 		if x then
-			sim("tap", fingerFor(x, z))
+			sim("doubletap", fingerFor(x, z))
 		end
 	end },
-	{ 24.6, function()
+	{ 24.8, function()
 		local _, total = queueOf()
 		check("Direct: the placement replaces the queue", total == 1, total .. " orders")
 		check("Direct: placing stops after one, as a plain click in BAR", not st().armed and st().visible)
+		local cs = Spring.GetCameraState()
+		check("the pitch goes back after placing", cs.rx and cs.rx < math.pi * 0.93, string.format("pitch %.2f", cs.rx or -1))
 		tapWhere("cell", "armsolar")
 	end },
-	{ 25.2, function()
+	{ 25.4, function()
 		tapWhere("strip", "queue")
 	end },
-	{ 25.8, function()
+	{ 26, function()
 		check("the toggle turns it back to Queue", WG.mobileQueue.on())
 		local x, z = freeSpot("armsolar", -1, -0.4)
 		if x then
-			sim("tap", fingerFor(x, z))
+			sim("doubletap", fingerFor(x, z))
 		end
 	end },
-	{ 26.8, function()
+	{ 27, function()
 		local _, total = queueOf()
 		check("Queue: the placement adds to the queue", total == 2, total .. " orders")
 		check("Queue: still armed for the next one", st().armedName == "armsolar")
-		-- a plain drag: the ghost rides above the finger, the lift places it there
+		-- a plain drag: the ghost rides above the finger, the lift parks it there
 		local x, z = freeSpot("armsolar", 1, 1, true)
 		if not x then
 			x, z = freeSpot("armsolar", -1, 1, true)
@@ -372,8 +431,18 @@ local steps = {
 			dragX, dragZ = x, z
 		end
 	end },
-	{ 26.95, function() shot("drag-lifted") end },
-	{ 27.8, function()
+	{ 27.15, function() shot("drag-lifted") end },
+	{ 28, function()
+		local s = st()
+		local _, total = queueOf()
+		check("a drag parks the ghost where it was lifted, queues nothing", s.parked and total == 2 and s.ghost
+			and math.sqrt((s.ghost.x - dragX) ^ 2 + (s.ghost.z - dragZ) ^ 2) < 40,
+			string.format("%d orders, parked %s", total, tostring(s.parked)))
+		if s.ghost then
+			sim("tap", screenFrac(s.ghost.x, s.ghost.z))
+		end
+	end },
+	{ 28.8, function()
 		local d = -1
 		for _, c in ipairs(Spring.GetUnitCommands(com, 200) or {}) do
 			if c.id == -UnitDefNames.armsolar.id and dragX then
@@ -383,24 +452,24 @@ local steps = {
 				end
 			end
 		end
-		check("a drag places where the lifted ghost was", d >= 0 and d < 40, string.format("%.0f elmos off", d))
+		check("a tap on the parked ghost places it where the drag left it", d >= 0 and d < 40, string.format("%.0f elmos off", d))
 		tapWhere("strip", "armed")
 	end },
-	{ 28, function() tapWhere("tab", 1) end },
-	{ 29, function()
+	{ 29.3, function() tapWhere("tab", 1) end },
+	{ 30.3, function()
 		check("tapping the open tab folds the grid", st().folded)
 		shot("folded")
 		tapWhere("tab", 2)
 	end },
-	{ 30, function()
+	{ 31.3, function()
 		check("any tab opens it again", not st().folded and st().tab == 2)
 		Spring.SelectUnitArray({})
 	end },
-	{ 30.5, function()
+	{ 31.8, function()
 		check("no builder selected: no grid", not st().visible)
 		log(string.format("result %d pass %d fail", results.pass, results.fail))
 	end },
-	{ 32, function() Spring.SendCommands("quitforce") end },
+	{ 33.3, function() Spring.SendCommands("quitforce") end },
 }
 
 local i = 1
