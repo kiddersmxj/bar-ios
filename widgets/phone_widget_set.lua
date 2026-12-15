@@ -91,12 +91,20 @@ local DEFAULT_OFF = {
 	"Attack Range GL4", -- selected units' range rings; Settings, Interface
 	"Converter Usage", -- Settings, Interface
 	"Commander Name Tags",
-	"BuildETA", -- ETA text over buildings being built
 	"Replay buttons", -- replays only; the phone joins games
 }
 
--- Bump when DEFAULT_OFF gains a widget, so the new one is switched off once too.
-local DEFAULTS_VERSION = 1
+-- On again, once, for write dirs that had them switched off by an earlier version.
+-- BuildETA (0.24): off in 0.23 for its cost (about 1 ms a second late in a 2v2, with
+-- two others), but its build and decay timers are wanted; BAR Mobile's copy of it
+-- (game/overrides) is sized for the phone and cheaper.
+local ENABLE_ONCE = {
+	[2] = { "BuildETA" },
+}
+
+-- Bump when DEFAULT_OFF gains a widget, so the new one is switched off once too, or when
+-- ENABLE_ONCE gets an entry for the new number.
+local DEFAULTS_VERSION = 2
 
 function widget:GetInfo()
 	return {
@@ -118,15 +126,28 @@ function widget:Update()
 	-- once the other widgets have started, so BAR finds them; DisableWidget is queued by
 	-- the handler, so calling it here is safe
 	if appliedVersion < DEFAULTS_VERSION then
-		local off = {}
+		local off, on = {}, {}
 		for _, name in ipairs(DEFAULT_OFF) do
 			if widgetHandler.knownWidgets[name] then
 				widgetHandler:DisableWidget(name)
 				off[#off + 1] = name
 			end
 		end
+		-- a write dir from before a version that turns one back on (a fresh one never
+		-- switched it off, so there is nothing to undo)
+		if appliedVersion > 0 then
+			for v = appliedVersion + 1, DEFAULTS_VERSION do
+				for _, name in ipairs(ENABLE_ONCE[v] or {}) do
+					if widgetHandler.knownWidgets[name] then
+						widgetHandler:EnableWidget(name)
+						on[#on + 1] = name
+					end
+				end
+			end
+		end
 		appliedVersion = DEFAULTS_VERSION
-		Spring.Echo("Phone Widget Set: off by default (BAR's settings turn them back on): " .. table.concat(off, ", "))
+		Spring.Echo("Phone Widget Set: off by default (BAR's settings turn them back on): " .. table.concat(off, ", ")
+			.. (#on > 0 and ("; on again: " .. table.concat(on, ", ")) or ""))
 	end
 	widgetHandler:RemoveWidgetCallIn("Update", widget)
 end
