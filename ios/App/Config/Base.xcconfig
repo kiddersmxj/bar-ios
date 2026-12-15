@@ -22,6 +22,11 @@ ENABLE_DEBUG_DYLIB = NO
 ENABLE_USER_SCRIPT_SANDBOXING = NO
 SWIFT_OBJC_BRIDGING_HEADER = Sources/Engine/BarEngine.h
 DEAD_CODE_STRIPPING = YES
+// The engine replaces operator new and delete with mimalloc. The system libc++ only
+// uses them while the app exports them, and an archive's default strip ("all")
+// drops them, so libc++ frees mimalloc memory with free() and the app aborts
+// before main (docs/operations.md, iPhone app). Strip local symbols only.
+STRIP_STYLE = non-global
 // Which engine is linked (scripts/build.sh writes these into the generated file).
 GCC_PREPROCESSOR_DEFINITIONS = $(inherited) $(BAR_ENGINE_C_DEFINES)
 SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) $(BAR_ENGINE_SWIFT_CONDITIONS)
