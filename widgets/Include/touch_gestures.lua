@@ -53,7 +53,8 @@
 --   "tilt", dy               the pair moved dy px vertically in tilt mode
 --   "camlock", mode          the two finger gesture was classified ("zoompan", "tilt")
 --   "camend"                 camera gesture over
---   "twotap", cx, cy         two fingers down and up without moving
+--   "twotap", cx, cy, ax, ay, bx, by   two fingers down and up without moving; the
+--                            centroid, then each finger where it landed
 
 local Gestures = {}
 Gestures.__index = Gestures
@@ -240,11 +241,17 @@ function Gestures:classifyCamera()
 	local bx, by = fb.x - fb.cx0, fb.y - fb.cy0
 	local _, _, spread = self:pairGeometry()
 	local dSpread = abs(spread - self.camSpread0)
-	local minDy = math.min(abs(ay), abs(by))
-	-- both fingers going the same way up or down, mostly vertically, spacing steady
-	if ay * by > 0 and minDy > self.cfg.slop * 0.5
-		and abs(ay) > 1.5 * abs(ax) and abs(by) > 1.5 * abs(bx)
-		and dSpread < 0.4 * minDy then
+	-- Both fingers going the same way up or down, mostly vertically, spacing steady, as a
+	-- maps app reads a two finger pitch. Judged on the pair's centre: real fingers on the
+	-- phone never move in step, so until 0.24 a test per finger (the slower one at least
+	-- half the slop, each 1.5 times as vertical as sideways, spread within 0.4 of the
+	-- slower one's movement) rarely passed, and the drag zoomed and panned instead.
+	local dcx, dcy = (ax + bx) * 0.5, (ay + by) * 0.5
+	local slow, fast = math.min(abs(ay), abs(by)), math.max(abs(ay), abs(by))
+	if ay * by > 0 and slow >= 0.3 * fast
+		and abs(dcy) > self.cfg.slop * 0.4
+		and abs(dcy) > 1.5 * abs(dcx)
+		and dSpread < 0.5 * abs(dcy) then
 		return "tilt"
 	end
 	return "zoompan"
@@ -347,7 +354,10 @@ function Gestures:up(id, x, y, t)
 		end
 		self.emit("camend")
 		if not self.camMoved and t - self.camT0 <= self.cfg.twoTapMaxTime then
-			self.emit("twotap", self.camCx0, self.camCy0)
+			-- with each finger's point: a two finger tap with a building armed fills the
+			-- block between them (BAR Mobile 0.24)
+			local fa, fb = self:pair()
+			self.emit("twotap", self.camCx0, self.camCy0, fa and fa.cx0, fa and fa.cy0, fb and fb.cx0, fb and fb.cy0)
 		end
 		self.state = "lift"
 	end

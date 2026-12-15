@@ -390,6 +390,59 @@ do -- rotation on: a twist under the 12 degree lock does not rotate
 	check("small twist does not rotate", tostring(find(log, "twist") == nil), "true")
 end
 
+do -- a real two finger pitch: the fingers out of step, one leading (BAR Mobile 0.24)
+	local log, emit = recorder()
+	local g = Gestures.new(emit)
+	g:down(1, 200, 200, 0)
+	g:down(2, 330, 196, 0.02)
+	g:move(2, 334, 228, 0.05) -- the leading finger past the slop
+	g:move(1, 196, 214, 0.05) -- the other one a little behind and drifting
+	g:update(0.05)
+	g:move(2, 338, 270, 0.08)
+	g:move(1, 193, 250, 0.08)
+	g:update(0.08)
+	g:up(1, 193, 250, 0.1)
+	g:up(2, 338, 270, 0.1)
+	check("uneven pitch is tilt", find(log, "camlock").args[1], "tilt")
+	check("uneven pitch has no zoom", tostring(find(log, "pinch") == nil), "true")
+end
+
+do -- one finger still, the other moving up: not a pitch
+	local log, emit = recorder()
+	local g = Gestures.new(emit)
+	g:down(1, 200, 200, 0)
+	g:down(2, 300, 200, 0.01)
+	g:move(2, 300, 240, 0.05)
+	g:update(0.05)
+	g:up(1, 200, 200, 0.1)
+	g:up(2, 300, 240, 0.1)
+	check("one finger moving is not tilt", find(log, "camlock").args[1], "zoompan")
+end
+
+do -- a pinch with the fingers above each other: zoom, not tilt
+	local log, emit = recorder()
+	local g = Gestures.new(emit)
+	g:down(1, 200, 200, 0)
+	g:down(2, 205, 300, 0.01)
+	g:move(1, 200, 160, 0.05)
+	g:move(2, 205, 340, 0.05)
+	g:update(0.05)
+	g:up(1, 200, 160, 0.1)
+	g:up(2, 205, 340, 0.1)
+	check("vertical pinch is zoom", find(log, "camlock").args[1], "zoompan")
+end
+
+do -- two finger tap: the centroid and each finger's point
+	local log, emit = recorder()
+	local g = Gestures.new(emit)
+	g:down(1, 100, 100, 0)
+	g:down(2, 300, 200, 0.02)
+	g:up(1, 100, 100, 0.1)
+	g:up(2, 300, 200, 0.1)
+	local e = find(log, "twotap")
+	check("two tap points", table.concat(e.args, ","), "200,150,100,100,300,200")
+end
+
 -- armed order: one finger draws (left drag after the grace), hold then drag too
 local DRAW = { drag = "left", hold = "left" }
 

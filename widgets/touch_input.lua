@@ -14,11 +14,13 @@
 --     (WG.touchCamera, touch_camera.lua).
 --
 -- Map gestures (v2): one finger moving at once pans; held still 0.3 s (haptic
--- tick, small gold ring) then dragged box-selects; two fingers pinch zoom (the
--- camera tilts as it zooms), move together to pan, move up or down together to
--- tilt, twist past 25 degrees to rotate (off by default). Decided in the first
--- 10 pt and fixed until every finger lifts. A tap selects my unit or gives the
--- context order; a double tap on my unit selects all of its type on screen.
+-- tick, small gold ring) then dragged box-selects; two fingers pinch zoom, move
+-- together sideways to pan, move up or down together to tilt, twist past 12 degrees
+-- to rotate. Decided in the first 10 pt and fixed until every finger lifts. A tap
+-- selects my unit or gives the context order; a double tap on my unit selects all of
+-- its type on screen. With builders selected, a tap on one of my buildings still
+-- being built (or decaying) gives the context order, repair, as BAR's right click on
+-- a nanoframe does (BAR Mobile 0.24).
 -- While an order or building is armed one finger draws it and two fingers move
 -- the camera.
 --
@@ -31,8 +33,9 @@
 --   WG.touchGestures.drawing() -> what one finger is drawing now, for previews:
 --       { shape = "line", points = { {x, y, z}, ... }, held }
 --       { shape = "circle", x, y, z, radius, held }
---       { shape = "ghost", x, y, z, held, x0, y0, z0, fx, fy, lifted }  (x0.. = held
---         start point; fx, fy the finger in screen px; lifted: the ghost rides above it)
+--       { shape = "ghost", x, y, z, held, x0, y0, z0, fx, fy, lifted, path }  (x0.. =
+--         held start point; fx, fy the finger in screen px; lifted: the ghost rides above
+--         it; path: a held drag's world points so far, at least 8 elmos apart)
 --       or nil
 --   spec = {
 --     owner = "mobile_orders",
@@ -43,8 +46,9 @@
 --                                       drag. Ghost: a tap is exactly under the finger, a
 --                                       lift where the ghost was (44 pt above the finger)
 --     onLine(points, held)              one finger drag: world points along the path,
---                                       at least 8 elmos apart. Ghost: held drags only,
---                                       points = { start, end } (Row and Grid)
+--                                       at least 8 elmos apart. Ghost: held drags only
+--                                       (and plain ones when lineDrag says so), the
+--                                       finger's path from the held point to the lift
 --     onCircle(x, y, z, radius, held)   one finger drag, centred at touch-down
 --     onGhost(x, y, z, sx, sy, lifted) ghost: every move while touching. Before the
 --                                       finger moves, the point under it; during a plain
@@ -53,7 +57,9 @@
 --     lineDrag()                        optional, ghost: true makes a plain drag act as a
 --                                       held one (Row or Grid on in the build strip)
 --     onCancel()                        replaced by another arm()
---     onTwoTap()                        optional: two finger tap while armed
+--     onTwoTap(a, b)                    optional: two finger tap while armed; a and b are
+--                                       the world points under each finger { x, y, z }
+--                                       (nil off the map)
 --   }
 --   held is true when the finger waited 0.3 s before moving. World points come
 --   from a ground ray; past the map edge, the plane at height 0.
@@ -209,6 +215,35 @@ end
 
 local function pickMyUnit(x, y)
 	return pickUnit(x, y, true)
+end
+
+-- units that help build or repair (BAR's builders and the commander; not factories)
+local canRepair = {}
+for udid, ud in pairs(UnitDefs) do
+	if (ud.canRepair or (ud.isBuilder and ud.canAssist)) and not ud.isFactory then
+		canRepair[udid] = true
+	end
+end
+
+-- a tap on uid gives repair rather than selecting it: uid is a building still being
+-- built (a nanoframe, decaying or not) and another selected unit can repair. Mobile
+-- units in production are left out, so a tap on a busy factory still selects it.
+local isStatic = {}
+for udid, ud in pairs(UnitDefs) do
+	isStatic[udid] = ud.isImmobile or (ud.speed or 0) == 0 -- factories "can move" (their rally)
+end
+local function repairsFrame(uid)
+	if not Spring.GetUnitIsBeingBuilt(uid) or not isStatic[Spring.GetUnitDefID(uid) or -1] then
+		return false
+	end
+	local sel = Spring.GetSelectedUnits()
+	for i = 1, math.min(#sel, 300) do
+		local u = sel[i]
+		if u ~= uid and canRepair[Spring.GetUnitDefID(u) or -1] then
+			return true
+		end
+	end
+	return false
 end
 
 --------------------------------------------------------------------------------
@@ -372,7 +407,7 @@ local function drawStart(x, y)
 		drawn = { shape = "circle", x = wx, y = wy, z = wz, radius = 0, held = held }
 	elseif spec.shape == "ghost" then
 		drawn = { shape = "ghost", x = wx, y = wy, z = wz, x0 = wx, y0 = wy, z0 = wz, held = held,
-			fx = x, fy = y, lifted = not held }
+			fx = x, fy = y, lifted = not held, path = held and { { wx, wy, wz } } or nil }
 		if not held then
 			call(spec.onGhost, wx, wy, wz, sx, sy, true)
 		end
@@ -408,6 +443,11 @@ local function drawMove(x, y)
 		drawn.x, drawn.y, drawn.z = wx, wy, wz
 		if drawn.shape == "ghost" and not drawn.held then
 			call(spec.onGhost, wx, wy, wz, sx, sy, true)
+		elseif drawn.path then
+			local last = drawn.path[#drawn.path]
+			if (wx - last[1]) ^ 2 + (wz - last[3]) ^ 2 >= LINE_STEP * LINE_STEP then
+				drawn.path[#drawn.path + 1] = { wx, wy, wz }
+			end
 		end
 	end
 end
@@ -430,7 +470,12 @@ local function drawEnd(x, y)
 		call(spec.onLine, d.points, d.held)
 	elseif d.shape == "ghost" then
 		if d.held then
-			call(spec.onLine, { { d.x0, d.y0, d.z0 }, { d.x, d.y, d.z } }, true)
+			local path = d.path or { { d.x0, d.y0, d.z0 } }
+			local last = path[#path]
+			if last[1] ~= d.x or last[3] ~= d.z then
+				path[#path + 1] = { d.x, d.y, d.z }
+			end
+			call(spec.onLine, path, true)
 		else
 			call(spec.onPoint, d.x, d.y, d.z, nil, sx, sy, "lift")
 		end
@@ -546,6 +591,16 @@ function handlers.tap(x, y)
 		end
 	end
 	local uid, ux, uy = pickMyUnit(x, y)
+	if uid and repairsFrame(uid) then
+		-- one of my buildings still being built (or decaying) and builders selected: the
+		-- context order, which the engine makes repair (BAR's right click on a nanoframe).
+		-- Mobile Orders adds shift when Queue is on, as for any context order.
+		lastTapT = nil
+		cursorTo(ux, uy)
+		click(RIGHT)
+		haptic("light")
+		return
+	end
 	if uid or spGetSelectedUnitsCount() == 0 then
 		lastTapX, lastTapY, lastTapT = x, y, t
 	end
@@ -802,9 +857,16 @@ function handlers.camend()
 end
 
 -- two finger tap: the armed order's owner decides; else back out of what is armed
-function handlers.twotap(cx, cy)
+function handlers.twotap(cx, cy, ax, ay, bx, by)
 	if armedSpec then
-		call(armedSpec.onTwoTap)
+		local a, b
+		if ax and bx then
+			local x1, y1, z1 = groundPoint(ax, ay)
+			local x2, y2, z2 = groundPoint(bx, by)
+			a = x1 and { x1, y1, z1 } or nil
+			b = x2 and { x2, y2, z2 } or nil
+		end
+		call(armedSpec.onTwoTap, a, b)
 		return
 	end
 	local activeIndex = spGetActiveCommand()
@@ -989,6 +1051,37 @@ local scripts = {
 		{ 0.05, "up", 1, 0.45, 0.58 },
 		{ 0.00, "up", 2, 0.55, 0.58 },
 	},
+	-- hold, then drag right and then up: a bent row of buildings (BAR Mobile 0.24)
+	bentline = {
+		{ 0.00, "down", 1, 0.40, 0.40 },
+		{ 0.45, "move", 1, 0.44, 0.40 },
+		{ 0.05, "move", 1, 0.48, 0.40 },
+		{ 0.05, "move", 1, 0.52, 0.40 },
+		{ 0.05, "move", 1, 0.52, 0.45 },
+		{ 0.05, "move", 1, 0.52, 0.50 },
+		{ 0.05, "move", 1, 0.52, 0.55 },
+		{ 0.05, "up", 1, 0.52, 0.55 },
+	},
+	-- two fingers tapped apart diagonally: a block of buildings between them
+	blocktap = {
+		{ 0.00, "down", 1, 0.40, 0.40 },
+		{ 0.02, "down", 2, 0.52, 0.56 },
+		{ 0.10, "up", 1, 0.40, 0.40 },
+		{ 0.00, "up", 2, 0.52, 0.56 },
+	},
+	-- a real two finger pitch: the fingers out of step, one leading, drifting a little
+	tiltreal = {
+		{ 0.00, "down", 1, 0.45, 0.40 },
+		{ 0.02, "down", 2, 0.55, 0.395 },
+		{ 0.05, "move", 2, 0.553, 0.45 },
+		{ 0.00, "move", 1, 0.447, 0.42 },
+		{ 0.05, "move", 2, 0.556, 0.51 },
+		{ 0.00, "move", 1, 0.444, 0.47 },
+		{ 0.05, "move", 2, 0.558, 0.57 },
+		{ 0.00, "move", 1, 0.442, 0.54 },
+		{ 0.05, "up", 1, 0.442, 0.54 },
+		{ 0.00, "up", 2, 0.558, 0.57 },
+	},
 	box = {
 		{ 0.00, "down", 1, 0.40, 0.40 },
 		{ 0.05, "move", 1, 0.45, 0.45 },
@@ -1170,6 +1263,15 @@ function widget:Initialize()
 
 	timer0 = spGetTimer()
 	cameraOnly = Spring.GetConfigInt("TouchCameraOnly", 0) == 1
+	-- No edge scrolling (BAR Mobile 0.24): a finger leaves the cursor where it lifted, and
+	-- after a tap on interface the cursor is parked at the top edge. The engine scrolls the
+	-- camera while the cursor sits at a screen edge (WindowedEdgeMove, FullscreenEdgeMove,
+	-- on by default), so a tap on Ready sent the camera off into the distance until the
+	-- next touch moved the cursor. Set in the overlay, not saved: TouchEdgeMove 1 keeps it.
+	if Spring.GetConfigInt("TouchEdgeMove", 0) ~= 1 then
+		Spring.SetConfigInt("WindowedEdgeMove", 0, true)
+		Spring.SetConfigInt("FullscreenEdgeMove", 0, true)
+	end
 	local ppp = pxPerPoint()
 	gestures = Gestures.new(emit, {
 		slop = 10 * ppp,

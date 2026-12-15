@@ -1,6 +1,6 @@
--- Touch camera for BAR on iPhone: one and two finger pan, pinch zoom with the
--- camera tilting as it zooms, two finger tilt, twist rotate (v2 gestures,
--- docs/mobile-ui-design.md).
+-- Touch camera for BAR on iPhone: one and two finger pan, pinch zoom, two finger
+-- tilt (pitch), twist rotate (v2 gestures, docs/mobile-ui-design.md), and an overhead
+-- view while a building is being placed (BAR Mobile 0.24).
 --
 -- Driven by touch_input.lua through WG.touchCamera. Moves are collected as
 -- they arrive and applied once per frame in Update, because several finger
@@ -47,8 +47,10 @@ local PI = math.pi
 local RX_MIN, RX_MAX = PI * 0.51, PI * 0.99 -- the spring controller's own clamp
 
 -- Zoom tilt: the spring camera's pitch follows its distance, flatter close in
--- and closer to overhead far out, like a phone map. Applied as a change, so a
--- tilt the player set by hand is kept as an offset. TouchZoomTilt 0 turns it off.
+-- and closer to overhead far out. Applied as a change, so a tilt the player set by
+-- hand is kept as an offset. Off by default from BAR Mobile 0.24 (TouchZoomTilt 1 turns
+-- it on): BAR's spring camera keeps its pitch when zooming, and zooming
+-- in toward a side view made buildings impossible to place.
 local TILT_NEAR_DIST, TILT_FAR_DIST = 600, 4000
 local TILT_NEAR_RX, TILT_FAR_RX = PI * 0.70, PI * 0.86
 local function zoomPitch(d)
@@ -124,7 +126,7 @@ local function applyZoom(scale, x, y)
 	spSetCameraState(cs, 0)
 
 	-- the camera tilts as it zooms (spring camera only: "ta" has its own angle)
-	if cs.name == "spring" and cs.rx and spGetConfigInt("TouchZoomTilt", 1) == 1 then
+	if cs.name == "spring" and cs.rx and spGetConfigInt("TouchZoomTilt", 0) == 1 then
 		local now = spGetCameraState()
 		now.rx = clampRx(now.rx + zoomPitch(now.dist) - zoomPitch(before))
 		spSetCameraState(now, 0)
@@ -143,7 +145,11 @@ local function applyZoom(scale, x, y)
 end
 
 -- fingers moving up flatten the view toward the horizon, down looks overhead
+local overhead -- { rx = pitch to go back to, tilted = the player tilted while placing }
 local function applyTilt(dy)
+	if overhead then
+		overhead.tilted = true
+	end
 	local cs = spGetCameraState()
 	local _, vsy = Spring.GetViewGeometry()
 	if cs.name == "spring" and cs.rx then
@@ -228,6 +234,42 @@ function api.resetRotation()
 		cs.ry = 0
 		spSetCameraState(cs, 0.3)
 	end
+end
+
+-- Overhead while placing (BAR Mobile 0.24, TouchBuildOverhead, on by default): a building
+-- armed turns the spring camera to look nearly straight down, as BAR's overhead camera
+-- does, so footprints and the build grid read true; disarming puts the pitch back, unless
+-- the player tilted by hand meanwhile. The pitch eases over a quarter second.
+local OVERHEAD_RX = PI * 0.94
+function api.setOverhead(on)
+	local cs = spGetCameraState()
+	if cs.name ~= "spring" or not cs.rx then
+		overhead = nil
+		return
+	end
+	if on then
+		if spGetConfigInt("TouchBuildOverhead", 1) ~= 1 then
+			return
+		end
+		if not overhead then
+			overhead = { rx = cs.rx, tilted = false }
+		end
+		if cs.rx < OVERHEAD_RX then
+			cs.rx = OVERHEAD_RX
+			spSetCameraState(cs, 0.25)
+		end
+	elseif overhead then
+		local back = overhead
+		overhead = nil
+		if not back.tilted and back.rx < OVERHEAD_RX then
+			cs.rx = clampRx(back.rx)
+			spSetCameraState(cs, 0.25)
+		end
+	end
+end
+
+function api.overhead()
+	return overhead ~= nil
 end
 
 -- the camera's turn from north, radians (0 = north up), for the minimap marker

@@ -195,6 +195,91 @@ end
 -- v2 gestures (docs/mobile-ui-design.md, Map gestures): tilt, zoom tilt, an
 -- order armed through WG.touchGestures drawing a line, a circle and a ghost,
 -- two fingers moving the camera while armed, panels keeping touches off the map
+-- BAR Mobile 0.24: no edge scrolling with the cursor parked at the top edge (the Ready
+-- tap bug), a tap on a nanoframe with the commander selected gives repair, and BAR's
+-- BuildETA text at the phone's camera distance
+function fixes024(com, cx, cz)
+	lookAt(cx, cz)
+	wait(0.5)
+	local vsx, vsy = vs()
+	local cs0 = Spring.GetCameraState()
+	Spring.WarpMouse(math.floor(vsx / 2), vsy - 1)
+	wait(1.5)
+	local cs1 = Spring.GetCameraState()
+	local moved = math.sqrt((cs1.px - cs0.px) ^ 2 + (cs1.pz - cs0.pz) ^ 2)
+	check("no-edge-scroll", moved < 2, "camera moved %.0f elmos in 1.5 s with the cursor at the top edge (edge move %d %d)",
+		moved, Spring.GetConfigInt("WindowedEdgeMove", -1), Spring.GetConfigInt("FullscreenEdgeMove", -1))
+	Spring.WarpMouse(math.floor(vsx / 2), math.floor(vsy / 2))
+
+	-- a nanoframe: the commander starts a Bot Lab (long enough to stay a frame), then
+	-- stops (it decays)
+	local lab = UnitDefNames.armlab.id
+	local ux, _, uz = Spring.GetUnitPosition(com)
+	local bx, by, bz
+	for d = 120, 400, 40 do
+		local x, z = ux + d, uz - d * 0.5
+		bx, by, bz = Spring.Pos2BuildPos(lab, x, Spring.GetGroundHeight(x, z), z, 0)
+		if Spring.TestBuildOrder(lab, bx, by, bz, 0) ~= 0 then
+			break
+		end
+	end
+	Spring.SelectUnitArray({ com })
+	Spring.GiveOrderToUnit(com, -lab, { bx, by, bz, 0 }, 0)
+	local frame
+	for _ = 1, 20 do
+		wait(0.5)
+		for _, u in ipairs(Spring.GetUnitsInCylinder(bx, bz, 30, Spring.GetMyTeamID()) or {}) do
+			if Spring.GetUnitDefID(u) == lab and Spring.GetUnitIsBeingBuilt(u) then
+				frame = u
+			end
+		end
+		local _, p = frame and Spring.GetUnitIsBeingBuilt(frame)
+		if p and p > 0.05 then
+			break
+		end
+	end
+	if not frame then
+		check("nanoframe-repair", false, "no nanoframe started")
+		return
+	end
+	-- BuildETA over it at the phone's distance (BAR's text reads "Time 00:nn")
+	lookAt(bx, bz)
+	local cs = Spring.GetCameraState()
+	if cs.dist then
+		cs.dist = 1500
+		Spring.SetCameraState(cs, 0)
+	end
+	wait(1.5)
+	shot("v024-buildeta")
+	Spring.GiveOrderToUnit(com, CMD.STOP, {}, 0)
+	wait(1)
+	Spring.SelectUnitArray({ com })
+	local bb, bp = Spring.GetUnitIsBeingBuilt(frame)
+	log("frame %d being built %s, progress %.2f", frame, tostring(bb), bp or -1)
+	-- left alone it decays after the game's construction decay time: BuildETA's
+	-- "Cancelled" flashing red and white
+	wait(12)
+	bb, bp = Spring.GetUnitIsBeingBuilt(frame)
+	log("frame %d after 12 s: being built %s, progress %.2f", frame, tostring(bb), bp or -1)
+	shot("v024-decay")
+	wait(0.25)
+	shot("v024-decay2")
+	if not Spring.ValidUnitID(frame) or not Spring.GetUnitIsBeingBuilt(frame) then
+		check("nanoframe-repair", false, "the frame decayed away before the tap")
+		return
+	end
+	local fx, fy = Spring.WorldToScreenCoords(bx, by + 10, bz)
+	sim("tap", fx / vsx, fy / vsy, 1.0)
+	local cmds = Spring.GetUnitCommands(com, 5) or {}
+	local c = cmds[1]
+	local sel = Spring.GetSelectedUnits()
+	check("nanoframe-repair", c and c.id == CMD.REPAIR and c.params[1] == frame and #sel == 1 and sel[1] == com,
+		"first order %s on %s (frame %d), selected %s", tostring(c and c.id), tostring(c and c.params[1]), frame,
+		tostring(sel[1]))
+	shot("v024-nanoframe-repair")
+	Spring.GiveOrderToUnit(com, CMD.STOP, {}, 0)
+end
+
 local function v2Gestures(com, army, cx, cz)
 	local tg = WG.touchGestures
 	if not tg then
@@ -220,11 +305,23 @@ local function v2Gestures(com, army, cx, cz)
 	Spring.SetCameraState(cs1, 0)
 	wait(0.3)
 
-	-- zoom tilt: pinching in flattens the view too
+	-- a real pitch: the fingers out of step, one leading (BAR Mobile 0.24; until then it
+	-- zoomed and panned instead)
+	cs0 = Spring.GetCameraState()
+	sim("tiltreal", 0.45, 0.40, 0.8)
+	cs1 = Spring.GetCameraState()
+	check("tilt-uneven", cs1.rx and cs0.rx and cs1.rx < cs0.rx - 0.05 and math.abs((cs1.dist or 0) - (cs0.dist or 0)) < 1,
+		"rx %.2f to %.2f, dist %.0f to %.0f", cs0.rx or -1, cs1.rx or -1, cs0.dist or -1, cs1.dist or -1)
+	cs1.rx = cs0.rx
+	Spring.SetCameraState(cs1, 0)
+	wait(0.3)
+
+	-- zoom keeps the pitch (BAR Mobile 0.24, as BAR's spring camera; it tilted toward a
+	-- side view until then)
 	cs0 = Spring.GetCameraState()
 	sim("pinch", 0.6, 0.5, 0.8)
 	cs1 = Spring.GetCameraState()
-	check("zoom-tilt", cs1.dist < cs0.dist and cs1.rx < cs0.rx - 0.02, "dist %.0f to %.0f, rx %.2f to %.2f",
+	check("zoom-keeps-pitch", cs1.dist < cs0.dist and math.abs(cs1.rx - cs0.rx) < 0.005, "dist %.0f to %.0f, rx %.2f to %.2f",
 		cs0.dist or -1, cs1.dist or -1, cs0.rx or -1, cs1.rx or -1)
 	lookAt(cx, cz)
 	cs1 = Spring.GetCameraState()
@@ -315,15 +412,16 @@ local function v2Gestures(com, army, cx, cz)
 	end
 	got = { ghosts = 0 }
 	sim("holdbox", 0.40, 0.40, 1.0)
-	check("armed-ghost-row", got.row and got.row[1] == 2 and got.row[2] == true, "row %s",
-		got.row and (got.row[1] .. " held " .. tostring(got.row[2])) or "none")
-	-- a held row runs from under the held finger to under the lifted one
+	check("armed-ghost-row", got.row and got.row[1] >= 2 and got.row[2] == true, "row %s",
+		got.row and (got.row[1] .. " points, held " .. tostring(got.row[2])) or "none")
+	-- a held row is the finger's path, from under the held finger to under the lifted one
 	do
 		local ax, az = groundAt(0.40, 0.40)
 		local bx, bz = groundAt(0.60, 0.60)
 		local p = got.row and got.row[3]
+		local e = p and p[#p]
 		local da = p and ax and math.sqrt((p[1][1] - ax) ^ 2 + (p[1][3] - az) ^ 2) or -1
-		local db = p and bx and math.sqrt((p[2][1] - bx) ^ 2 + (p[2][3] - bz) ^ 2) or -1
+		local db = e and bx and math.sqrt((e[1] - bx) ^ 2 + (e[3] - bz) ^ 2) or -1
 		check("ghost-row-under-finger", da >= 0 and da < 8 and db >= 0 and db < 8, "start %.1f, end %.1f elmos off", da, db)
 	end
 	tg.arm({ owner = "touchtest-2", shape = "point" })
@@ -849,6 +947,7 @@ local function run()
 	end -- order menu
 
 	v2Gestures(com, army, cx, cz)
+	fixes024(com, cx, cz)
 
 	local pass, fail = 0, 0
 	for _, r in ipairs(results) do
