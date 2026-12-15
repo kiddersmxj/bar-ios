@@ -272,8 +272,37 @@ local function run()
 	WG.barMobileUI.pointerUp(fx * vsx, fy * vsy, "test")
 	wait(0.3)
 	check("hold longer +20", queued(lab, pw) == 25, tostring(queued(lab, pw)))
-	check("repeat icon on the queue segment", strip().repeating())
+	-- 0.24: what the lab builds shows BAR's progress sweep and the time left
+	wait(2)
+	local p, secs = orders().factoryProgress()
+	check("factory shows progress and time left", p and p > 0 and secs and secs > 0,
+		string.format("progress %s, %s s left", tostring(p), tostring(secs)))
 	shot("factory")
+	-- 0.24: the More sheet in BAR's words, inside the screen, text fitted, no factory grid
+	sim("tap", nil, orders().button("more"))
+	do
+		local info = orders().moreInfo()
+		local vsx2, vsy2 = Spring.GetViewGeometry()
+		local raw, off, small, labels = 0, 0, 0, {}
+		for _, c in ipairs(info) do
+			labels[#labels + 1] = c.label
+			if c.label:find("^%l+_%w+$") or c.label:find("^%l+_%d$") then
+				raw = raw + 1
+			end
+			if c.y1 > vsy2 - 27 * vsy2 / 393 or c.x0 < 0 then
+				off = off + 1
+			end
+			if c.size < 7.5 then
+				small = small + 1
+			end
+		end
+		log("factory More: %s", table.concat(labels, " | "))
+		check("factory More uses BAR's names", #info > 0 and raw == 0, raw .. " raw names")
+		check("factory More fits the screen and its cells", off == 0 and small == 0, off .. " off screen, " .. small .. " too small")
+		check("factory grid hidden while More is open", orders().factoryCell(pw) == nil)
+		shot("factory-more")
+	end
+	sim("tap", nil, orders().button("more"))
 	sim("tap", nil, strip().cell("queued", pw))
 	check("tap a queue cell removes one", queued(lab, pw) == 24, tostring(queued(lab, pw)))
 	sim("long", 1.0, strip().cell("queued", ck))

@@ -15,8 +15,9 @@
 --     Then "+ n", which stores the selection as group n.
 --   * one factory, or builders only: close, the cards, then the queue (for several
 --     builders, their queues together). Tap a queue cell removes one of that entry,
---     hold removes all of it. A factory on repeat shows BAR's repeat icon over the
---     segment.
+--     hold removes all of it. A single factory's first cell shows the unit in
+--     production with BAR's progress sweep and the time left (0.24; its repeat badge
+--     went, the order row's Repeat shows the state).
 --   * before the game starts: BAR's pregame build queue instead of the groups, with
 --     the same tap and hold (BAR removes the last item on a right click there).
 -- BAR's unit info panel is hidden on phones (Mobile HUD); these cards replace it.
@@ -52,7 +53,6 @@ local spGetTimer = Spring.GetTimer
 local spDiffTimers = Spring.DiffTimers
 
 local MAX_GROUP = 6
-local REPEAT = "LuaUI/Images/repeat.png"
 local MY_PANELS = { ["selection.strip"] = true }
 
 local timer0 = spGetTimer()
@@ -558,15 +558,25 @@ local function drawSegment(s)
 			ui.unitCell(c.x0, c.y0, c.x1, c.y1, { unitDefID = c.udid, queue = c.count, selected = pressed })
 		end
 	end
-	if s.repeating then
-		local size = ui.pt(20)
-		local x1, y0 = s.x1 - ui.pt(4), s.y1 + ui.pt(3)
-		ui.button(x1 - size, y0, x1, y0 + size, {})
-		gl.Color(1, 1, 1, 1)
-		gl.Texture(REPEAT)
-		local m = ui.pt(3)
-		gl.TexRect(x1 - size + m, y0 + m, x1 - m, y0 + size - m)
-		gl.Texture(false)
+	-- 0.24: no repeat badge over the segment; the order row's Repeat carries the state
+	-- with its lights, and the badge was a second floating box for the same thing
+end
+
+-- the unit a single selected factory is building: BAR's progress sweep and the time
+-- left on its queue cell, drawn every frame over the strip's display list
+local function drawFactoryProgress()
+	for _, s in ipairs(segments) do
+		if s.kind == "queue" and s.unit and isFactory[spGetUnitDefID(s.unit) or -1] then
+			local buildee = Spring.GetUnitIsBuilding(s.unit)
+			local def = buildee and spGetUnitDefID(buildee)
+			local c = s.cells[1]
+			if def and c and c.udid == def then
+				local p, secs = ui.buildProgress(s.unit)
+				if p then
+					ui.progressCell(c.x0, c.y0, c.x1, c.y1, p, secs)
+				end
+			end
+		end
 	end
 end
 
@@ -653,5 +663,6 @@ function widget:DrawScreen()
 			drawSegment(s)
 		end
 	end)
+	drawFactoryProgress()
 	gl.Color(1, 1, 1, 1)
 end

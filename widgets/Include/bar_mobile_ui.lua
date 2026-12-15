@@ -67,6 +67,8 @@
 --   ui.slant(h) -> the x shift of a 20 degree slant over height h (BAR's top bar)
 --   ui.button(x0, y0, x1, y1, { label, labelColor, icon, iconAlpha, state, lights,
 --             fontSize, danger, count, corners })
+--     the label shrinks to fit the button's width (BAR Mobile 0.24; BAR's order menu fits
+--     its cell text the same way), down to 7 pt
 --     state: nil | "pressed" | "armed" (white, dark text) | "lit" (gold tint and glow)
 --            | "dim" (no target, faded) ; danger = stop red tint (Resign, Leave)
 --     icon: texture path, drawn over the top 60% when label is set, centred otherwise
@@ -81,6 +83,12 @@
 --   ui.text(s, x, y, sizePt, { font = 1|2, color, align = "l"|"c"|"r", vcenter })
 --   ui.textWidth(s, sizePt, font) -> pixels
 --   ui.glow(x0, y0, x1, y1, color, sizePt)  soft outer glow (idle alert, selected)
+--   ui.buildProgress(builderID) -> progress 0..1, seconds left (or nil), for what a
+--     factory or builder is building now; nil when it builds nothing. The rate is the
+--     observed one, smoothed, as BAR's BuildETA estimates; before it is known, the unit's
+--     build time over the builder's speed
+--   ui.progressCell(x0, y0, x1, y1, progress, secs)  BAR's grid menu progress sweep over
+--     a cell (gui_gridmenu drawBuildProgress) and the time left in BAR's ETA green
 --   ui.cached(key, sig, fn) draw fn through a display list kept per key, rebuilt when
 --     the sig string changes (panel backgrounds); ui.uncache(key)
 --
@@ -100,14 +108,14 @@
 --   ui.clearBanner(owner).  Highest priority wins; ties go to the newest.
 
 local existing = WG and WG.barMobileUI
-if existing and existing.KIT_VERSION == 1 then
+if existing and existing.KIT_VERSION == 2 then
 	return existing
 end
 
 local mobileSafe = VFS.Include(LUAUI_DIRNAME .. "Include/mobile_safe.lua")
 
 local M = {}
-M.KIT_VERSION = 1
+M.KIT_VERSION = 2
 M.CELL = 44
 M.GAP = 3
 M.HIT_SLOP = 4
@@ -537,6 +545,12 @@ function M.button(x0, y0, x1, y1, opts)
 			col = { col[1] * 0.5, col[2] * 0.5, col[3] * 0.5, 1 }
 		end
 		local size = opts.fontSize or 13
+		-- fit the width, as BAR's order menu fits its cell text
+		local room = (x1 - x0) - 2 * M.pt(3)
+		local w = M.textWidth(opts.label, size, 2)
+		if w > room and w > 0 then
+			size = max(7, size * room / w)
+		end
 		local ly = opts.icon and (y0 + h * (opts.lights and 0.3 or 0.2)) or (opts.lights and cy + h * 0.1 or cy)
 		M.text(opts.label, cx, ly, size, { font = 2, color = col, align = "c" })
 	end
@@ -887,6 +901,77 @@ function M.update()
 			fireHold(t)
 		end
 	end
+end
+
+--------------------------------------------------------------------------------
+-- build progress and time left (factories, BAR Mobile 0.24)
+
+local etaOf = {} -- buildee unitID -> { t, p, rate, used }
+local etaSweep = 0
+
+function M.buildProgress(builderID)
+	local buildee = builderID and Spring.GetUnitIsBuilding(builderID)
+	if not buildee then
+		return nil
+	end
+	local being, p = Spring.GetUnitIsBeingBuilt(buildee)
+	if not being or not p then
+		return nil
+	end
+	local gs = Spring.GetGameSeconds()
+	local e = etaOf[buildee]
+	if not e then
+		e = { t = gs, p = p }
+		etaOf[buildee] = e
+		-- first guess: the build time over the builder's speed (no stall)
+		local ud = UnitDefs[Spring.GetUnitDefID(buildee) or -1]
+		local bd = UnitDefs[Spring.GetUnitDefID(builderID) or -1]
+		if ud and bd and (bd.buildSpeed or 0) > 0 and (ud.buildTime or 0) > 0 then
+			e.rate = bd.buildSpeed / ud.buildTime
+		end
+	elseif gs - e.t >= 0.5 then
+		local r = (p - e.p) / (gs - e.t)
+		if r > 0 then
+			e.rate = e.rate and (0.5 * e.rate + 0.5 * r) or r
+		end
+		e.t, e.p = gs, p
+	end
+	e.used = gs
+	-- forget buildees not asked about for 10 s
+	if gs - etaSweep > 10 then
+		etaSweep = gs
+		for id, v in pairs(etaOf) do
+			if gs - (v.used or 0) > 10 then
+				etaOf[id] = nil
+			end
+		end
+	end
+	local secs = e.rate and e.rate > 0 and (1 - p) / e.rate or nil
+	return p, secs
+end
+
+local ETA_GREEN = { 0.1, 1, 0.1, 1 }
+function M.formatEta(secs)
+	secs = math.max(0, math.floor(secs + 0.5))
+	return string.format("%02d:%02d", math.floor(secs / 60), secs % 60)
+end
+
+function M.progressCell(x0, y0, x1, y1, progress, secs)
+	local f = flow()
+	if f and f.Draw.RectRoundProgress and progress then
+		gl.Blending(GL.SRC_ALPHA, GL.ONE_MINUS_SRC_ALPHA)
+		local pad = max(1, floor((x1 - x0) * 0.06))
+		f.Draw.RectRoundProgress(x0 + pad, y0 + pad, x1 - pad, y1 - pad, (x1 - x0) * 0.03, 1 - progress, { 0.08, 0.08, 0.08, 0.6 })
+	end
+	if secs then
+		local s = M.formatEta(secs)
+		local cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+		local w = M.textWidth(s, 11, 1) + M.pt(6)
+		gl.Color(0, 0, 0, 0.7)
+		gl.Rect(cx - w / 2, cy - M.pt(8), cx + w / 2, cy + M.pt(8))
+		M.text(s, cx, cy, 11, { font = 1, color = ETA_GREEN, align = "c" })
+	end
+	gl.Color(1, 1, 1, 1)
 end
 
 --------------------------------------------------------------------------------

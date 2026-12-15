@@ -129,9 +129,44 @@ local TAKES_UNIT = {
 }
 local TAKES_FEATURE = { [CMD.RECLAIM] = true, [CMD.RESURRECT] = true }
 
+-- BAR's own text for a command or a state: its order menu shows
+-- BAR.I18N("commands." .. action) on a command cell and "commands." .. state name on a
+-- state cell ("factoryqueuemode_normal" reads Queue Mode, "Low Prio" Low Priority).
+-- Until 0.24 the More sheet printed the raw names.
+local i18nCache = {}
+local function barText(key)
+	local v = i18nCache[key]
+	if v == nil then
+		local ok, t = pcall(BAR.I18N, "commands." .. key)
+		v = (ok and type(t) == "string" and t ~= "" and not t:find("^commands%.")) and t or false
+		i18nCache[key] = v
+	end
+	return v or nil
+end
+
 local function cmdName(id, desc)
 	local i = INFO[id]
-	return i and i[1] or (desc and desc.name) or "Order"
+	if i then
+		return i[1]
+	end
+	if desc then
+		return (desc.action and barText(desc.action)) or desc.name or "Order"
+	end
+	return "Order"
+end
+
+local function stateName(raw)
+	return raw and (barText(raw) or raw) or nil
+end
+
+-- BAR's fire state cell (luaui/Include/ordermenu_firestate.lua): three states, Hold
+-- fire, Defend or Return fire, Fire at will, set through BAR's user fire state. Without
+-- it the engine's four states cycle as before.
+local fireStateOf -- defined with the state commands below
+local moreLabel -- defined with the drawing below
+local okFirestate, OrderMenuFirestate = pcall(require, "luaui/Include/ordermenu_firestate")
+if not okFirestate or type(OrderMenuFirestate) ~= "table" or not OrderMenuFirestate.resolveVirtualIndex then
+	OrderMenuFirestate = nil
 end
 
 local function cmdColor(id)
@@ -495,8 +530,51 @@ local function stopOrder()
 	ui.haptic("light")
 end
 
+-- BAR's fire state for the selection: { vi, label, on } or nil (no BAR helper, or the
+-- first unit has no user fire state)
+local fireCache, fireCacheT = nil, -1
+local function fireStateNow()
+	if not OrderMenuFirestate then
+		return nil
+	end
+	local u = spGetSelectedUnits()[1]
+	if not u then
+		return nil
+	end
+	local ok, vi = pcall(OrderMenuFirestate.resolveVirtualIndex, u)
+	if not ok or not vi then
+		return nil
+	end
+	local ok2, desc = pcall(OrderMenuFirestate.buildCmdDesc, sel.has[CMD.FIRE_STATE] or { params = {} }, vi)
+	local label = ok2 and desc and OrderMenuFirestate.stateLabel(desc) or nil
+	local _, fill = OrderMenuFirestate.pipFill(vi)
+	return { vi = vi, label = label, on = fill or 1 }
+end
+
+-- read at most four times a second: the More sheet asks every frame it is open, and BAR's
+-- helper reads the mod options and copies the command each time
+fireStateOf = function(fresh)
+	local t = now()
+	if fresh or t - fireCacheT > 0.25 then
+		fireCache, fireCacheT = fireStateNow(), t
+	end
+	return fireCache
+end
+
 -- a state command cycles, as a click on BAR's order menu cell does
 local function cycleState(id)
+	if id == CMD.FIRE_STATE then
+		local fire = fireStateOf(true)
+		if fire and OrderMenuFirestate.giveVirtualIndex and OrderMenuFirestate.nextCycledVirtualIndex then
+			local ok = pcall(OrderMenuFirestate.giveVirtualIndex, OrderMenuFirestate.nextCycledVirtualIndex(fire.vi), 0)
+			fireCacheT = -1
+			if ok then
+				ui.sound("click")
+				refreshSelection()
+				return
+			end
+		end
+	end
 	local idx = spGetCmdDescIndex(id)
 	if idx then
 		spSetActiveCommand(idx, 1, true, false, false, false, false, false)
@@ -575,10 +653,15 @@ local function columnKeys()
 	return out
 end
 
+-- BAR's order menu also hides these by action: raw move, set unit target, and the
+-- blueprint commands (keyboard driven; ShowBlueprintUI 0 on the phone)
+local MORE_SKIP_ACTION = { blueprint_place = true, blueprint_create = true, rawmove = true }
+
 local function moreEntries(onColumn)
 	local out = {}
 	for _, d in ipairs(spGetActiveCmdDescs() or {}) do
 		if d.id > 0 and not d.disabled and not MORE_SKIP[d.id] and not onColumn[d.id] and d.name and d.name ~= ""
+			and not (d.action and MORE_SKIP_ACTION[d.action]) and d.id ~= 39812 and d.id ~= 34922
 			and d.type ~= CMDTYPE.CUSTOM and d.type ~= CMDTYPE.PREV and d.type ~= CMDTYPE.NEXT then
 			out[#out + 1] = d
 		end
@@ -630,7 +713,8 @@ local function layout()
 	local stackRight = vsx - safe.right
 
 	factoryCells = {}
-	if sel.kind == "factory" and sel.factoryDef and labGrid then
+	-- the More sheet stands where the factory grid does: one at a time (0.24)
+	if sel.kind == "factory" and sel.factoryDef and labGrid and not moreOpen then
 		local opts = labGrid.getSortedGridForLab(sel.factoryDef, spGetActiveCmdDescs() or {})
 		local gx0 = stackRight - pad - 4 * size - 3 * gap
 		for i = 1, 12 do
@@ -652,9 +736,13 @@ local function layout()
 	more = {}
 	if moreOpen and sel.n > 0 then
 		local entries = moreEntries(onColumn)
-		local w = ui.pt(96)
-		local cols = 2
+		-- as many rows as fit between the order row and the banner under the top bar,
+		-- then more columns (0.24: a commander's sheet ran off the top of the screen)
+		local top = vsy - ui.pt(27 + 3 + 20 + 3)
+		local maxRows = math.max(1, math.floor((top - above - 2 * pad + gap) / (size + gap)))
+		local cols = math.max(2, math.ceil(#entries / maxRows))
 		local rows = math.ceil(#entries / cols)
+		local w = cols > 2 and ui.pt(84) or ui.pt(96)
 		local sx1 = stackRight - pad
 		local sy0 = above + pad
 		for i, d in ipairs(entries) do
@@ -876,15 +964,17 @@ local function drawColumn()
 				opts.state = "lit"
 			end
 		elseif key == "repeat" then
+			-- text only (0.24): BAR's order menu draws Repeat as text with its state lights
 			local on = (stateOf(CMD.REPEAT) or 0) == 1
 			opts.label = "Repeat"
-			opts.icon = "LuaUI/Images/repeat.png"
+			opts.fontSize = 12
 			opts.lights = { count = 2, on = on and 2 or 1, colors = { STATE_RED, STATE_GREEN } }
 		else
-			local i = INFO[key]
+			-- text only, in the command's colour, as BAR's order menu draws commands; the
+			-- cursor icon over the label (until 0.24) crowded the 44 pt cell
 			opts.label = cmdName(key, sel.has[key])
 			opts.labelColor = cmdColor(key)
-			opts.icon = i and i[2] and ui.cmdIcon(i[2]) or nil
+			opts.fontSize = 13
 			if armed == key then
 				opts.state = "armed"
 			end
@@ -899,6 +989,24 @@ local function drawColumn()
 	end
 end
 
+-- a More cell's text and state lights, in BAR's words
+moreLabel = function(d)
+	local label = d.id == "first" and "First" or cmdName(d.id, d)
+	local fire = d.id == CMD.FIRE_STATE and fireStateOf()
+	if fire then
+		return stateName(fire.label) or label, { count = 3, on = fire.on, colors = { STATE_RED, ui.color.gold, STATE_GREEN } }
+	elseif d.type == CMDTYPE.ICON_MODE and d.params and #d.params > 1 then
+		local n = #d.params - 1
+		local cur = (tonumber(d.params[1]) or 0) + 1
+		local colors = {}
+		for k = 1, n do
+			colors[k] = k == 1 and STATE_RED or (k == n and STATE_GREEN or ui.color.gold)
+		end
+		return stateName(d.params[cur + 1]) or label, { count = n, on = cur, colors = colors }
+	end
+	return label, nil
+end
+
 local function drawMore()
 	if not moreRect then
 		return
@@ -907,21 +1015,12 @@ local function drawMore()
 	local armed = armedID()
 	for _, c in ipairs(more) do
 		local d = c.d
-		local opts = { label = d.name or "?", fontSize = 11, labelColor = cmdColor(d.id) }
+		local label, lights = moreLabel(d)
+		local opts = { label = label, fontSize = 12, labelColor = cmdColor(d.id), lights = lights }
 		if (d.id == "first" and arm.first) or armed == d.id then
 			opts.state = "armed"
 		elseif pressed.more == c then
 			opts.state = "pressed"
-		end
-		if d.type == CMDTYPE.ICON_MODE and d.params and #d.params > 1 then
-			local n = #d.params - 1
-			local cur = (tonumber(d.params[1]) or 0) + 1
-			opts.label = d.params[cur + 1] or d.name
-			local colors = {}
-			for k = 1, n do
-				colors[k] = k == 1 and STATE_RED or (k == n and STATE_GREEN or ui.color.gold)
-			end
-			opts.lights = { count = n, on = cur, colors = colors }
 		end
 		ui.button(c.x0, c.y0, c.x1, c.y1, opts)
 	end
@@ -932,6 +1031,11 @@ local function drawFactory()
 		return
 	end
 	ui.panel(factoryRect[1], factoryRect[2], factoryRect[3], factoryRect[4])
+	-- what the first selected factory is building: BAR's progress sweep on its cell, and
+	-- the time left (0.24)
+	local fac = sel.factories[1]
+	local buildee = fac and Spring.GetUnitIsBuilding(fac)
+	local buildDef = buildee and spGetUnitDefID(buildee)
 	for _, c in ipairs(factoryCells) do
 		if c.udid then
 			local ud = UnitDefs[c.udid]
@@ -942,6 +1046,12 @@ local function drawFactory()
 				energy = ud and math.floor(ud.energyCost),
 				selected = pressed.factory == c,
 			})
+			if buildDef and c.udid == buildDef then
+				local p, secs = ui.buildProgress(fac)
+				if p then
+					ui.progressCell(c.x0, c.y0, c.x1, c.y1, p, secs)
+				end
+			end
 		else
 			ui.emptyCell(c.x0, c.y0, c.x1, c.y1)
 		end
@@ -1040,6 +1150,7 @@ function widget:UnitFinished(unitID, unitDefID, unitTeam)
 end
 
 function widget:SelectionChanged()
+	fireCacheT = -1
 	refreshSelection()
 	queueReset()
 	moreOpen = false
@@ -1225,6 +1336,21 @@ function widget:Initialize()
 					return centreOf(c)
 				end
 			end
+		end,
+		-- the More sheet's cells: label, the size it is drawn at (fitted from 12 pt), rect
+		moreInfo = function()
+			local out = {}
+			for _, c in ipairs(more) do
+				local label = moreLabel(c.d)
+				local room = (c.x1 - c.x0) - 2 * ui.pt(3)
+				local w = ui.textWidth(label, 12, 2)
+				out[#out + 1] = { label = label, size = w > room and 12 * room / w or 12, x0 = c.x0, y0 = c.y0, x1 = c.x1, y1 = c.y1 }
+			end
+			return out
+		end,
+		-- what the first selected factory builds: progress, seconds left
+		factoryProgress = function()
+			return ui.buildProgress(sel.factories[1])
 		end,
 		moreCell = function(idOrName)
 			for _, c in ipairs(more) do
