@@ -26,6 +26,7 @@ pregame-draft mobile_pregame_test pregame-draft.txt 300
 gestures touch_live_test redcomet.txt 420
 hud mobile_hud_test redcomet.txt 300
 orders mobile_orders_test redcomet.txt 300
+groups mobile_groups_test redcomet.txt 300
 menu phone_menu_test redcomet.txt 300
 pregame-ghost pregame_ghost_test pregame.txt 300
 EOF

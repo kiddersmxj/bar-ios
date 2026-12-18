@@ -688,6 +688,15 @@ local function layout()
 	local vsx, vsy = Spring.GetViewGeometry()
 	local safe = ui.safe()
 	local size, gap, pad = ui.cell(), ui.gap(), ui.pt(3)
+	-- BAR Mobile 0.25: the groups and shortcuts keep the right side a moment after a tap
+	-- there, while the group panel is open and during a card drag (mobile_groups.lua)
+	local groups = WG.mobileGroups
+	if groups and groups.rightBusy and groups.rightBusy() then
+		column, factoryCells, more = {}, {}, {}
+		columnRect, factoryRect, moreRect = nil, nil, nil
+		layoutKey = nil
+		return
+	end
 	local keys = columnKeys()
 	local key = table.concat({ vsx, vsy, size, sel.kind, #keys, tostring(moreOpen), tostring(sel.factoryDef),
 		tostring(armedID()) }, ",")

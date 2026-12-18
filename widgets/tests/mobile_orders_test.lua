@@ -52,6 +52,40 @@ local function orders()
 	return WG.mobileOrders
 end
 
+local function groups()
+	return WG.mobileGroups
+end
+
+-- a finger through the UI kit, from one point to another (a card onto a group): the
+-- target is read once the drag has started, when the groups and + are showing
+local function dragTo(name, pt, target)
+	local fx, fy = pt[1], pt[2]
+	if not fy then
+		log("FAIL no point for %s", name)
+		fail = fail + 1
+		return
+	end
+	local kit = WG.barMobileUI
+	local vsx, vsy = Spring.GetViewGeometry()
+	kit.pointerDown(fx * vsx, fy * vsy, "test")
+	wait(0.05)
+	kit.pointerMove(fx * vsx, (fy + 0.04) * vsy, "test")
+	wait(0.1)
+	local tx, ty = target()
+	if not ty then
+		log("FAIL no drop target for %s", name)
+		fail = fail + 1
+		kit.pointerUp(fx * vsx, fy * vsy, "test")
+		return
+	end
+	for i = 1, 10 do
+		kit.pointerMove((fx + (tx - fx) * i / 10) * vsx, (fy + (ty - fy) * i / 10) * vsy, "test")
+		wait(0.04)
+	end
+	kit.pointerUp(tx * vsx, ty * vsy, "test")
+	wait(0.4)
+end
+
 local function strip()
 	return WG.mobileSelection
 end
@@ -153,17 +187,18 @@ local function run()
 	local pfx, pfy = psx / vsx0, psy / vsy0
 	log("pawns on screen at %.2f %.2f", pfx, pfy)
 
-	-- 1 nothing selected: groups 1, 2 and an empty 3
-	local cells = strip() and strip().cells() or {}
+	-- 1 nothing selected: groups 1, 2 and the shortcuts on the right (0.25)
+	local cells = groups() and groups().cells() or {}
 	local kinds = {}
 	for _, c in ipairs(cells) do kinds[#kinds + 1] = c.kind .. (c.gid or "") end
-	check("groups strip with nothing selected", table.concat(kinds, ",") == "group1,group2,store3", table.concat(kinds, ","))
+	check("groups and shortcuts with nothing selected", table.concat(kinds, ",") == "group1,group2,com,all,damaged", table.concat(kinds, ","))
 	check("no column with nothing selected", #orders().shown() == 0)
 	shot("none")
 
 	-- 2 a group chip selects its units
-	sim("tap", nil, strip().cell("group", 1))
+	sim("tap", nil, groups().cell("group", 1))
 	check("group 1 chip selects the pawns", sameSet(Spring.GetSelectedUnits(), pawns))
+	wait(0.6) -- the groups stay 0.9 s after the tap, then the order row
 
 	-- 3 the army column
 	check("army column", list(orders().shown()) == "queue Fight Move Attack stop more", list(orders().shown()))
@@ -247,12 +282,15 @@ local function run()
 		and WG.mobileQueue.on() == true, list(orders().shown()))
 	Spring.SelectUnitArray(mixed)
 	wait(0.5)
-	sim("long", 1.0, strip().cell("card", UnitDefNames.armpw.id))
-	check("hold card drops the pawns", sameSet(Spring.GetSelectedUnits(), cks))
+	dragTo("card off", { strip().cell("card", UnitDefNames.armpw.id) }, function() return 0.45, 0.55 end)
+	check("drag card onto the map drops the pawns", sameSet(Spring.GetSelectedUnits(), cks))
 	Spring.SelectUnitArray(mixed)
 	wait(0.5)
-	sim("tap", nil, strip().cell("store", 3))
-	check("+ 3 stores the selection as group 3", #(Spring.GetGroupUnits(3) or {}) == #mixed)
+	local dx, dy = strip().cell("close")
+	dragTo("deselect onto +", { dx, dy }, function() return groups().cell("plus") end)
+	check("Deselect dragged onto + stores the selection as group 3", #(Spring.GetGroupUnits(3) or {}) == #mixed,
+		tostring(#(Spring.GetGroupUnits(3) or {})))
+	wait(1.5)
 
 	-- 9 factory: +1, +5, +20, repeat on, remove, rally
 	Spring.SelectUnitArray({ lab })

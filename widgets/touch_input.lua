@@ -902,8 +902,13 @@ end
 -- lifts; every other finger goes to the recogniser
 
 local panelFinger = {} -- finger id -> panel record
+-- every finger down now, real or /touchsim: id -> { x, y, t } (WG.touchGestures.fingers)
+local fingerMarks = {}
+local fingerDownCount = 0
 
 local function fingerDown(id, x, y)
+	fingerMarks[id] = { x = x, y = y, t = now() }
+	fingerDownCount = fingerDownCount + 1
 	local kit = UI()
 	local p = kit and kit.panelAt and kit.panelAt(x, y)
 	if p and p.touch then
@@ -915,6 +920,10 @@ local function fingerDown(id, x, y)
 end
 
 local function fingerMove(id, x, y)
+	local f = fingerMarks[id]
+	if f then
+		f.x, f.y = x, y
+	end
 	local p = panelFinger[id]
 	if p then
 		p.touch("move", id, x, y)
@@ -924,6 +933,7 @@ local function fingerMove(id, x, y)
 end
 
 local function fingerUp(id, x, y)
+	fingerMarks[id] = nil
 	local p = panelFinger[id]
 	if p then
 		panelFinger[id] = nil
@@ -1141,7 +1151,7 @@ local sim -- {steps, i, nextT}
 local function runSim(_, _, words)
 	local name = words and words[1]
 	local steps = name and scripts[name]
-	if not steps then
+	if not steps and name ~= "dragto" then
 		local names = {}
 		for k in pairs(scripts) do
 			names[#names + 1] = k
@@ -1152,6 +1162,23 @@ local function runSim(_, _, words)
 	end
 	-- "/touchsim tap 0.9 0.5": move the whole script so it starts at fx, fy
 	local fx, fy = tonumber(words[2]), tonumber(words[3])
+	if name == "dragto" then
+		-- "/touchsim dragto fx fy tx ty": a finger from one point to another in 0.6 s,
+		-- still for 0.15 s at the end, then up (a card onto a group, a type off a panel)
+		local tx, ty = tonumber(words[4]), tonumber(words[5])
+		if not (fx and fy and tx and ty) then
+			spEcho("touchsim dragto needs fx fy tx ty")
+			return true
+		end
+		local st = { { 0.00, "down", 1, fx, fy } }
+		for i = 1, 12 do
+			local k = i / 12
+			st[#st + 1] = { 0.05, "move", 1, fx + (tx - fx) * k, fy + (ty - fy) * k }
+		end
+		st[#st + 1] = { 0.15, "up", 1, tx, ty }
+		sim = { steps = st, i = 1, nextT = now(), ox = 0, oy = 0 }
+		return true
+	end
 	local ox, oy = 0, 0
 	if fx and fy then
 		ox, oy = fx - steps[1][4], fy - steps[1][5]
@@ -1251,6 +1278,16 @@ function api.resetRotation()
 end
 
 api.haptic = haptic
+
+-- the fingers down now (real and /touchsim): { [id] = { x, y, t } }, and how many have
+-- come down so far (hints close on any touch; the test videos draw the fingers)
+function api.fingers()
+	return fingerMarks
+end
+
+function api.fingerDownCount()
+	return fingerDownCount
+end
 
 --------------------------------------------------------------------------------
 

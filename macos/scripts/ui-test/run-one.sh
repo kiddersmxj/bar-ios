@@ -62,6 +62,8 @@ sed "s/@GAME@/$GAME/" "$HERE/$SCRIPT" > "$DIR/script.txt"
 	echo "WindowPosY = 0"
 	echo "TouchNotchMask = 1"
 	echo "Sound = 0"
+	# EXTRA_CFG: more settings lines, e.g. "TouchTestFilm = 1" for a frame per 0.2 s
+	[ -n "${EXTRA_CFG:-}" ] && printf '%s\n' "$EXTRA_CFG"
 } > "$DIR/springsettings.cfg"
 
 echo "== $NAME: $TEST on $SCRIPT, $GAME, limit ${SECS}s"
@@ -72,7 +74,7 @@ CODE=$?
 TOOK=$(( $(date +%s) - START ))
 
 # The test's own lines, then the counts
-TAGS='\[(buildtest|touchtest|orderstest|hudtest|menutest|pretest|pgtest)\]'
+TAGS='\[(buildtest|touchtest|orderstest|hudtest|menutest|pretest|pgtest|groupstest)\]'
 grep -a -E "$TAGS" "$DIR/infolog.txt" 2>/dev/null | sed -E 's/^\[t=[^]]*\]//'
 PASS=$(grep -a -c -E "$TAGS PASS" "$DIR/infolog.txt" 2>/dev/null)
 FAIL=$(grep -a -c -E "$TAGS FAIL" "$DIR/infolog.txt" 2>/dev/null)

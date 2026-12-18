@@ -1,33 +1,34 @@
--- The bottom strip for BAR on a phone (mobile UI v2): the selection and control groups.
+-- The bottom strip for BAR on a phone (mobile UI v2, shortcuts v2 from BAR Mobile 0.25):
+-- the idle tray, the selection and its queue.
 --
--- docs/mobile-ui-design.md, Bottom strip. Segments, each its own small panel, drawn
--- with the BAR Mobile UI kit and laid from the left of the safe area (x 124 pt on an
--- iPhone 15) to the first phone panel on its right (order column, build or factory
--- grid):
---   * nothing selected: control groups 1 to 6, one cell each with BAR's group number
---     and the count, the group's commonest unit as the picture; then an empty cell
---     with the next free number. Tap selects the group, a second tap centres the
---     camera on it. Hold a group to overwrite it with the selection; hold the empty
---     cell to store there. While the selection is exactly one group the group
---     segment stays, so the second tap lands.
---   * a selection: close (deselect), then one card per unit type with its BAR unit
---     picture and count. Tap a card: keep only that type. Hold: drop that type.
---     Then "+ n", which stores the selection as group n.
---   * one factory, or builders only: close, the cards, then the queue (for several
---     builders, their queues together). Tap a queue cell removes one of that entry,
---     hold removes all of it. A single factory's first cell shows the unit in
---     production with BAR's progress sweep and the time left (0.24; its repeat badge
---     went, the order row's Repeat shows the state).
---   * before the game starts: BAR's pregame build queue instead of the groups, with
---     the same tap and hold (BAR removes the last item on a right click there).
--- BAR's unit info panel is hidden on phones (Mobile HUD); these cards replace it.
+-- docs/mobile-ui-design.md, Shortcuts, idle builders and control groups. Segments, each
+-- its own small panel, drawn with the BAR Mobile UI kit and laid from the left edge to
+-- the first phone panel on its right (the groups and shortcuts, the order row, a grid):
+--   * the idle tray, always first while a builder is idle: BAR's Idle Builders panel
+--     with BAR's rule (gui_idle_builders.lua: constructors, commanders, construction
+--     turrets and factories with an empty queue, never fighters), BAR's grey z label,
+--     one cell per idle type with the number idle. Tap: the idle one of that type
+--     nearest the view; tap again: camera to it; each tap after: the next one. Hold:
+--     every idle one of that type. A type that has just gone idle glows gold.
+--   * a selection: Deselect, then one card per unit type with its BAR unit picture and
+--     count. Tap a card: keep only that type; tap again: camera to them. Hold: every
+--     one of that type on the map (ctrl+W). Drag a card onto the map: drop that type;
+--     onto a group: add it; onto +: a new group (Mobile Groups takes the drop).
+--     Deselect drags as the whole selection.
+--   * one factory, or builders only: the queue after the cards (for several builders,
+--     their queues together). Tap a queue cell removes one of that entry, hold removes
+--     all of it. A single factory's first cell shows the unit in production with BAR's
+--     progress sweep and the time left.
+--   * before the game starts: BAR's pregame build queue, with the same tap and hold.
+-- Control groups moved to the right side in 0.25 (mobile_groups.lua). BAR's unit info
+-- panel is hidden on phones (Mobile HUD); these cards replace it.
 
 local widget = widget ---@type Widget
 
 function widget:GetInfo()
 	return {
 		name = "Mobile Selection",
-		desc = "Phone bottom strip: selection cards, the unit's queue and control groups",
+		desc = "Phone bottom strip: idle builders, selection cards and the unit's queue",
 		author = "kiddersmxj",
 		date = "2026-11-30",
 		license = "GNU GPL, v2 or later",
@@ -41,9 +42,6 @@ local ui = VFS.Include(LUAUI_DIRNAME .. "Include/bar_mobile_ui.lua")
 local spGetSelectedUnits = Spring.GetSelectedUnits
 local spGetSelectedUnitsSorted = Spring.GetSelectedUnitsSorted
 local spSelectUnitArray = Spring.SelectUnitArray
-local spGetGroupList = Spring.GetGroupList
-local spGetGroupUnits = Spring.GetGroupUnits
-local spSetUnitGroup = Spring.SetUnitGroup
 local spGetUnitDefID = Spring.GetUnitDefID
 local spGetUnitPosition = Spring.GetUnitPosition
 local spGetUnitCommands = Spring.GetUnitCommands
@@ -52,7 +50,6 @@ local spGiveOrderToUnit = Spring.GiveOrderToUnit
 local spGetTimer = Spring.GetTimer
 local spDiffTimers = Spring.DiffTimers
 
-local MAX_GROUP = 6
 local MY_PANELS = { ["selection.strip"] = true }
 
 local timer0 = spGetTimer()
@@ -66,6 +63,20 @@ for udid, ud in pairs(UnitDefs) do
 		isFactory[udid] = true
 	elseif ud.isBuilder and ud.canMove then
 		isBuilder[udid] = true
+	end
+end
+
+-- BAR's Idle Builders rule (gui_idle_builders.lua refreshUnitDefs): a unit that builds,
+-- assists or resurrects, not a spy, infestor or air base. The value says whether it is
+-- a factory (idle when its build queue is empty) or not (idle with no orders).
+local idleConf = {}
+for udid, ud in pairs(UnitDefs) do
+	local cp = ud.customParams or {}
+	if cp.virtualunit ~= "1" and (ud.buildSpeed or 0) > 0
+		and not string.find(ud.name, "spy") and not string.find(ud.name, "infestor")
+		and (ud.canAssist or (ud.buildOptions and ud.buildOptions[1]) or ud.canResurrect)
+		and not cp.isairbase then
+		idleConf[udid] = ud.isFactory and true or false
 	end
 end
 
@@ -93,56 +104,97 @@ local function selectionTypes()
 	return types
 end
 
-local function groupList()
-	local out = {}
-	local list = spGetGroupList() or {}
-	for gid = 1, MAX_GROUP do
-		if (list[gid] or 0) > 0 then
-			out[#out + 1] = gid
-		end
-	end
-	return out
-end
-
-local function freeGroup()
-	local list = spGetGroupList() or {}
-	for gid = 1, MAX_GROUP do
-		if (list[gid] or 0) == 0 then
-			return gid
-		end
-	end
-end
-
-local function commonest(units)
-	local counts, best, bestN = {}, nil, 0
-	for _, u in ipairs(units) do
-		local d = spGetUnitDefID(u)
-		if d then
-			counts[d] = (counts[d] or 0) + 1
-			if counts[d] > bestN then
-				best, bestN = d, counts[d]
-			end
-		end
-	end
-	return best
-end
-
--- the selection equals group gid
-local function selectionIsGroup(gid, selected)
-	local units = spGetGroupUnits(gid) or {}
-	if #units ~= #selected or #units == 0 then
+local function sameSet(a, b)
+	if #a ~= #b or #a == 0 then
 		return false
 	end
 	local set = {}
-	for _, u in ipairs(units) do
+	for _, u in ipairs(a) do
 		set[u] = true
 	end
-	for _, u in ipairs(selected) do
+	for _, u in ipairs(b) do
 		if not set[u] then
 			return false
 		end
 	end
 	return true
+end
+
+--------------------------------------------------------------------------------
+-- the idle tray: BAR's Idle Builders list (gui_idle_builders.lua updateList)
+
+local idleByDef = {} -- udid -> { unitID, ... }
+local idleTypes = {} -- udids in BAR's order (by unitDefID)
+local idleSince = {} -- unitID -> time it was first seen idle
+local idleGlow = {} -- udid -> time its gold glow ends
+local IDLE_AFTER = 1.5 -- s with no orders before a unit counts (0.21's early alerts)
+local GLOW_FOR = 4
+
+local function refreshIdle()
+	local team = Spring.GetMyTeamID()
+	local t = now()
+	local early = Spring.GetGameFrame() < 150
+	local inTask = WG.InIdleWorkerTask or {}
+	local byDef, seen = {}, {}
+	if not early and not Spring.GetSpectatingState() then
+		for _, uid in ipairs(Spring.GetTeamUnits(team) or {}) do
+			local udid = spGetUnitDefID(uid)
+			local fac = udid and idleConf[udid]
+			if fac ~= nil and not Spring.GetUnitIsBeingBuilt(uid) and not Spring.GetUnitIsDead(uid) then
+				local n = fac and Spring.GetFactoryCommandCount(uid) or Spring.GetUnitCommandCount(uid)
+				if inTask[uid] or n == 0 then
+					seen[uid] = true
+					idleSince[uid] = idleSince[uid] or t
+					if t - idleSince[uid] >= IDLE_AFTER then
+						byDef[udid] = byDef[udid] or {}
+						table.insert(byDef[udid], uid)
+					end
+				end
+			end
+		end
+	end
+	for uid in pairs(idleSince) do
+		if not seen[uid] then
+			idleSince[uid] = nil
+		end
+	end
+	local types = {}
+	for udid, list in pairs(byDef) do
+		types[#types + 1] = udid
+		-- more idle of this type than before: it glows (replaces the idle banner line)
+		if #list > #(idleByDef[udid] or {}) then
+			idleGlow[udid] = t + GLOW_FOR
+			ui.haptic("light")
+		end
+	end
+	table.sort(types)
+	idleByDef, idleTypes = byDef, types
+end
+
+-- the view's centre on the ground, as BAR's idle panel measures "nearest"
+local function viewCentre()
+	local vsx, vsy = Spring.GetViewGeometry()
+	local _, pos = Spring.TraceScreenRay(math.floor(vsx / 2), math.floor(vsy / 2), true)
+	if pos then
+		return pos[1], pos[3]
+	end
+	local cx, _, cz = Spring.GetCameraPosition()
+	return cx, cz
+end
+
+local function nearestFirst(units)
+	local ox, oz = viewCentre()
+	local d = {}
+	for _, u in ipairs(units) do
+		local x, _, z = spGetUnitPosition(u)
+		d[u] = x and ((x - ox) ^ 2 + (z - oz) ^ 2) or math.huge
+	end
+	local out = {}
+	for i, u in ipairs(units) do
+		out[i] = u
+	end
+	table.sort(out, function(a, b) return d[a] < d[b] end)
+	return out
 end
 
 -- a factory's queue: { udid, count } runs in order
@@ -243,21 +295,21 @@ local function layout()
 		if #cells == 0 then
 			return
 		end
-		local need = #cells * size + (#cells - 1) * gap + 2 * pad
-		if x + need > limit then
-			-- drop cells that do not fit, keeping at least one
-			local fit = math.floor((limit - x - 2 * pad + gap) / (size + gap))
-			if fit < 1 then
-				return
-			end
-			for i = #cells, fit + 1, -1 do
-				cells[i] = nil
-			end
-		end
+		-- cells are square unless they carry their own width (the idle tray's z label)
 		local cx = x + pad
+		local kept = {}
 		for _, c in ipairs(cells) do
-			c.x0, c.y0, c.x1, c.y1 = cx, y0, cx + size, y1
-			cx = cx + size + gap
+			local w = c.w or size
+			if cx + w + pad > limit then
+				break -- drop cells that do not fit
+			end
+			c.x0, c.y0, c.x1, c.y1 = cx, y0, cx + w, y1
+			cx = cx + w + gap
+			kept[#kept + 1] = c
+		end
+		cells = kept
+		if #cells == 0 or (#cells == 1 and cells[1].kind == "zzz") then
+			return
 		end
 		local s = { kind = kind, cells = cells, x0 = x, y0 = y0 - pad, x1 = cx - gap + pad, y1 = y1 + pad }
 		if extra then
@@ -270,34 +322,27 @@ local function layout()
 	end
 
 	local selected = spGetSelectedUnits()
-	local groups = groupList()
-	local inGroup
-	for _, gid in ipairs(groups) do
-		if #selected > 0 and selectionIsGroup(gid, selected) then
-			inGroup = gid
+
+	-- the idle tray first, always where it was (BAR's Idle Builders: grey z label, then
+	-- one cell per idle type, the number idle top left)
+	if #idleTypes > 0 then
+		local cells = { { kind = "zzz", w = ui.pt(22) } }
+		local t = now()
+		for _, udid in ipairs(idleTypes) do
+			cells[#cells + 1] = { kind = "idle", udid = udid, count = #idleByDef[udid], glow = (idleGlow[udid] or 0) > t }
 		end
+		segment("idle", cells)
 	end
 
 	local pb = #selected == 0 and pregame()
 	if pb then
-		-- before the start: no units, no groups; the start unit's queued buildings
+		-- before the start: no units; the start unit's queued buildings
 		local qcells = {}
 		for _, e in ipairs(pregameQueue(pb)) do
 			qcells[#qcells + 1] = { kind = "queued", udid = e.udid, count = e.count, indices = e.indices, pregame = true }
 		end
 		segment("queue", qcells)
-	elseif #selected == 0 then
-		local cells = {}
-		for _, gid in ipairs(groups) do
-			local units = spGetGroupUnits(gid) or {}
-			cells[#cells + 1] = { kind = "group", gid = gid, udid = commonest(units), count = #units }
-		end
-		local free = freeGroup()
-		if free then
-			cells[#cells + 1] = { kind = "store", gid = free }
-		end
-		segment("groups", cells)
-	else
+	elseif #selected > 0 then
 		local types = selectionTypes()
 		local cells = { { kind = "close" } }
 		for _, t in ipairs(types) do
@@ -320,14 +365,6 @@ local function layout()
 				qcells[#qcells + 1] = { kind = "queued", udid = e.udid, count = e.count, entries = e.entries, unit = single }
 			end
 			segment("queue", qcells, { repeating = single and isFactory[sdef] and repeatOn(single), unit = single })
-		elseif inGroup then
-			local units = spGetGroupUnits(inGroup) or {}
-			segment("groups", { { kind = "group", gid = inGroup, udid = commonest(units), count = #units, current = true } })
-		else
-			local free = freeGroup()
-			if free then
-				segment("store", { { kind = "store", gid = free, plus = true } })
-			end
 		end
 	end
 
@@ -341,8 +378,8 @@ local function layout()
 	for _, sg in ipairs(segments) do
 		parts[#parts + 1] = table.concat({ sg.kind, sg.x0, sg.y0, sg.x1, sg.y1, tostring(sg.repeating) }, ",")
 		for _, c in ipairs(sg.cells) do
-			parts[#parts + 1] = table.concat({ c.kind, c.x0, c.y0, c.udid or "", c.count or "", c.gid or "",
-				tostring(c.current), tostring(c.plus) }, ",")
+			parts[#parts + 1] = table.concat({ c.kind, c.x0, c.y0, c.x1, c.udid or "", c.count or "",
+				tostring(c.glow), tostring(c.dragged) }, ",")
 		end
 	end
 	stripSig = table.concat(parts, ";")
@@ -375,18 +412,81 @@ local function centreOn(units)
 	end
 end
 
-local function storeGroup(gid)
-	for _, u in ipairs(spGetGroupUnits(gid) or {}) do
-		spSetUnitGroup(u, -1)
+-- the idle tray's cycle (gui_idle_builders getNextIdleUnit): the unit picked, the order
+-- nearest the view first, and whether the camera has gone to it yet
+local idleCur
+
+local function idleTap(c)
+	local list = idleByDef[c.udid]
+	if not list or #list == 0 then
+		return
 	end
-	for _, u in ipairs(spGetSelectedUnits()) do
-		spSetUnitGroup(u, gid)
+	local sel = spGetSelectedUnits()
+	local cur = idleCur and idleCur.udid == c.udid and #sel == 1 and sel[1] == idleCur.uid
+	if not cur then
+		-- tap: the idle one of that type nearest the view
+		local order = nearestFirst(list)
+		idleCur = { udid = c.udid, uid = order[1], order = order, cammed = false }
+		spSelectUnitArray({ order[1] })
+	elseif not idleCur.cammed then
+		-- tap again: camera to it
+		idleCur.cammed = true
+		centreOn({ idleCur.uid })
+	else
+		-- each tap after: the next one, camera with it
+		local i = 1
+		for k, u in ipairs(idleCur.order) do
+			if u == idleCur.uid then
+				i = k
+			end
+		end
+		local nextU
+		for step = 1, #idleCur.order do
+			local u = idleCur.order[(i - 1 + step) % #idleCur.order + 1]
+			for _, v in ipairs(list) do
+				if v == u then
+					nextU = u
+				end
+			end
+			if nextU then
+				break
+			end
+		end
+		if not nextU then
+			idleCur.order = nearestFirst(list)
+			nextU = idleCur.order[1]
+		end
+		idleCur.uid = nextU
+		spSelectUnitArray({ nextU })
+		centreOn({ nextU })
 	end
 	ui.sound("add")
-	ui.haptic("medium")
 end
 
-local lastGroupTap = { gid = nil, t = 0 }
+local function selectionMinus(units)
+	local drop = {}
+	for _, u in ipairs(units) do
+		drop[u] = true
+	end
+	local keep = {}
+	for _, u in ipairs(spGetSelectedUnits()) do
+		if not drop[u] then
+			keep[#keep + 1] = u
+		end
+	end
+	return keep
+end
+
+-- every finished unit of ours of this type on the map (BAR's ctrl+W for one type)
+local function allOfType(udid)
+	local out = {}
+	for _, u in ipairs(Spring.GetTeamUnitsByDefs(Spring.GetMyTeamID(), udid) or {}) do
+		if not Spring.GetUnitIsBeingBuilt(u) then
+			out[#out + 1] = u
+		end
+	end
+	return out
+end
 
 local function removeQueued(c, all)
 	local udid = c.udid
@@ -449,21 +549,16 @@ local function tap(c)
 		spSelectUnitArray({})
 		ui.sound("click")
 	elseif k == "card" then
-		spSelectUnitArray(c.units)
-		ui.sound("click")
-	elseif k == "group" then
-		local units = spGetGroupUnits(c.gid) or {}
-		local t = now()
-		if c.current or (lastGroupTap.gid == c.gid and t - lastGroupTap.t < 0.6) then
-			centreOn(units)
+		local sel = spGetSelectedUnits()
+		if sameSet(sel, c.units) then
+			-- tap again: the selection is that type already, camera to them
+			centreOn(c.units)
+		else
+			spSelectUnitArray(c.units)
 		end
-		spSelectUnitArray(units)
-		lastGroupTap.gid, lastGroupTap.t = c.gid, t
 		ui.sound("click")
-	elseif k == "store" then
-		if c.plus and #spGetSelectedUnits() > 0 then
-			storeGroup(c.gid)
-		end
+	elseif k == "idle" then
+		idleTap(c)
 	elseif k == "queued" then
 		removeQueued(c, false)
 	end
@@ -473,29 +568,51 @@ end
 local function hold(c)
 	local k = c.kind
 	if k == "card" then
-		-- drop this type from the selection
-		local keep = {}
-		local drop = {}
-		for _, u in ipairs(c.units) do
-			drop[u] = true
-		end
-		for _, u in ipairs(spGetSelectedUnits()) do
-			if not drop[u] then
-				keep[#keep + 1] = u
-			end
-		end
-		spSelectUnitArray(keep)
-		ui.sound("rem")
+		-- every one of that type on the map (0.24 dropped the type here; 0.25 drags it off)
+		spSelectUnitArray(allOfType(c.udid))
+		ui.sound("click")
 		ui.haptic("medium")
-	elseif k == "group" or k == "store" then
-		if #spGetSelectedUnits() > 0 then
-			storeGroup(c.gid)
-		end
+	elseif k == "idle" then
+		-- every idle one of that type (BAR: shift click on the idle panel)
+		spSelectUnitArray(idleByDef[c.udid] or {})
+		idleCur = nil
+		ui.sound("add")
+		ui.haptic("medium")
 	elseif k == "queued" then
 		removeQueued(c, true)
 		ui.haptic("medium")
-	else
-		tap(c)
+	end
+end
+
+-- a card or Deselect dragged: Mobile Groups shows the groups and takes the drop
+local dragCell
+
+local function groupsApi()
+	return WG.mobileGroups
+end
+
+local function dragPhase(phase, x, y, x0, y0)
+	local g = groupsApi()
+	if phase == "start" then
+		local c = cellAt(x0, y0)
+		dragCell = nil
+		if not (g and c) then
+			return
+		end
+		if c.kind == "card" then
+			dragCell = c
+			g.beginDrag({ what = "card", udid = c.udid, units = c.units }, x, y)
+		elseif c.kind == "close" then
+			dragCell = c
+			g.beginDrag({ what = "desel", units = spGetSelectedUnits() }, x, y)
+		end
+	elseif dragCell and g then
+		if phase == "move" then
+			g.moveDrag(x, y)
+		else
+			dragCell = nil
+			g.endDrag(x, y)
+		end
 	end
 end
 
@@ -518,7 +635,15 @@ local stripPanel = {
 			hold(c)
 		end
 	end,
-	release = function() pressedCell = nil end,
+	drag = dragPhase,
+	dragPoints = 8,
+	release = function()
+		pressedCell = nil
+		if dragCell and groupsApi() then
+			groupsApi().cancelDrag()
+		end
+		dragCell = nil
+	end,
 }
 
 --------------------------------------------------------------------------------
@@ -528,38 +653,41 @@ local stripPanel = {
 -- was BAR's ecostats cross turned 45 degrees until 0.22; it was hard to tell what it did.
 -- On the desktop a left click on empty ground deselects; on the phone that tap gives
 -- the context order, so the button stays (a two finger tap also deselects).
-local function drawDeselect(c)
-	ui.button(c.x0, c.y0, c.x1, c.y1, { label = "Deselect", fontSize = 9.5, state = pressedCell == c and "pressed" or nil })
+local function drawDeselect(c, pressed)
+	ui.button(c.x0, c.y0, c.x1, c.y1, { label = "Deselect", fontSize = 9.5, state = pressed and "pressed" or nil })
+end
+
+-- BAR's idle builders label: three grey z's rising to the right (gui_idle_builders)
+local function drawZzz(c)
+	local cx, cy = (c.x0 + c.x1) / 2, (c.y0 + c.y1) / 2
+	local zc = { 0.78, 0.78, 0.78, 1 }
+	ui.text("z", cx - ui.pt(5.5), cy - ui.pt(4), 9, { font = 2, color = zc, align = "c" })
+	ui.text("z", cx, cy, 11, { font = 2, color = zc, align = "c" })
+	ui.text("z", cx + ui.pt(5.5), cy + ui.pt(5), 13, { font = 2, color = zc, align = "c" })
 end
 
 local function drawSegment(s)
 	ui.panel(s.x0, s.y0, s.x1, s.y1)
 	for _, c in ipairs(s.cells) do
-		local pressed = pressedCell == c
+		-- the layout is remade every 0.1 s, so the pressed cell is matched by place
+		local pressed = pressedCell ~= nil and pressedCell.x0 == c.x0 and pressedCell.y0 == c.y0
 		if c.kind == "close" then
-			drawDeselect(c)
+			drawDeselect(c, pressed)
+		elseif c.kind == "zzz" then
+			drawZzz(c)
+		elseif c.kind == "idle" then
+			if c.glow then
+				ui.glow(c.x0, c.y0, c.x1, c.y1, ui.color.gold, 7)
+			end
+			ui.unitCell(c.x0, c.y0, c.x1, c.y1, { unitDefID = c.udid, queue = c.count > 1 and c.count or nil,
+				selected = pressed or c.glow, groupIcon = false })
 		elseif c.kind == "card" then
-			ui.unitCell(c.x0, c.y0, c.x1, c.y1, { unitDefID = c.udid, count = c.count, selected = pressed })
-		elseif c.kind == "group" then
-			if c.udid then
-				ui.unitCell(c.x0, c.y0, c.x1, c.y1, {
-					unitDefID = c.udid, group = c.gid, count = c.count, selected = pressed or c.current,
-				})
-			else
-				ui.emptyCell(c.x0, c.y0, c.x1, c.y1, { label = tostring(c.gid) })
-			end
-		elseif c.kind == "store" then
-			if c.plus then
-				ui.button(c.x0, c.y0, c.x1, c.y1, { label = "+ " .. c.gid, fontSize = 14, state = pressed and "pressed" or nil })
-			else
-				ui.emptyCell(c.x0, c.y0, c.x1, c.y1, { label = tostring(c.gid) })
-			end
+			ui.unitCell(c.x0, c.y0, c.x1, c.y1, { unitDefID = c.udid, count = c.count, selected = pressed,
+				dim = dragCell ~= nil and dragCell.udid == c.udid and dragCell.kind == "card" })
 		elseif c.kind == "queued" then
 			ui.unitCell(c.x0, c.y0, c.x1, c.y1, { unitDefID = c.udid, queue = c.count, selected = pressed })
 		end
 	end
-	-- 0.24: no repeat badge over the segment; the order row's Repeat carries the state
-	-- with its lights, and the badge was a second floating box for the same thing
 end
 
 -- the unit a single selected factory is building: BAR's progress sweep and the time
@@ -591,7 +719,7 @@ function widget:Initialize()
 			local out = {}
 			for _, s in ipairs(segments) do
 				for _, c in ipairs(s.cells) do
-					out[#out + 1] = { segment = s.kind, kind = c.kind, udid = c.udid, gid = c.gid, count = c.count }
+					out[#out + 1] = { segment = s.kind, kind = c.kind, udid = c.udid, count = c.count, glow = c.glow }
 				end
 			end
 			return out
@@ -600,11 +728,27 @@ function widget:Initialize()
 			local vsx, vsy = Spring.GetViewGeometry()
 			for _, s in ipairs(segments) do
 				for _, c in ipairs(s.cells) do
-					if c.kind == kind and (key == nil or c.udid == key or c.gid == key) then
+					if c.kind == kind and (key == nil or c.udid == key) then
 						return (c.x0 + c.x1) / 2 / vsx, (c.y0 + c.y1) / 2 / vsy
 					end
 				end
 			end
+		end,
+		-- a segment's rect in pixels ("idle", "selection", "queue"), for the hints
+		segmentRect = function(kind)
+			for _, s in ipairs(segments) do
+				if s.kind == kind then
+					return { s.x0, s.y0, s.x1, s.y1 }
+				end
+			end
+		end,
+		idle = function()
+			return idleByDef
+		end,
+		-- a cell under the point with a hold action (the gold hold ring)
+		holdable = function(x, y)
+			local c = cellAt(x, y)
+			return c ~= nil and (c.kind == "card" or c.kind == "idle" or c.kind == "queued")
 		end,
 		repeating = function()
 			for _, s in ipairs(segments) do
@@ -624,8 +768,13 @@ function widget:Shutdown()
 end
 
 local nextLayout = 0
+local nextIdle = 0
 function widget:Update()
 	local t = now()
+	if t >= nextIdle then
+		nextIdle = t + 0.5
+		refreshIdle()
+	end
 	if t >= nextLayout then
 		nextLayout = t + 0.1
 		layout()
@@ -645,6 +794,10 @@ function widget:MousePress(x, y, button)
 	return false
 end
 
+function widget:MouseMove(x, y)
+	ui.pointerMove(x, y, "mouse")
+end
+
 function widget:MouseRelease(x, y)
 	ui.pointerUp(x, y, "mouse")
 	return false
@@ -658,7 +811,8 @@ function widget:DrawScreen()
 	-- changes it. Drawn every frame it cost 6 to 9 ms of Lua a second on the iPhone 12
 	-- (FlowUI panels and cells are many small quads; quality.md, Full content).
 	local pressed = pressedCell and (pressedCell.x0 or 0) .. "," .. (pressedCell.y0 or 0) or ""
-	ui.cached("selection.strip", stripSig .. "#" .. pressed, function()
+	local dragged = dragCell and (dragCell.kind .. (dragCell.udid or "")) or ""
+	ui.cached("selection.strip", stripSig .. "#" .. pressed .. "#" .. dragged, function()
 		for _, s in ipairs(segments) do
 			drawSegment(s)
 		end

@@ -251,11 +251,8 @@ local function refreshIdle()
 	idle, idleCount = list, #list
 	if idleCount > before then
 		idleAlertUntil = now() + 4
-		ui.haptic("light")
-		if now() - idleBannerAt > 20 then
-			idleBannerAt = now()
-			ui.setBanner("hud.idle", { { idleCount == 1 and "1 builder idle" or (idleCount .. " builders idle"), ui.color.gold } }, -1)
-		end
+		-- 0.25: no idle banner line; the idle tray's gold glow and haptic (Mobile
+		-- Selection) replace it (docs/mobile-ui-design.md, Small fixes)
 	end
 end
 
@@ -518,6 +515,8 @@ local function menuEntries()
 		return "Leave the game?", nil, { { id = "leaveYes", label = "Leave", danger = true }, { id = "back", label = "Back" } }
 	elseif menu.page == "resign" then
 		return "Resign and watch?", nil, { { id = "resignYes", label = "Resign", danger = true }, { id = "back", label = "Back" } }
+	elseif menu.page == "gestures" then
+		return "Gestures", nil, { { id = "resethints", label = "Show hints again" }, { id = "back", label = "Back" } }
 	elseif menu.page == "settings" then
 		local cell52 = ui.cellPoints() == 52
 		return "Settings", nil, {
@@ -534,6 +533,7 @@ local function menuEntries()
 		{ id = "players", label = "Players", lit = playersOpen },
 		{ id = "chat", label = unread > 0 and ("Chat " .. unread) or "Chat", lit = chatOpen },
 		{ id = "settings", label = "Settings" },
+		{ id = "gestures", label = "Gestures" },
 		{ id = "resign", label = "Resign", danger = true, dim = spec or Spring.GetGameFrame() == 0 },
 		{ id = "leave", label = "Leave", danger = true },
 	}
@@ -551,7 +551,9 @@ local function menuLayout()
 	local cols = 3
 	local rows = math.ceil(#items / cols)
 	local speedH = speedRow and (pt(40) + pt(14)) or 0
-	local h = pad + titleH + speedH + rows * bh + (rows - 1) * gap + pad
+	-- the Gestures page: four rows, each a real cell and two words (0.25)
+	local gestH = menu.page == "gestures" and (4 * pt(38) + pt(6)) or 0
+	local h = pad + titleH + speedH + gestH + rows * bh + (rows - 1) * gap + pad
 	local s = ui.safe()
 	local cx = (s.left + vsx - s.right) / 2
 	local cy = (s.bottom + vsy) / 2 - pt(6)
@@ -559,6 +561,10 @@ local function menuLayout()
 	local out = { panel = { x0, y0, x0 + w, y0 + h }, titleY = y0 + h - pad - titleH / 2, title = title, cells = {} }
 	local top = y0 + h - pad - titleH
 	local iw = w - pad * 2
+	if gestH > 0 then
+		out.gestures = { x0 = x0 + pad, x1 = x0 + w - pad, top = top, row = pt(38) }
+		top = top - gestH
+	end
 	if speedRow then
 		local n = #SPEEDS + 1
 		local sg = pt(6)
@@ -626,6 +632,13 @@ local function menuAction(item)
 		end
 	elseif id == "leave" then
 		menu.page = "leave"
+	elseif id == "gestures" then
+		menu.page = "gestures"
+	elseif id == "resethints" then
+		if WG.mobileGroups and WG.mobileGroups.resetHints then
+			WG.mobileGroups.resetHints()
+		end
+		closeMenu()
 	elseif id == "back" then
 		menu.page = "main"
 	elseif id == "resignYes" then
@@ -1104,6 +1117,56 @@ local function clock()
 	return string.format("%d:%02d", floor(s / 60), s % 60)
 end
 
+-- Menu, Gestures: the four gestures, each drawn on a real cell (BAR's Pawn picture),
+-- with what it does (docs/mobile-ui-design.md, Learning them)
+local GESTURES = {
+	{ "Tap", "select it" },
+	{ "Tap again", "go to it" },
+	{ "Hold", "all of that type, or open a group" },
+	{ "Drag", "into a group, or off to drop" },
+}
+local function drawGestures(g)
+	local def = UnitDefNames and UnitDefNames.armpw and UnitDefNames.armpw.id
+	local cs = ui.pt(32)
+	for i, row in ipairs(GESTURES) do
+		local y1 = g.top - (i - 1) * g.row - ui.pt(3)
+		local y0 = y1 - cs
+		if def then
+			ui.unitCell(g.x0, y0, g.x0 + cs, y1, { unitDefID = def, groupIcon = false })
+		end
+		local cx, cy = g.x0 + cs / 2, (y0 + y1) / 2
+		local gc = ui.color.gold
+		-- the finger: a gold ring on the cell, two for a second tap, a filled one for
+		-- a hold, a ring with a line off the cell for a drag
+		gl.Color(gc[1], gc[2], gc[3], 0.9)
+		gl.LineWidth(2)
+		local function ring(x, y, r)
+			gl.BeginEnd(GL.LINE_LOOP, function()
+				for k = 0, 23 do
+					local a = k / 24 * 2 * math.pi
+					gl.Vertex(x + r * math.cos(a), y + r * math.sin(a))
+				end
+			end)
+		end
+		ring(cx, cy, ui.pt(7))
+		if i == 2 then
+			ring(cx, cy, ui.pt(11))
+		elseif i == 3 then
+			ring(cx, cy, ui.pt(14))
+			ring(cx, cy, ui.pt(13))
+		elseif i == 4 then
+			gl.BeginEnd(GL.LINES, function()
+				gl.Vertex(cx + ui.pt(7), cy)
+				gl.Vertex(cx + ui.pt(30), cy)
+			end)
+		end
+		gl.LineWidth(1)
+		gl.Color(1, 1, 1, 1)
+		ui.text(row[1], g.x0 + cs + ui.pt(30), cy, 14, { font = 2, color = ui.color.gold })
+		ui.text(row[2], g.x0 + cs + ui.pt(118), cy, 14, { font = 2, color = ui.color.text })
+	end
+end
+
 local function drawMenu()
 	local m = menuLayout()
 	gl.Color(0, 0, 0, 0.45)
@@ -1133,6 +1196,9 @@ local function drawMenu()
 			ui.text(s[1], x, m.titleY, 14, { font = 2, color = s[2] })
 			x = x + ui.textWidth(s[1], 14, 2) + sp
 		end
+	end
+	if m.gestures then
+		drawGestures(m.gestures)
 	end
 	local userSpeed, _, paused = Spring.GetGameSpeed()
 	for _, c in ipairs(m.cells) do
@@ -1319,6 +1385,12 @@ function widget:Initialize()
 		end,
 		openMenu = openMenu,
 		closeMenu = closeMenu,
+		menuPage = function() return menu and menu.page end,
+		setMenuPage = function(page)
+			if menu then
+				menu.page = page
+			end
+		end,
 		idleBuilders = function()
 			return idle
 		end,

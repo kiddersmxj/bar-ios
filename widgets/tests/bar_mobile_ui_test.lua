@@ -113,6 +113,25 @@ check("held while second finger is free", log[1] == "hold")
 p.touch("up", 4, 150, 150)
 check("no fingers left", not ui.touching())
 
+-- 0.25: a panel's own drag distance, the hold ring's progress, the touch count
+log = {}
+local q = ui.registerPanel({
+	name = "b", rect = { 1000, 100, 1200, 300 }, dragPoints = 4,
+	drag = function(phase) log[#log + 1] = "drag " .. phase end,
+})
+clock = 3
+local before = ui.downCount or 0
+q.touch("down", 6, 1100, 150)
+check("downCount counts a finger", ui.downCount == before + 1)
+clock = 3.2
+local hp = ui.holdProgress("b")
+check("holdProgress half way", #hp == 1 and math.abs(hp[1][5] - 0.5) < 0.01)
+q.touch("move", 6, 1115, 150) -- 15 px: over 4 pt at 3 px per pt, under the default 10
+check("dragPoints 4 starts a drag at 15 px", log[1] == "drag start")
+check("no hold ring once dragging", #ui.holdProgress("b") == 0)
+q.touch("up", 6, 1115, 150)
+ui.unregisterPanel("b")
+
 ui.registerPanel({ name = "menu", rect = { 500, 500, 600, 600 }, modal = true, z = 100 })
 check("modal takes any point", ui.panelAt(5, 5).name == "menu")
 ui.unregisterPanel("menu")

@@ -31,6 +31,7 @@
 --     tap(x, y)              lifted without moving 10 pt and before a hold fired
 --     hold(x, y)             still for 0.4 s (fires once, while the finger is down)
 --     drag(phase, x, y, x0, y0)  phase "start" | "move" | "end", after 10 pt of movement
+--                            (dragPoints = n on the panel sets its own distance)
 --     release(x, y)          finger up, always, after tap/hold/drag
 --     touch(phase, id, x, y) optional: the panel takes raw per-finger phases itself
 --                            ("down" | "move" | "up" | "hold" | "cancel") and the kit's
@@ -55,6 +56,9 @@
 -- in ui.update(); sending "hold" as well is harmless (it fires once).
 --   ui.touching([id]) -> a finger (or that finger) is on a panel
 --   ui.isPressed(name) -> true, x, y while a finger is on that panel
+--   ui.downCount        -> how many fingers have come down on panels so far
+--   ui.holdProgress(name) -> { {x0, y0, x, y, p}, ... } fingers on it not yet held or
+--     dragging, p the fraction of the hold time gone (the gold hold ring)
 --   ui.pointerDown(x, y[, id]) / pointerMove / pointerUp / pointerCancel([id]):
 --     single-pointer shorthand; Mobile HUD forwards real mouse presses (desktop tests,
 --     and SDL's touch mouse) with id "mouse".
@@ -774,6 +778,7 @@ end
 
 local function down(p, id, x, y)
 	touches[id] = { panel = p, x0 = x, y0 = y, x = x, y = y, t0 = osClock() }
+	M.downCount = (M.downCount or 0) + 1
 	call(p.press, x, y)
 end
 
@@ -784,7 +789,7 @@ local function move(id, x, y)
 	end
 	t.x, t.y = x, y
 	if not t.dragging and not t.held then
-		local d = M.DRAG_POINTS * M.ppp()
+		local d = (t.panel.dragPoints or M.DRAG_POINTS) * M.ppp()
 		if math.abs(x - t.x0) > d or math.abs(y - t.y0) > d then
 			t.dragging = true
 			call(t.panel.drag, "start", x, y, t.x0, t.y0)
@@ -882,6 +887,18 @@ function M.touching(id)
 		return touches[id] ~= nil
 	end
 	return next(touches) ~= nil
+end
+
+-- the fingers on a panel that have not yet held or dragged, for a hold ring:
+-- { { x0, y0, x, y, progress 0..1 of the hold time }, ... }
+function M.holdProgress(name)
+	local out, now = {}, osClock()
+	for _, t in pairs(touches) do
+		if t.panel.name == name and not t.held and not t.dragging then
+			out[#out + 1] = { t.x0, t.y0, t.x, t.y, min(1, (now - t.t0) / M.HOLD_TIME) }
+		end
+	end
+	return out
 end
 
 -- is this panel under a finger now (for a pressed look)

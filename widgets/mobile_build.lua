@@ -1115,6 +1115,11 @@ local function layout()
 	if not builderDefID then
 		return
 	end
+	-- BAR Mobile 0.25: the groups and shortcuts have the right side for now
+	local groups = WG.mobileGroups
+	if groups and groups.rightBusy and groups.rightBusy() then
+		return
+	end
 	local cell, gap, pad = ui.cell(), ui.gap(), ui.pt(PAD)
 	-- BAR Mobile 0.22: the order row (mobile_orders) runs along the bottom edge; the grid
 	-- stands on it at the right side inset (it reaches the Dynamic Island's band), and
