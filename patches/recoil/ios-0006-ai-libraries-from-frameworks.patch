@@ -1,0 +1,50 @@
+diff --git a/AI/Interfaces/C/src/Interface.cpp b/AI/Interfaces/C/src/Interface.cpp
+index 92d18924..8d3cdfef 100644
+--- a/AI/Interfaces/C/src/Interface.cpp
++++ b/AI/Interfaces/C/src/Interface.cpp
+@@ -11,6 +11,8 @@
+ #include "ExternalAI/Interface/SAIInterfaceCallback.h"
+ #include "System/StringUtil.h"
+ 
++#include <cstdlib>
++
+ CInterface::CInterface(int interfaceId, const SAIInterfaceCallback* callback):
+ 	interfaceId(interfaceId),
+ 	callback(callback)
+@@ -204,6 +206,11 @@ std::string CInterface::FindLibFile(const SSkirmishAISpecifier& spec)
+ 		return dataDir;
+ 	}
+ 
++	// iOS: code may only be loaded from a signed framework in the app (docs/offline.md).
++	// The app names that folder; a Skirmish AI is <shortName>.framework, eg. BARb.framework.
++	if (const char* fw = std::getenv("BAR_AI_FRAMEWORKS"); fw != nullptr && *fw != 0)
++		return std::string(fw) + cPS + sn + ".framework" + cPS + sn;
++
+ 	// eg. "libSkirmishAI.so" or "SkirmishAI.dll"
+ 	char libFileName[512];
+ 	sharedLib_createFullLibName("SkirmishAI", libFileName, sizeof(libFileName));
+diff --git a/rts/ExternalAI/AIInterfaceLibrary.cpp b/rts/ExternalAI/AIInterfaceLibrary.cpp
+index d7380664..3187c972 100644
+--- a/rts/ExternalAI/AIInterfaceLibrary.cpp
++++ b/rts/ExternalAI/AIInterfaceLibrary.cpp
+@@ -13,6 +13,8 @@
+ #include "System/SafeUtil.h"
+ #include "AILibraryManager.h"
+ 
++#include <cstdlib>
++
+ 
+ CAIInterfaceLibrary::CAIInterfaceLibrary(const CAIInterfaceLibraryInfo& _info)
+ 	: interfaceId(-1)
+@@ -386,6 +388,11 @@ std::string CAIInterfaceLibrary::FindLibFile() {
+ 		libFileName = "lib" + libFileName; // "libAIInterface"
+ 	#endif
+ 
++	// iOS: code may only be loaded from a signed framework in the app (docs/offline.md).
++	// The app names that folder; the interface named "C" is AIInterface.framework.
++	if (const char* fw = std::getenv("BAR_AI_FRAMEWORKS"); fw != nullptr && *fw != 0)
++		return std::string(fw) + sPS + "AIInterface.framework" + sPS + "AIInterface";
++
+ 	// eg. libAIInterface.so
+ 	libFileName = libFileName + "." + SharedLib::GetLibExtension();
+ 

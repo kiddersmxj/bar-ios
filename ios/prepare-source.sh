@@ -4,6 +4,7 @@
 # patches), as a local git repo, with patches/recoil/0*.patch applied and committed, ios-*.patch, touch-*.patch, mem-*.patch, astc-*.patch, cache-*.patch, net-*.patch, perf-*.patch and restart-*.patch applied on top.
 #   prepare-source.sh PATCH_DIR
 # DST picks another tree (the graphical build uses ~/build/bar/ios/recoil-gfx).
+# AI=1 also exports BARb (AI/Skirmish/BARb), for the offline skirmish build (docs/offline.md).
 set -eu
 PATCHES=$(cd "$1" && pwd)
 SRC=$HOME/build/bar/recoil
@@ -11,7 +12,8 @@ DST=${DST:-$HOME/build/bar/ios/recoil}
 rm -rf "$DST"; mkdir -p "$DST"
 git -C "$SRC" archive HEAD | tar -x -C "$DST"
 git -C "$SRC" submodule foreach --quiet --recursive 'echo $displaypath' | while read -r sm; do
-  case $sm in AI/Skirmish/*) continue ;; esac   # no AI on the phone
+  # No AI on the phone, except BARb for an offline build (AI=1).
+  case $sm in AI/Skirmish/BARb) [ "${AI:-0}" = 1 ] || continue ;; AI/Skirmish/*) continue ;; esac
   mkdir -p "$DST/$sm"
   git -C "$SRC/$sm" archive HEAD | tar -x -C "$DST/$sm"
 done
