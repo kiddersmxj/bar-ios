@@ -461,6 +461,19 @@ void bar_display_touch(int phase, const void *key, double x, double y, double pr
 	if (slot < 0) return;
 	const float nx = (float)(x / pointsW), ny = (float)(y / pointsH);
 	SDL_Event e;
+	if (phase == BAR_TOUCH_CANCEL) {
+		// the cancel mark: a motion that does not move, pressure -1; then the up below
+		memset(&e, 0, sizeof(e));
+		e.type = SDL_FINGERMOTION;
+		e.common.timestamp = SDL_GetTicks();
+		e.tfinger.touchId = touchDevice;
+		e.tfinger.fingerId = slot;
+		e.tfinger.x = lastX[slot]; e.tfinger.y = lastY[slot];
+		e.tfinger.pressure = -1.0f;
+		e.tfinger.windowID = winID;
+		SDL_PushEvent(&e);
+		phase = BAR_TOUCH_UP;
+	}
 	memset(&e, 0, sizeof(e));
 	e.type = phase == BAR_TOUCH_DOWN ? SDL_FINGERDOWN : phase == BAR_TOUCH_MOVE ? SDL_FINGERMOTION : SDL_FINGERUP;
 	e.common.timestamp = SDL_GetTicks();

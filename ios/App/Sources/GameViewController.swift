@@ -41,7 +41,7 @@ final class GameView: UIView {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) { forward(touches, Int32(BAR_TOUCH_DOWN)) }
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) { forward(touches, Int32(BAR_TOUCH_MOVE)) }
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { forward(touches, Int32(BAR_TOUCH_UP)) }
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { forward(touches, Int32(BAR_TOUCH_UP)) }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { forward(touches, Int32(BAR_TOUCH_CANCEL)) }
 }
 
 /// The game screen. Starts the engine and shows its progress from infolog.txt until

@@ -3,7 +3,10 @@
 #ifndef BAR_DISPLAY_H
 #define BAR_DISPLAY_H
 
-enum { BAR_TOUCH_DOWN = 0, BAR_TOUCH_MOVE = 1, BAR_TOUCH_UP = 2 };
+// BAR_TOUCH_CANCEL: iOS cancelled the touch (a notification, the home gesture). SDL2
+// has no cancel event, so the finger gets a motion with pressure -1 and then its up;
+// Touch Input (widgets/touch_input.lua) then drops what the touch was doing.
+enum { BAR_TOUCH_DOWN = 0, BAR_TOUCH_MOVE = 1, BAR_TOUCH_UP = 2, BAR_TOUCH_CANCEL = 3 };
 
 /// Before the engine starts, on the main thread: the layer to draw into, its size
 /// in points and the screen's native scale.
