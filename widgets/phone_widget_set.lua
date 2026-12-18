@@ -80,11 +80,10 @@ local REPLACED = {
 -- own DisableWidget, so BAR's settings (or the widget list) turn any of them back on and
 -- the choice is kept. Each costs Lua every frame; together about 25 ms a second late in a
 -- 2v2 on the iPhone 12 (quality.md, Full content on the iPhone 12).
--- Kept on: Sensor Ranges Radar Preview and Jammer Preview (the range while placing a radar
--- or jammer, with no settings switch to bring them back) and AdvPlayersList Music Player
--- New, which plays BAR's music.
+-- Never here: the range and coverage widgets and BAR's LOS view, which are game
+-- information (2026-12-18). Kept on as well: AdvPlayersList Music Player New, which
+-- plays BAR's music.
 local DEFAULT_OFF = {
-	"Sensor Ranges LOS", -- Settings, Interface
 	"Converter Usage", -- Settings, Interface
 	"Commander Name Tags",
 	"Replay buttons", -- replays only; the phone joins games
@@ -101,11 +100,14 @@ local DEFAULT_OFF = {
 local ENABLE_ONCE = {
 	[2] = { "BuildETA" },
 	[3] = { "Sensor Ranges Radar", "Sensor Ranges Sonar", "Defense Range GL4", "Attack Range GL4" },
+	-- Sensor Ranges LOS (0.27): off by default from 0.23. On by default on a PC (BAR's
+	-- low and lowest graphics presets turn it off; the phone keeps every ring on).
+	[4] = { "Sensor Ranges LOS" },
 }
 
 -- Bump when DEFAULT_OFF gains a widget, so the new one is switched off once too, or when
 -- ENABLE_ONCE gets an entry for the new number.
-local DEFAULTS_VERSION = 3
+local DEFAULTS_VERSION = 4
 
 function widget:GetInfo()
 	return {

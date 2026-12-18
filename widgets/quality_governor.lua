@@ -66,15 +66,16 @@ local COSTLY_WIDGETS = {
 }
 
 -- BAR widgets whose cost is Lua every frame, switched off at level 4 when they are on.
--- The phone widget set leaves them off by default, so this acts when a player has turned
--- them back on. Measured on the iPhone 12 replay of a late 2v2 (quality.md, Full content
--- on the iPhone 12): a few ms of Lua a second each, Sensor Ranges Radar up to 19. Off for
--- this game only: what they show (range rings, name tags) is extra information, not the
--- game. Show Builder Queue is not here: its Lua time is the CPU waiting on the GPU, and
--- with no ghosts drawn the frame rate was the same.
+-- Measured on the iPhone 12 replay of a late 2v2 (quality.md, Full content on the
+-- iPhone 12): a few ms of Lua a second each. Off for this game only. Show Builder Queue
+-- is not here: its Lua time is the CPU waiting on the GPU, and with no ghosts drawn the
+-- frame rate was the same.
+-- Never here, at any level (2026-12-18, BAR Mobile 0.27): the range and coverage
+-- widgets (Sensor Ranges Radar, Sonar and LOS, the radar and jammer previews, Defense
+-- Range GL4, Attack Range GL4) and BAR's LOS view. Rings and radar coverage are game
+-- information, drawn as on a PC whatever the frame rate.
 local LUA_WIDGETS = {
-	"Sensor Ranges Radar", "Defense Range GL4", "Attack Range GL4", "Sensor Ranges LOS",
-	"Sensor Ranges Sonar", "Commander Name Tags", "BuildETA", "Converter Usage",
+	"Commander Name Tags", "BuildETA", "Converter Usage",
 }
 
 -- The cuts, in order. Level n has every cut up to STEPS[n]. Shadows come first: on the

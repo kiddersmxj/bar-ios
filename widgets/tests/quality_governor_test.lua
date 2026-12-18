@@ -21,7 +21,23 @@ local config = {
 local sent, echoes = {}, {}
 local gameFrame = 0
 local memText = nil
-local active = { ["SSAO"] = true, ["Decals GL4"] = true, ["Defense Range GL4"] = true }
+-- the range and coverage widgets: never switched off, at any level (0.27)
+local RANGE_WIDGETS = {
+	"Sensor Ranges Radar", "Sensor Ranges Sonar", "Sensor Ranges LOS", "Sensor Ranges Radar Preview",
+	"Sensor Ranges Jammer Preview", "Defense Range GL4", "Attack Range GL4", "LOS View", "LOS colors",
+}
+local active = { ["SSAO"] = true, ["Decals GL4"] = true, ["Commander Name Tags"] = true }
+for _, n in ipairs(RANGE_WIDGETS) do
+	active[n] = true
+end
+local function rangesOn()
+	for _, n in ipairs(RANGE_WIDGETS) do
+		if not active[n] then
+			return false
+		end
+	end
+	return true
+end
 
 local env = setmetatable({
 	Spring = {
@@ -85,9 +101,10 @@ check("steps again after the cooldown", level(), 2)
 check("level 2 cuts particles", has("maxparticles 3600"), true)
 run(6.5, 20)
 check("level 3 switches off costly widgets", level() == 3 and active["SSAO"], nil)
-check("level 3 leaves the Lua widgets", active["Defense Range GL4"], true)
+check("level 3 leaves the Lua widgets", active["Commander Name Tags"], true)
 run(6.5, 20)
-check("level 4 switches off costly Lua widgets", level() == 4 and active["Defense Range GL4"], nil)
+check("level 4 switches off costly Lua widgets", level() == 4 and active["Commander Name Tags"], nil)
+check("level 4 leaves every range and coverage widget on", rangesOn(), true)
 
 run(20, 32)
 check("between thresholds nothing changes", level(), 4)
@@ -95,7 +112,7 @@ run(25, 50)
 check("not up before 30 s of good frames", level(), 4)
 run(10, 50)
 check("up after 30 s over 40 fps", level(), 3)
-check("Lua widgets back on", active["Defense Range GL4"], true)
+check("Lua widgets back on", active["Commander Name Tags"], true)
 check("effect widgets still off", active["SSAO"], nil)
 
 run(8, 15)
@@ -121,6 +138,7 @@ check("memory steps wait 10 s for the footprint to answer", level(), 4)
 run(40, 50)
 check("memory short keeps stepping, to the floor", level(), 7)
 check("each memory step halves the sound cap, to 16 MB", config.SoundBufferMemoryMB, 16)
+check("level 7 leaves every range and coverage widget on", rangesOn(), true)
 memText = "2000 650\n"
 run(120, 50)
 check("no step up while memory is under the safe line", level(), 7)
