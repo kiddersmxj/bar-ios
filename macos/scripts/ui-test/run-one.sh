@@ -18,6 +18,8 @@
 # repo's widgets/tests/). The repo's config/phone/springsettings.cfg goes in as
 # phone.cfg; the run gets that plus a 2556 x 1179 window (the iPhone 15's pixels),
 # TouchNotchMask 1 and Sound 0. Maps, BAR and the engine come from ~/build/bar.
+# EXTRA_CFG (env) adds settings lines after these, e.g. a 852 x 393 window when the
+# Mac's display is narrower than 2556 (SDL cuts the window to the display).
 # Afterwards: DIR/infolog.txt, DIR/screenshots/, DIR/run.log.
 #
 # From the laptop, in the repo:
