@@ -20,6 +20,8 @@
 # TouchNotchMask 1 and Sound 0. Maps, BAR and the engine come from ~/build/bar.
 # EXTRA_CFG (env) adds settings lines after these, e.g. a 852 x 393 window when the
 # Mac's display is narrower than 2556 (SDL cuts the window to the display).
+# PROFILE=pc (env) leaves the phone profile out: BAR's own first start settings, as on a
+# PC, for reference shots of plain BAR.
 # Afterwards: DIR/infolog.txt, DIR/screenshots/, DIR/run.log.
 #
 # From the laptop, in the repo:
@@ -55,7 +57,7 @@ sed "s/@GAME@/$GAME/" "$HERE/$SCRIPT" > "$DIR/script.txt"
 
 # The phone profile, then the Mac's window in place of full screen. Later lines win.
 {
-	cat "$HERE/phone.cfg"
+	[ "${PROFILE:-phone}" = pc ] || cat "$HERE/phone.cfg"
 	echo "Fullscreen = 0"
 	echo "WindowBorderless = 0"
 	echo "XResolutionWindowed = 2556"
@@ -76,7 +78,7 @@ CODE=$?
 TOOK=$(( $(date +%s) - START ))
 
 # The test's own lines, then the counts
-TAGS='\[(buildtest|touchtest|orderstest|hudtest|menutest|pretest|pgtest|groupstest|rangetest)\]'
+TAGS='\[(buildtest|touchtest|orderstest|hudtest|menutest|pretest|pgtest|groupstest|rangetest|paritytest)\]'
 grep -a -E "$TAGS" "$DIR/infolog.txt" 2>/dev/null | sed -E 's/^\[t=[^]]*\]//'
 PASS=$(grep -a -c -E "$TAGS PASS" "$DIR/infolog.txt" 2>/dev/null)
 FAIL=$(grep -a -c -E "$TAGS FAIL" "$DIR/infolog.txt" 2>/dev/null)
