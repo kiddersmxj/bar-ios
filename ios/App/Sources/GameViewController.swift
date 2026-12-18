@@ -196,21 +196,52 @@ final class GameViewController: ShellViewController {
 
     /// Test hook: `-BarTestTaps "AT:X,Y ..."` taps at X,Y points AT seconds after the
     /// game screen appears, through the same path as a finger (the Simulator has no
-    /// tap command). Used by scripts/live-test.sh.
+    /// tap command). Used by scripts/live-test.sh. More forms, for the touch tests:
+    /// `AT:X,Y~S` holds S seconds before the lift, `AT:X,Y>X2,Y2` drags to X2,Y2 in
+    /// 0.6 s and lifts 0.15 s later, and a trailing `!` ends either with a system
+    /// cancel (BAR_TOUCH_CANCEL) instead of the lift.
     private func scheduleTestTaps() {
         guard let spec = UserDefaults.standard.string(forKey: "BarTestTaps") else { return }
+        func point(_ s: Substring) -> (Double, Double)? {
+            let xy = s.split(separator: ",").compactMap { Double($0) }
+            return xy.count == 2 ? (xy[0], xy[1]) : nil
+        }
         for item in spec.split(separator: " ") {
             let parts = item.split(separator: ":")
             guard parts.count == 2, let at = Double(parts[0]) else { continue }
-            let xy = parts[1].split(separator: ",").compactMap { Double($0) }
-            guard xy.count == 2 else { continue }
-            let key = UnsafeMutableRawPointer.allocate(byteCount: 1, alignment: 1)
-            DispatchQueue.main.asyncAfter(deadline: .now() + at) {
-                AppLog.write("test tap at \(xy[0]),\(xy[1])")
-                bar_display_touch(Int32(BAR_TOUCH_DOWN), key, xy[0], xy[1], 1)
+            var body = parts[1]
+            let cancel = body.hasSuffix("!")
+            if cancel { body = body.dropLast() }
+            var holdFor = 0.08
+            var to: (Double, Double)?
+            if let i = body.firstIndex(of: "~") {
+                holdFor = Double(body[body.index(after: i)...]) ?? 0.8
+                body = body[..<i]
+            } else if let i = body.firstIndex(of: ">") {
+                to = point(body[body.index(after: i)...])
+                body = body[..<i]
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + at + 0.08) {
-                bar_display_touch(Int32(BAR_TOUCH_UP), key, xy[0], xy[1], 0)
+            guard let from = point(body) else { continue }
+            let key = UnsafeMutableRawPointer.allocate(byteCount: 1, alignment: 1)
+            let end = Int32(cancel ? BAR_TOUCH_CANCEL : BAR_TOUCH_UP)
+            DispatchQueue.main.asyncAfter(deadline: .now() + at) {
+                AppLog.write("test touch \(item)")
+                bar_display_touch(Int32(BAR_TOUCH_DOWN), key, from.0, from.1, 1)
+            }
+            var last = from, lastAt = at + holdFor
+            if let to = to {
+                for i in 1...12 {
+                    let k = Double(i) / 12
+                    let p = (from.0 + (to.0 - from.0) * k, from.1 + (to.1 - from.1) * k)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + at + 0.05 * Double(i)) {
+                        bar_display_touch(Int32(BAR_TOUCH_MOVE), key, p.0, p.1, 1)
+                    }
+                }
+                last = to
+                lastAt = at + 0.75
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + lastAt) {
+                bar_display_touch(end, key, last.0, last.1, 0)
             }
         }
     }
