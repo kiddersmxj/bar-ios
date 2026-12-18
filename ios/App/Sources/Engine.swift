@@ -170,7 +170,7 @@ struct EngineLaunch {
             let url = AppPaths.writeDir.appendingPathComponent("skirmish.txt")
             try s.startScript.write(to: url, atomically: true, encoding: .utf8)
             AppLog.write("skirmish: \(s.game) on \(s.map), \(s.side) against BARb \(s.aiProfile) \(s.aiSide)"
-                         + (s.allyAI ? ", BARb ally" : ""))
+                         + (s.allyAI ? ", BARb ally" : "") + (s.watch ? ", watching BARb against BARb" : ""))
             return [Engines.linked.name, "--write-dir", AppPaths.writeDir.path, url.path]
         }
         return [Engines.linked.name, "--write-dir", AppPaths.writeDir.path, AppPaths.startScript.path]

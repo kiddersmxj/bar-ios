@@ -17,6 +17,10 @@ struct Skirmish {
     /// A BARb on the player's side as well, on a team of its own. Test runs use it so
     /// both sides build and fight while nobody plays.
     var allyAI = false
+    /// The player watches BARb against BARb, as a spectator: a demo with nobody
+    /// playing, and the test that splits the memory of the player's own UI from the
+    /// server's and the AIs' (docs/offline.md).
+    var watch = false
 
     /// The game the host lists in the cached manifest, when it is plain BAR. The
     /// manifest's game can be BAR Mobile, whose archive also depends on plain BAR, so
@@ -35,7 +39,7 @@ struct Skirmish {
 
     /// Test hook: `-BarSkirmish YES` plays offline instead of joining. `-BarSkirmishMap`,
     /// `-BarSkirmishGame`, `-BarSkirmishSide`, `-BarSkirmishAI` (profile) and
-    /// `-BarSkirmishAlly YES` change it.
+    /// `-BarSkirmishAlly YES` change it; `-BarSkirmishWatch YES` watches BARb against BARb.
     static func fromLaunchArguments(playerName: String) -> Skirmish? {
         let d = UserDefaults.standard
         guard d.bool(forKey: "BarSkirmish") else { return nil }
@@ -49,6 +53,7 @@ struct Skirmish {
         if let v = d.string(forKey: "BarSkirmishAISide"), !v.isEmpty { s.aiSide = v }
         if let v = d.string(forKey: "BarSkirmishAI"), !v.isEmpty { s.aiProfile = v }
         s.allyAI = d.bool(forKey: "BarSkirmishAlly")
+        s.watch = d.bool(forKey: "BarSkirmishWatch")
         if !playerName.isEmpty { s.playerName = playerName }
         return s
     }
@@ -87,7 +92,24 @@ struct Skirmish {
         \t\tRGBColor=1.00 0.20 0.15;
         \t}
         """
-        if allyAI {
+        if watch {
+            // The spectator leads team 0 for the script's sake; BARb plays it.
+            ais += """
+
+            \t[AI1]
+            \t{
+            \t\tName=BARbBlue;
+            \t\tShortName=BARb;
+            \t\tVersion=stable;
+            \t\tTeam=0;
+            \t\tHost=0;
+            \t\t[Options]
+            \t\t{
+            \t\t\tprofile=\(aiProfile);
+            \t\t}
+            \t}
+            """
+        } else if allyAI {
             ais += """
 
             \t[AI1]
@@ -132,7 +154,7 @@ struct Skirmish {
         \t{
         \t\tName=\(playerName);
         \t\tTeam=0;
-        \t\tSpectator=0;
+        \t\tSpectator=\(watch ? 1 : 0);
         \t}
         \(ais)
         \(teams)
