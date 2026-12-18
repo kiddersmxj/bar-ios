@@ -103,8 +103,9 @@ local function hold(name, pt, after)
 	wait(after or 0.4)
 end
 
--- from a point to a target read once the drag has started; onHover runs before the lift
-local function dragTo(name, pt, target, onHover)
+-- from a point to a target read once the drag has started; onHover runs before the lift.
+-- cancel: the system cancels the touch over the target instead of the lift
+local function dragTo(name, pt, target, onHover, cancel)
 	local fx, fy = pt[1], pt[2]
 	if not fy then return noPoint(name) end
 	down(fx, fy)
@@ -124,11 +125,16 @@ local function dragTo(name, pt, target, onHover)
 	end
 	wait(0.15)
 	if onHover then onHover() end
-	up(tx, ty)
+	if cancel then
+		kit().pointerCancel("test")
+		if marks.test then marks.test.up = now() end
+	else
+		up(tx, ty)
+	end
 	wait(0.5)
 end
 
-local function slide(fromN, toN)
+local function slide(fromN, toN, cancel)
 	local fx, fy = G().sliderAt(fromN)
 	local tx, ty = G().sliderAt(toN)
 	if not (fy and ty) then return noPoint("slider") end
@@ -137,7 +143,12 @@ local function slide(fromN, toN)
 		move(fx + (tx - fx) * i / 8, fy)
 		wait(0.04)
 	end
-	up(tx, ty)
+	if cancel then
+		kit().pointerCancel("test")
+		if marks.test then marks.test.up = now() end
+	else
+		up(tx, ty)
+	end
 	wait(0.3)
 end
 
@@ -305,6 +316,42 @@ local function run()
 	local dx, dy = S().cell("close")
 	dragTo("deselect off", { dx, dy }, function() return 0.45, 0.6 end)
 	check("Deselect onto the map deselects all", #selected() == 0)
+	-- a touch the system cancels (iOS touch cancel) acts on nothing (BAR Mobile 0.26)
+	Spring.SelectUnitArray(mixed)
+	wait(1.6)
+	local g1n = #(Spring.GetGroupUnits(1) or {})
+	dragTo("pawn card onto group 1, cancelled", { S().cell("card", PW) }, function() return G().cell("group", 1) end,
+		nil, true)
+	check("cancelled card drag adds nothing", #(Spring.GetGroupUnits(1) or {}) == g1n
+		and sameSet(Spring.GetGroupUnits(2) or {}, pawns), #(Spring.GetGroupUnits(1) or {}))
+	check("cancelled card drag keeps the selection", sameSet(selected(), mixed), #selected())
+	check("cancelled card drag ends the drag", not G().dragging() and G().banner() == nil, G().banner())
+	wait(1.6)
+	-- the same through Touch Input, as the app sends it: a move with pressure -1, then the lift
+	local cfx, cfy = S().cell("card", PW)
+	if cfy then
+		Spring.SendCommands(string.format("touchsim dragto %.4f %.4f 0.45 0.6 cancel", cfx, cfy))
+		wait(1.4)
+		check("cancel through Touch Input: card off the map keeps the selection", sameSet(selected(), mixed),
+			#selected())
+	else
+		noPoint("pawn card for touchsim")
+	end
+	-- cancelled before the hold time: no hold (a held card selects all of its type)
+	Spring.SelectUnitArray({ pawns[1], rocks[1] })
+	wait(0.5)
+	local hfx, hfy = S().cell("card", PW)
+	if hfy then
+		down(hfx, hfy)
+		wait(0.2)
+		kit().pointerCancel("test")
+		wait(0.8)
+		check("cancel before the hold: no hold", #selected() == 2, #selected())
+	else
+		noPoint("pawn card for hold")
+	end
+	Spring.SelectUnitArray({})
+	wait(0.3)
 	-- hold a card: every one of that type on the map
 	Spring.SelectUnitArray({ pawns[1], rocks[1] })
 	wait(0.5)
@@ -340,6 +387,8 @@ local function run()
 	tap("select 3", { G().editorCell("select") }, 0.4)
 	check("Select N selects 3 pawns", #selected() == 3 and contains(pawns, selected()[1]))
 	hold("pawn type again", { G().editorCell("etype", PW) }, 0.4)
+	slide(6, 4, true)
+	check("cancelled slide puts the slider back", G().editor().n == 6, G().editor().n)
 	slide(6, 2)
 	tap("take out 2", { G().editorCell("out") }, 0.5)
 	check("Take out N leaves 8 in group 1", #(Spring.GetGroupUnits(1) or {}) == 8)
@@ -354,6 +403,12 @@ local function run()
 	hold("hold group 1 again", { G().cell("group", 1) }, 0.3)
 	tap("same group", { G().cell("group", 1) }, 0.3)
 	check("a tap on the open group closes it", G().editor() == nil)
+	hold("group 1 for a cancelled drag", { G().cell("group", 1) }, 0.4)
+	dragTo("pawn type off, cancelled", { G().editorCell("etype", PW) }, function() return 0.4, 0.62 end, nil, true)
+	check("cancelled type drag takes nothing out", #(Spring.GetGroupUnits(1) or {}) == 4,
+		#(Spring.GetGroupUnits(1) or {}))
+	check("and leaves the panel open", G().editor() ~= nil)
+	tap("same group, to close", { G().cell("group", 1) }, 0.3)
 
 	-- 5 Menu, Gestures
 	if WG.mobileHud and WG.mobileHud.setMenuPage then

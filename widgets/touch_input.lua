@@ -82,6 +82,13 @@
 -- stops clicking on interface itself (the echo does it) and writes
 -- TouchMouseEmulation 0 to the settings (docs/touch-controls.md, Doubled taps).
 --
+-- A touch the system cancels (iOS touch cancel: a notification, the home gesture, a
+-- system alert) acts on nothing. The engine has no cancel call-in, so the app marks it:
+-- a TouchMove with pressure -1, then the TouchUp (ios/App/Sources/Engine/BarDisplay.m).
+-- A cancelled finger on a panel gets "cancel" instead of "up" (no tap, no drop, the
+-- panel puts back what it changed); on the map an armed shape or a building row is
+-- dropped unfinished. A plain left or right drag still lets go of its emulated button.
+--
 -- Ships inside the game archive (luaui/Widgets), not as a user widget: user
 -- widgets get a sandboxed debug table without the emulate functions.
 
@@ -752,6 +759,26 @@ function handlers.lrelease(x, y)
 	emulateMouseRelease(LEFT)
 end
 
+-- the system cancelled a left drag: an armed shape or a building row is dropped
+-- unfinished; a box selection still lets go of the button (the engine has no cancel)
+function handlers.lcancel(x, y)
+	heldDrag = nil
+	if mode == "draw" then
+		drawn = nil
+		return
+	end
+	if mode == "ghost" then
+		row = nil
+		return
+	end
+	if echoDidIt() then
+		return
+	end
+	x, y = place(x, y)
+	cursorTo(x, y)
+	emulateMouseRelease(LEFT)
+end
+
 function handlers.rarm(x, y)
 	holdX = nil
 	if mode == "buttons" then
@@ -943,6 +970,31 @@ local function fingerUp(id, x, y)
 	gestures:up(id, x, y, now())
 end
 
+-- the system took the finger: a panel gets "cancel", the map drops what it was doing
+local function fingerCancel(id, x, y)
+	fingerMarks[id] = nil
+	local p = panelFinger[id]
+	if p then
+		panelFinger[id] = nil
+		p.touch("cancel", id, x, y)
+		return
+	end
+	gestures:cancel(true)
+	heldDrag = nil -- a hold that had not moved yet arms nothing for the next touch
+end
+
+-- fingers the app marked cancelled (a move with pressure below 0), until they lift
+local cancelled = {}
+
+local function fingerLift(id, x, y)
+	if cancelled[id] then
+		cancelled[id] = nil
+		fingerCancel(id, x, y)
+	else
+		fingerUp(id, x, y)
+	end
+end
+
 --------------------------------------------------------------------------------
 -- engine touch call-ins (registered as globals, see Initialize). x, y are
 -- screen pixels in the MousePress convention; the engine also passes nx, ny
@@ -955,12 +1007,16 @@ local function touchDown(id, x, y, pressure)
 end
 
 local function touchMove(id, x, y, dx, dy, pressure)
+	if pressure and pressure < 0 then
+		cancelled[id] = true -- the app's cancel mark; the TouchUp follows
+		return
+	end
 	fingerMove(id, x, y)
 end
 
 local function touchUp(id, x, y)
 	fingersDown = math.max(0, fingersDown - 1)
-	fingerUp(id, x, y)
+	fingerLift(id, x, y)
 end
 
 -- A left press while a finger is down that this widget did not make is SDL's
@@ -978,7 +1034,7 @@ end
 
 --------------------------------------------------------------------------------
 -- /touchsim: scripted finger sequences, for testing on a desktop build with no
--- touch screen. Each step is {delay, "down"|"move"|"up", id, fx, fy} with fx,fy
+-- touch screen. Each step is {delay, "down"|"move"|"up"|"cancel", id, fx, fy} with fx,fy
 -- as fractions of the view, so a script plays the same at any resolution. The
 -- fingers go through the same routing as real ones (panels first).
 
@@ -1164,7 +1220,8 @@ local function runSim(_, _, words)
 	local fx, fy = tonumber(words[2]), tonumber(words[3])
 	if name == "dragto" then
 		-- "/touchsim dragto fx fy tx ty": a finger from one point to another in 0.6 s,
-		-- still for 0.15 s at the end, then up (a card onto a group, a type off a panel)
+		-- still for 0.15 s at the end, then up (a card onto a group, a type off a panel).
+		-- "/touchsim dragto fx fy tx ty cancel": the system cancels it instead of the lift
 		local tx, ty = tonumber(words[4]), tonumber(words[5])
 		if not (fx and fy and tx and ty) then
 			spEcho("touchsim dragto needs fx fy tx ty")
@@ -1175,7 +1232,7 @@ local function runSim(_, _, words)
 			local k = i / 12
 			st[#st + 1] = { 0.05, "move", 1, fx + (tx - fx) * k, fy + (ty - fy) * k }
 		end
-		st[#st + 1] = { 0.15, "up", 1, tx, ty }
+		st[#st + 1] = { 0.15, words[6] == "cancel" and "cancel" or "up", 1, tx, ty }
 		sim = { steps = st, i = 1, nextT = now(), ox = 0, oy = 0 }
 		return true
 	end
@@ -1201,6 +1258,10 @@ local function stepSim()
 			fingerDown(id, x, y)
 		elseif s[2] == "move" then
 			fingerMove(id, x, y)
+		elseif s[2] == "cancel" then
+			-- as the app sends it: the mark, then the lift
+			cancelled[id] = true
+			fingerLift(id, x, y)
 		else
 			fingerUp(id, x, y)
 		end

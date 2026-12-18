@@ -30,9 +30,13 @@
 --     press(x, y)            finger down on the panel (draw a pressed state)
 --     tap(x, y)              lifted without moving 10 pt and before a hold fired
 --     hold(x, y)             still for 0.4 s (fires once, while the finger is down)
---     drag(phase, x, y, x0, y0)  phase "start" | "move" | "end", after 10 pt of movement
---                            (dragPoints = n on the panel sets its own distance)
---     release(x, y)          finger up, always, after tap/hold/drag
+--     drag(phase, x, y, x0, y0)  phase "start" | "move" | "end" | "cancel", after 10 pt
+--                            of movement (dragPoints = n on the panel sets its own
+--                            distance). "cancel": the system took the touch (iOS touch
+--                            cancel, ui.pointerCancel); drop the drag, act on nothing
+--     cancel(x, y)           optional: the system took the touch; put back whatever
+--                            press or a drag changed (a slider). No tap follows
+--     release(x, y)          finger up, always, after tap/hold/drag/cancel
 --     touch(phase, id, x, y) optional: the panel takes raw per-finger phases itself
 --                            ("down" | "move" | "up" | "hold" | "cancel") and the kit's
 --                            tap/hold/drag timing is skipped for it
@@ -831,10 +835,17 @@ adapterFor = function(p)
 				fireHold(t)
 			end
 		elseif phase == "cancel" then
+			-- a cancelled touch acts on nothing: no tap, a drag gets "cancel" instead
+			-- of its drop, and the panel puts back what press or a drag changed
 			local t = touches[id]
 			if t then
-				t.held = true -- no tap
-				up(id, x, y)
+				touches[id] = nil
+				x, y = x or t.x, y or t.y
+				if t.dragging then
+					call(p.drag, "cancel", x, y, t.x0, t.y0)
+				end
+				call(p.cancel, x, y)
+				call(p.release, x, y)
 			end
 		end
 	end

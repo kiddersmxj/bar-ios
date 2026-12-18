@@ -542,6 +542,7 @@ end
 
 local pressed -- the cell under the finger, on either panel
 local sliding = false
+local slideFrom -- the slider's N when the finger came down, put back on a cancel
 
 local function tapRight(c)
 	local k = c.kind
@@ -606,8 +607,10 @@ local rightPanel = {
 			end
 		elseif phase == "move" then
 			moveDrag(x, y)
-		else
+		elseif phase == "end" then
 			endDrag(x, y)
+		else
+			cancelDrag() -- the system took the touch: no drop
 		end
 	end,
 	release = function()
@@ -672,7 +675,14 @@ local editorPanel = {
 		pressed = cellIn(ecells, x, y)
 		sliding = pressed ~= nil and pressed.kind == "slider"
 		if sliding then
+			slideFrom = editor and editor.n
 			sliderSet(x)
+		end
+	end,
+	-- the system took the touch: the slider goes back to where it was
+	cancel = function()
+		if sliding and editor and slideFrom then
+			editor.n = slideFrom
 		end
 	end,
 	tap = function(x, y)
@@ -714,12 +724,14 @@ local editorPanel = {
 			end
 		elseif phase == "move" then
 			moveDrag(x, y)
-		else
+		elseif phase == "end" then
 			endDrag(x, y)
+		else
+			cancelDrag()
 		end
 	end,
 	release = function()
-		pressed, sliding = nil, false
+		pressed, sliding, slideFrom = nil, false, nil
 	end,
 }
 

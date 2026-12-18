@@ -609,9 +609,12 @@ local function dragPhase(phase, x, y, x0, y0)
 	elseif dragCell and g then
 		if phase == "move" then
 			g.moveDrag(x, y)
-		else
+		elseif phase == "end" then
 			dragCell = nil
 			g.endDrag(x, y)
+		else
+			dragCell = nil
+			g.cancelDrag() -- the system took the touch: no drop
 		end
 	end
 end

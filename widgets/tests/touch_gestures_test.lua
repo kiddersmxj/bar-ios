@@ -213,6 +213,16 @@ do -- cancel releases a held button
 	check("cancel during long press", kinds(log), "rarm rpress rrelease")
 end
 
+do -- a system cancel drops a left drag instead of finishing it
+	local log, emit = recorder()
+	local g = Gestures.new(emit, nil, function() return { drag = "pan", hold = "left" } end)
+	g:down(1, 100, 100, 0)
+	g:update(0.6)
+	g:move(1, 160, 100, 0.7)
+	g:cancel(true)
+	check("system cancel of a held drag", kinds(log), "holdarm lpress ldrag lcancel")
+end
+
 -- profiles from classify (touch_input.lua picks one per touch)
 local MAP = { drag = "pan", hold = "left" }
 local GHOST = { drag = "hover", hold = "left", long = false }

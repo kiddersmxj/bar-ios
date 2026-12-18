@@ -415,12 +415,13 @@ function Gestures:phase()
 	return "idle"
 end
 
--- drop everything, for example when the app loses focus
-function Gestures:cancel()
+-- drop everything, for example when the app loses focus. discard: the system cancelled
+-- the touch, so a left drag ends with "lcancel" (its owner drops it) instead of "lrelease"
+function Gestures:cancel(discard)
 	local st = self.state
 	local f = self.primary and self.fingers[self.primary]
 	if st == "ldrag" and f then
-		self.emit("lrelease", f.x, f.y)
+		self.emit(discard and "lcancel" or "lrelease", f.x, f.y)
 	elseif st == "rhold" and f then
 		self.emit("rrelease", f.x, f.y)
 	elseif st == "camera" or st == "pan1" then

@@ -101,6 +101,32 @@ p.touch("move", 3, 200, 150)
 p.touch("up", 3, 200, 150)
 check("drag start, move, end", table.concat(log, ",") == "drag start,drag move,drag end")
 
+-- 0.26: a cancelled touch acts on nothing: a drag gets "cancel", not "end"; no tap
+-- or hold; the panel's cancel runs before its release
+log = {}
+p.touch("down", 7, 150, 150)
+p.touch("move", 7, 200, 150)
+p.touch("cancel", 7, 200, 150)
+check("cancel mid drag drops it", table.concat(log, ",") == "drag start,drag cancel")
+check("cancelled finger is gone", not ui.touching(7))
+log = {}
+p.touch("down", 8, 150, 150)
+p.touch("cancel", 8, 150, 150)
+clock = clock + 1
+ui.update()
+check("cancel before the hold: no tap, no hold", #log == 0)
+local order = {}
+local r = ui.registerPanel({
+	name = "r", rect = { 1000, 100, 1200, 300 },
+	cancel = function() order[#order + 1] = "cancel" end,
+	release = function() order[#order + 1] = "release" end,
+	tap = function() order[#order + 1] = "tap" end,
+})
+r.touch("down", 9, 1100, 150)
+r.touch("cancel", 9, 1100, 150)
+check("panel cancel then release", table.concat(order, ",") == "cancel,release")
+ui.unregisterPanel("r")
+
 -- two fingers: one held on a, a second tapping elsewhere does not disturb it
 log = {}
 clock = 2
