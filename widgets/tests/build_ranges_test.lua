@@ -5,7 +5,9 @@
 -- screenshot of each. In BAR Mobile it places through the touch flow (/touchsim taps on the
 -- build grid and the map); in plain BAR it arms the build in the engine and puts the cursor
 -- on the spot, as a desktop player does. So the two runs give "ours" and "normal BAR" shots
--- of the same scene. Logs [rangetest] lines and quits. Docs: docs/touch-controls.md,
+-- of the same scene. Then, in BAR Mobile only, with the turret's ghost parked again, a tap
+-- on the minimap and one on the top bar: neither may order the building, and the engine
+-- has the build armed at the ghost again after each. Logs [rangetest] lines and quits. Docs: docs/touch-controls.md,
 -- Ranges while placing.
 
 function widget:GetInfo()
@@ -257,10 +259,114 @@ add(23.5, { { 0, function()
 	check("foes in radar range out of sight show as radar blips", blips >= 3, blips .. " blips")
 	shot("radar-selected")
 end } })
-add(24.5, { { 0, function()
+-- BAR Mobile: with the ghost parked and its build armed in the engine for the rings, a
+-- tap on the minimap or on a phone panel orders nothing, and the rings come back after
+local function buildOrders()
+	local n = 0
+	for _, c in ipairs(Spring.GetUnitCommands(com, -1) or {}) do
+		if c.id < 0 then
+			n = n + 1
+		end
+	end
+	return n
+end
+local function frames()
+	local n = 0
+	for _, u in ipairs(Spring.GetTeamUnits(Spring.GetMyTeamID())) do
+		local _, _, _, _, b = Spring.GetUnitHealth(u)
+		if b and b < 1 then
+			n = n + 1
+		end
+	end
+	return n
+end
+local orders0, frames0
+local function comCamera()
+	Spring.SetCameraTarget(comX + dirX * 250, Spring.GetGroundHeight(comX, comZ), comZ, 0)
+end
+local function minimapPoint()
+	local vsx, vsy = Spring.GetViewGeometry()
+	local px, py, sx, sy = Spring.GetMiniMapGeometry()
+	if not px or sx < 4 then
+		return nil
+	end
+	local cx = px + sx * 0.5
+	for _, cy in ipairs({ py + sy * 0.5, vsy - py - sy * 0.5 }) do
+		if Spring.IsAboveMiniMap(cx, cy) then
+			return cx / vsx, cy / vsy
+		end
+	end
+end
+local function afterTap(what)
+	return {
+		{ 0.0, function()
+			comCamera()
+		end },
+		{ 1.0, function()
+			if not mobile then
+				return
+			end
+			check(what .. ": no building ordered", buildOrders() == orders0 and frames() == frames0,
+				string.format("build orders %d (was %d), nanoframes %d (was %d)", buildOrders(), orders0, frames(), frames0))
+			check(what .. ": the ghost is still there", mb().state().ghost ~= nil)
+			local ok, why = engineSees("armllt", spotLLT)
+			check(what .. ": rings back, the engine has the build armed at the ghost", ok, why)
+		end },
+	}
+end
+
+add(25, { { 0, function()
+	if radarID then
+		Spring.SelectUnitArray({ com })
+	end
+	comCamera()
+end } })
+add(25.5, armThenPark("armllt", function() return spotLLT end))
+add(29, { { 0, function()
+	if not mobile then
+		return
+	end
+	orders0, frames0 = buildOrders(), frames()
+	local ok, why = engineSees("armllt", spotLLT)
+	check("parked again: the engine has the build armed", ok, why)
+	local fx, fy = minimapPoint()
+	check("minimap on screen", fx ~= nil)
+	if fx then
+		sim("tap", fx, fy)
+	end
+end } })
+add(30, afterTap("minimap tap"))
+add(32, { { 0, function()
+	if not mobile then
+		return
+	end
+	local kit = WG.barMobileUI
+	local x0, y0, x1, y1
+	if kit and kit.getRect then
+		local r = kit.getRect("hud.topbar")
+		if r then
+			x0, y0, x1, y1 = r[1] or r.x0, r[2] or r.y0, r[3] or r.x1, r[4] or r.y1
+		end
+	end
+	check("top bar on screen", x0 ~= nil)
+	if x0 then
+		local vsx, vsy = Spring.GetViewGeometry()
+		local x, y = x0 + (x1 - x0) * 0.25, (y0 + y1) * 0.5
+		log(string.format("top bar tap at %.0f %.0f, panel %s", x, y, tostring(kit.hit and kit.hit(x, y))))
+		sim("tap", x / vsx, y / vsy)
+	end
+end } })
+add(33, afterTap("panel tap"))
+add(35, { { 0, function()
+	if mobile then
+		shot("rings-after-taps")
+		stopPlacing()
+	end
+end } })
+add(36, { { 0, function()
 	log(string.format("result %d pass %d fail", results.pass, results.fail))
 end } })
-add(25.5, { { 0, function() Spring.SendCommands("quitforce") end } })
+add(37, { { 0, function() Spring.SendCommands("quitforce") end } })
 
 local i = 1
 local timer

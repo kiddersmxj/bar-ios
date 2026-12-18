@@ -290,6 +290,21 @@ local function activeCmd()
 	return id
 end
 
+-- While a ghost is shown, Mobile Build arms the same build in the engine so BAR draws its
+-- range rings (docs/touch-controls.md, Ranges while placing). A finger on BAR's interface
+-- (the minimap) is sent as a mouse click, and with a build armed the engine would order
+-- that building where the click lands. So such a finger drops the preview first, and
+-- Mobile Build arms it again once the finger is up (uiHeld below).
+local uiHeld = false
+
+local function dropPreview()
+	local mb = WG.mobileBuild
+	local p = mb and mb.previewing and mb.previewing()
+	if p and activeCmd() == -p then
+		spSetActiveCommand(nil)
+	end
+end
+
 -- BAR's pregame Ready button (gui_pregameui and its draft form, copied into BAR
 -- Mobile with an IsAbove): a tap there is a click whatever is armed. Before 0.22 a
 -- building armed in the pregame took the tap and Ready never got it.
@@ -567,6 +582,9 @@ function handlers.tap(x, y)
 		return
 	end
 	if mode == "ui" or activeCmd() then
+		if mode == "ui" then
+			dropPreview()
+		end
 		cursorTo(x, y)
 		click(LEFT)
 		if mode == "ui" and not activeCmd() then
@@ -722,6 +740,10 @@ function handlers.lpress(x, y)
 	if echoDidIt() then
 		return
 	end
+	if mode == "ui" then
+		uiHeld = true
+		dropPreview()
+	end
 	press(LEFT)
 end
 
@@ -740,6 +762,7 @@ end
 
 function handlers.lrelease(x, y)
 	heldDrag = nil
+	uiHeld = false
 	if mode == "draw" then
 		drawEnd(x, y)
 		return
@@ -763,6 +786,7 @@ end
 -- unfinished; a box selection still lets go of the button (the engine has no cancel)
 function handlers.lcancel(x, y)
 	heldDrag = nil
+	uiHeld = false
 	if mode == "draw" then
 		drawn = nil
 		return
@@ -797,6 +821,10 @@ function handlers.rpress(x, y)
 		end
 		return
 	end
+	if mode == "ui" then
+		uiHeld = true
+		dropPreview()
+	end
 	cursorTo(x, y)
 	press(RIGHT)
 end
@@ -810,6 +838,7 @@ end
 
 function handlers.rrelease(x, y)
 	armX = nil
+	uiHeld = false
 	if mode == "buttons" then
 		return
 	end
@@ -1279,6 +1308,11 @@ end
 -- WG.touchGestures (header)
 
 local api = { version = 1 }
+
+-- a finger on BAR's interface is pressing: Mobile Build keeps its preview off meanwhile
+function api.uiHeld()
+	return uiHeld
+end
 
 function api.arm(spec)
 	assert(type(spec) == "table", "touchGestures.arm needs a spec table")

@@ -1659,15 +1659,18 @@ end
 -- build ranges there, Defense Range GL4 the weapon ring, Sensor Ranges Radar Preview and
 -- Jammer Preview the terrain aware coverage, Attack Range GL4 the builders' ranges. A
 -- touch ghost is ours, so while one is shown the same build is armed in the engine and its
--- cursor kept on the ghost, and BAR draws all of these as it does on a PC. Taps never reach
--- the engine while the ghost's gesture is armed, so the engine never places anything
--- itself. Not before the game starts: BAR's pregame build widget then takes clicks.
+-- cursor kept on the ghost, and BAR draws all of these as it does on a PC. Taps on the map
+-- never reach the engine while the ghost's gesture is armed, and Touch Input drops the
+-- preview before it sends a finger on BAR's interface (the minimap) as a click, so the
+-- engine never places anything itself. Not before the game starts: BAR's pregame build
+-- widget then takes clicks.
 local previewDefID -- the build armed in the engine for BAR's previews, or nil
 
 local function syncPreview()
 	local g = ghost
+	local tg = WG.touchGestures
 	local want = armedDefID and not areaMex and g and not plan and not block and not pregameBuild()
-		and emulateMouseMove and armedDefID or nil
+		and not (tg and tg.uiHeld and tg.uiHeld()) and emulateMouseMove and armedDefID or nil
 	local _, active = spGetActiveCommand()
 	if want and active ~= -want then
 		local idx = spGetCmdDescIndex(-want)
