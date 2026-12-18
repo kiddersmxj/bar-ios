@@ -267,9 +267,13 @@ local function setShift(on)
 end
 
 -- shift only while something is armed in the engine (no gesture layer, or a building
--- armed the old way): then the engine and BAR's formations queue as with shift held
+-- armed the old way): then the engine and BAR's formations queue as with shift held.
+-- Not for a build Mobile Build arms only for BAR's previews under its ghost: it orders
+-- the building itself.
 local function applyShift()
-	setShift(queueOn() and engineArmed() ~= nil and sel.n > 0)
+	local mb = WG.mobileBuild
+	local preview = mb and mb.previewing and mb.previewing()
+	setShift(queueOn() and engineArmed() ~= nil and not preview and sel.n > 0)
 end
 
 local function queueReset()

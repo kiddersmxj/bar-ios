@@ -84,11 +84,7 @@ local REPLACED = {
 -- or jammer, with no settings switch to bring them back) and AdvPlayersList Music Player
 -- New, which plays BAR's music.
 local DEFAULT_OFF = {
-	"Sensor Ranges Radar", -- radar circles of own units; Settings, Interface
-	"Sensor Ranges Sonar", -- Settings, Interface
 	"Sensor Ranges LOS", -- Settings, Interface
-	"Defense Range GL4", -- defence range rings; Settings, Interface
-	"Attack Range GL4", -- selected units' range rings; Settings, Interface
 	"Converter Usage", -- Settings, Interface
 	"Commander Name Tags",
 	"Replay buttons", -- replays only; the phone joins games
@@ -98,13 +94,18 @@ local DEFAULT_OFF = {
 -- BuildETA (0.24): off in 0.23 for its cost (about 1 ms a second late in a 2v2, with
 -- two others), but its build and decay timers are wanted; BAR Mobile's copy of it
 -- (game/overrides) is sized for the phone and cheaper.
+-- The range and coverage widgets (0.26): off in 0.23, so the phone showed no radar or
+-- sonar coverage, no defence rings and no weapon ring under a turret being placed, as BAR
+-- does on a PC. Under 20 ms a second together late in a 2v2 on the iPhone 12, about
+-- 0.4 ms a frame (docs/quality.md, Range widgets back on).
 local ENABLE_ONCE = {
 	[2] = { "BuildETA" },
+	[3] = { "Sensor Ranges Radar", "Sensor Ranges Sonar", "Defense Range GL4", "Attack Range GL4" },
 }
 
 -- Bump when DEFAULT_OFF gains a widget, so the new one is switched off once too, or when
 -- ENABLE_ONCE gets an entry for the new number.
-local DEFAULTS_VERSION = 2
+local DEFAULTS_VERSION = 3
 
 function widget:GetInfo()
 	return {
@@ -122,7 +123,27 @@ end
 
 local appliedVersion = 0
 
+-- BAR's command colours (queue lines, build boxes, the engine's range rings). BAR's Cursor
+-- widget loads them with its cursor set, and the phone replaces that widget, so the phone
+-- drew the engine's own colours: a second, opaque weapon ring over Defense Range GL4's
+-- while placing a turret, and other line colours than BAR's (fight blue, not magenta).
+-- Loaded here the way the Cursor widget does, for its default set.
+local function loadCmdColors()
+	local file = VFS.LoadFile("cmdcolors_icexuick.txt")
+	if not file then
+		return
+	end
+	Spring.LoadCmdColorsConfig(file)
+	if WG.selectedunits or WG.teamplatter or WG.highlightselunits then
+		Spring.LoadCmdColorsConfig("unitBox  0 1 0 0")
+	end
+	if WG.resource_spot_finder and not WG.resource_spot_finder.isMetalMap then
+		Spring.LoadCmdColorsConfig("rangeExtract         1.0  0.3  0.3  0.0")
+	end
+end
+
 function widget:Update()
+	loadCmdColors()
 	-- once the other widgets have started, so BAR finds them; DisableWidget is queued by
 	-- the handler, so calling it here is safe
 	if appliedVersion < DEFAULTS_VERSION then

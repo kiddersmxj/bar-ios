@@ -71,6 +71,12 @@ local spWorldToScreenCoords = Spring.WorldToScreenCoords
 local spGetMyTeamID = Spring.GetMyTeamID
 local spGetTimer = Spring.GetTimer
 local spDiffTimers = Spring.DiffTimers
+local spGetActiveCommand = Spring.GetActiveCommand
+local spSetActiveCommand = Spring.SetActiveCommand
+local spGetCmdDescIndex = Spring.GetCmdDescIndex
+local spGetMouseState = Spring.GetMouseState
+-- a game widget's debug table has it (a user widget's does not)
+local emulateMouseMove = debug and debug.emulateMouseMove
 
 local PAD = 4 -- points, inside the panel
 local HOLD_TIME = 0.30 -- s still before a drag lays a row
@@ -1647,10 +1653,50 @@ local function syncHud()
 	end
 end
 
+-- BAR's previews while placing (docs/touch-controls.md, Ranges while placing). On the
+-- desktop the range rings under a building being placed come from the armed build command
+-- and the cursor: the engine draws the radar, sonar, jammer, shield, interceptor and
+-- build ranges there, Defense Range GL4 the weapon ring, Sensor Ranges Radar Preview and
+-- Jammer Preview the terrain aware coverage, Attack Range GL4 the builders' ranges. A
+-- touch ghost is ours, so while one is shown the same build is armed in the engine and its
+-- cursor kept on the ghost, and BAR draws all of these as it does on a PC. Taps never reach
+-- the engine while the ghost's gesture is armed, so the engine never places anything
+-- itself. Not before the game starts: BAR's pregame build widget then takes clicks.
+local previewDefID -- the build armed in the engine for BAR's previews, or nil
+
+local function syncPreview()
+	local g = ghost
+	local want = armedDefID and not areaMex and g and not plan and not block and not pregameBuild()
+		and emulateMouseMove and armedDefID or nil
+	local _, active = spGetActiveCommand()
+	if want and active ~= -want then
+		local idx = spGetCmdDescIndex(-want)
+		if idx then
+			spSetActiveCommand(idx)
+			_, active = spGetActiveCommand()
+		end
+	end
+	if want and active == -want then
+		previewDefID = want
+		local sx, sy = spWorldToScreenCoords(g.x, g.y, g.z)
+		sx, sy = math.floor(sx + 0.5), math.floor(sy + 0.5)
+		local mx, my = spGetMouseState()
+		if mx ~= sx or my ~= sy then
+			emulateMouseMove(sx, sy)
+		end
+	elseif previewDefID then
+		if active == -previewDefID then
+			spSetActiveCommand(nil)
+		end
+		previewDefID = nil
+	end
+end
+
 local nextRefresh = 0
 function widget:Update()
 	local t = now()
 	syncHud()
+	syncPreview()
 	if touch and not touch.moved and not touch.held and t - touch.t0 >= HOLD_TIME then
 		touchInput("hold")
 	end
@@ -1685,6 +1731,10 @@ function widget:Initialize()
 	WG.mobileBuild = {
 		armed = function()
 			return armedDefID, areaMex
+		end,
+		-- the build armed in the engine only so BAR draws its previews at the ghost
+		previewing = function()
+			return previewDefID
 		end,
 		-- fallback finger input on the map: phase is "down", "move", "hold", "up" or "cancel"
 		touch = touchInput,
@@ -1751,6 +1801,7 @@ end
 
 function widget:Shutdown()
 	disarm()
+	syncPreview()
 	if gridList then
 		gl.DeleteList(gridList)
 		gridList = nil

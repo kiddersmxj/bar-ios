@@ -877,8 +877,8 @@ function handlers.camend()
 	if cam then
 		cam.finish()
 	end
-	-- the legacy ghost stays where it was parked
-	if ghostX and activeCmd() and activeCmd() < 0 then
+	-- the legacy ghost stays where it was parked (a spec's ghost keeps the cursor itself)
+	if ghostX and activeCmd() and activeCmd() < 0 and not armedSpec then
 		cursorTo(ghostX, ghostY)
 	end
 end
