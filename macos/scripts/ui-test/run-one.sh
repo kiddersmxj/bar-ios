@@ -76,7 +76,7 @@ CODE=$?
 TOOK=$(( $(date +%s) - START ))
 
 # The test's own lines, then the counts
-TAGS='\[(buildtest|touchtest|orderstest|hudtest|menutest|pretest|pgtest|groupstest)\]'
+TAGS='\[(buildtest|touchtest|orderstest|hudtest|menutest|pretest|pgtest|groupstest|rangetest)\]'
 grep -a -E "$TAGS" "$DIR/infolog.txt" 2>/dev/null | sed -E 's/^\[t=[^]]*\]//'
 PASS=$(grep -a -c -E "$TAGS PASS" "$DIR/infolog.txt" 2>/dev/null)
 FAIL=$(grep -a -c -E "$TAGS FAIL" "$DIR/infolog.txt" 2>/dev/null)

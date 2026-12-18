@@ -5,7 +5,7 @@
 #   all.sh GAMEFILE
 #
 # Each run has its own write dir under ~/build/bar-uitest/ (named in the list below)
-# with its infolog.txt and screenshots/. A full pass takes about 8 minutes. pregame_ghost_test logs no PASS or
+# with its infolog.txt and screenshots/. A full pass takes about 10 minutes. pregame_ghost_test logs no PASS or
 # FAIL: it passes when it reaches "done" and its four screenshots look right.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -29,5 +29,6 @@ orders mobile_orders_test redcomet.txt 300
 groups mobile_groups_test redcomet.txt 300
 menu phone_menu_test redcomet.txt 300
 pregame-ghost pregame_ghost_test pregame.txt 300
+ranges build_ranges_test redcomet.txt 200
 EOF
 echo "summary in $OUT, each run's lines in ~/build/bar-uitest/NAME.out"
