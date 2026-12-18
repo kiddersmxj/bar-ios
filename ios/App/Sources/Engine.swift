@@ -97,6 +97,8 @@ struct EngineLaunch {
     var playerName: String
     /// The lobby's script password for this player; nil when joining a host directly.
     var scriptPassword: String? = nil
+    /// An offline game instead of a join; host and port are then unused.
+    var skirmish: Skirmish? = nil
 
     /// Client script, as `bar-script client` prints it (docs/server.md), with the
     /// lobby's password when there is one (docs/lobby-protocol.md, Start and the game).
@@ -149,6 +151,11 @@ struct EngineLaunch {
         setenv("SPRING_DATADIR", AppPaths.contentDir.path + ":" + AppPaths.engineResources.path, 1)
         unsetenv("SPRING_ISOLATED")
         unsetenv("SPRING_WRITEDIR")
+        // The AI code is in the app's Frameworks folder (Recoil ios-0006, docs/offline.md).
+        if let fw = Bundle.main.privateFrameworksPath,
+           fm.fileExists(atPath: fw + "/AIInterface.framework") {
+            setenv("BAR_AI_FRAMEWORKS", fw, 1)
+        }
         // The engine adds the working directory as a data dir; make it the write dir, not "/".
         fm.changeCurrentDirectoryPath(AppPaths.writeDir.path)
         // Test hook: `-BarDemo FILE` (a path in the write dir, or absolute) plays that demo
@@ -157,6 +164,14 @@ struct EngineLaunch {
             let path = demo.hasPrefix("/") ? demo : AppPaths.writeDir.appendingPathComponent(demo).path
             AppLog.write("demo playback: \(path)")
             return [Engines.linked.name, "--write-dir", AppPaths.writeDir.path, path]
+        }
+        // An offline game (docs/offline.md): the engine hosts it and runs BARb itself.
+        if let s = skirmish ?? Skirmish.fromLaunchArguments(playerName: playerName) {
+            let url = AppPaths.writeDir.appendingPathComponent("skirmish.txt")
+            try s.startScript.write(to: url, atomically: true, encoding: .utf8)
+            AppLog.write("skirmish: \(s.game) on \(s.map), \(s.side) against BARb \(s.aiProfile) \(s.aiSide)"
+                         + (s.allyAI ? ", BARb ally" : ""))
+            return [Engines.linked.name, "--write-dir", AppPaths.writeDir.path, url.path]
         }
         return [Engines.linked.name, "--write-dir", AppPaths.writeDir.path, AppPaths.startScript.path]
     }

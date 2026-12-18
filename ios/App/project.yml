@@ -36,6 +36,9 @@ targets:
         buildPhase: resources
       - path: ../../config/phone/tiers.cfg
         buildPhase: resources
+      # Game options for an offline game's start script (Skirmish.swift).
+      - path: ../../config/phone/modoptions.conf
+        buildPhase: resources
     dependencies:
       - package: BarContent
       - package: BarLobby
@@ -84,6 +87,22 @@ targets:
           set -e
           [ -d "$BAR_ENGINE_RES" ] || { echo "error: no engine resources at $BAR_ENGINE_RES (run scripts/engine-lib.sh)"; exit 1; }
           rsync -a --delete-after "$BAR_ENGINE_RES/" "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/engine/"
+      # Offline play (docs/offline.md): the AI interface and BARb as frameworks, when the
+      # engine was built with them (engine.sh AI=1). Signed here like any embedded
+      # framework, before Xcode signs the app.
+      - name: Embed AI frameworks
+        basedOnDependencyAnalysis: false
+        script: |
+          set -e
+          D="$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH"
+          [ -n "$BAR_AI_FRAMEWORKS_DIR" ] && [ -d "$BAR_AI_FRAMEWORKS_DIR" ] || { echo "no AI frameworks: no offline play in this build"; exit 0; }
+          mkdir -p "$D"
+          for f in "$BAR_AI_FRAMEWORKS_DIR"/*.framework; do
+            rsync -a --delete "$f" "$D/"
+            if [ "$CODE_SIGNING_ALLOWED" = YES ]; then
+              codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --timestamp=none "$D/$(basename "$f")"
+            fi
+          done
 schemes:
   Bar:
     build:
