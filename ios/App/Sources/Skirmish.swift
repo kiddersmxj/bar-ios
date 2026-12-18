@@ -21,6 +21,10 @@ struct Skirmish {
     /// playing, and the test that splits the memory of the player's own UI from the
     /// server's and the AIs' (docs/offline.md).
     var watch = false
+    /// Income bonus for the player, in percent (the Beginner difficulty gives 25).
+    var playerBonus = 0
+    /// Game options on top of the phone ones (Legion needs experimentallegionfaction=1).
+    var extraModOptions: [String: String] = [:]
 
     /// The game the host lists in the cached manifest, when it is plain BAR. The
     /// manifest's game can be BAR Mobile, whose archive also depends on plain BAR, so
@@ -61,7 +65,10 @@ struct Skirmish {
     /// The host script. HostIP is loopback and HostPort 0, so the server takes no
     /// outside traffic. Fixed start positions: the game starts once loaded.
     var startScript: String {
-        let modOptions = Skirmish.phoneModOptions().map { "\t\t\($0.key)=\($0.value);" }.joined(separator: "\n")
+        var options: [String: String] = [:]
+        for o in Skirmish.phoneModOptions() { options[o.key] = o.value }
+        options.merge(extraModOptions) { _, new in new }
+        let modOptions = options.keys.sorted().map { "\t\t\($0)=\(options[$0]!);" }.joined(separator: "\n")
         var ais = """
         \t[AI0]
         \t{
@@ -83,6 +90,7 @@ struct Skirmish {
         \t\tAllyTeam=0;
         \t\tSide=\(side);
         \t\tRGBColor=0.10 0.45 1.00;
+        \t\tHandicap=\(watch ? 0 : playerBonus);
         \t}
         \t[TEAM1]
         \t{

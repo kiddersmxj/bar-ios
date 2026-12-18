@@ -18,6 +18,8 @@ struct HomeEnvironment {
     var openRoom: @MainActor (Battle) -> Void = { _ in }
     var openSettings: @MainActor () -> Void = {}
     var openFriends: @MainActor () -> Void = {}
+    /// The skirmish screen: a game against BARb on this phone (docs/offline.md).
+    var openSkirmish: @MainActor () -> Void = {}
     /// A short line over the screen (LobbyApp.say).
     var say: @MainActor (String) -> Void = { _ in }
 }

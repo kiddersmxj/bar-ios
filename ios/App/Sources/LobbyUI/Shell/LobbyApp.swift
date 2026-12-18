@@ -14,7 +14,9 @@ final class LobbyApp {
     let service: LobbyService = Lobby.service
     let launch = LaunchFlow()
 
-    enum Phase: Equatable { case launching, lobby }
+    /// `offline`: no server, the content on the phone: the skirmish screen is home
+    /// (docs/offline.md).
+    enum Phase: Equatable { case launching, lobby, offline }
     var phase: Phase = .launching
     var tab: LobbyTab = .play
     /// Full screen pages over the tabs (room, its map picker and options, settings), last on top.
@@ -57,7 +59,15 @@ final class LobbyApp {
         openRoom: { [weak self] b in self?.openRoom(b) },
         openSettings: { [weak self] in self?.open(.settings) },
         openFriends: { [weak self] in self?.pages.removeAll(); self?.tab = .friends },
+        openSkirmish: { [weak self] in self?.open(.skirmish) },
         say: { [weak self] t in self?.say(t) }))
+
+    /// Skirmish against BARb on the phone, online (a page) and offline (home).
+    @ObservationIgnored lazy var skirmish: SkirmishModel = {
+        let m = SkirmishModel()
+        m.play = { [weak self] s in self?.playOffline(s) }
+        return m
+    }()
 
     /// The room screen's model, made when a room opens.
     var room: RoomModel?
@@ -147,6 +157,20 @@ final class LobbyApp {
         runTestSteps()
     }
 
+    /// No server, but the game is on the phone: the offline home (docs/offline.md).
+    func enterOffline() {
+        pages.removeAll()
+        phase = .offline
+        runTestSteps()
+    }
+
+    /// The offline home's Go online: the launch steps again, content sync included.
+    func goOnline() {
+        AppLog.write("offline: trying online again")
+        phase = .launching
+        launch.retryOnline()
+    }
+
     /// Test hook, as the Simulator takes no taps: `-BarTestSteps "5:room-2,25:ready"` runs
     /// each action that many seconds after `-BarTestEpoch` (Unix seconds; default now),
     /// so two Simulators act on one clock. Actions are the bar://test ones, plus
@@ -163,6 +187,8 @@ final class LobbyApp {
                 let wait = zero.addingTimeInterval(t).timeIntervalSinceNow
                 if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1e9)) }
                 AppLog.write("test step \(a)")
+                if a == "skirmish" { self?.open(.skirmish); return }
+                if a == "skirmish-start" { self?.skirmish.start(); return }
                 if a.hasPrefix("room-"), let id = Int(a.dropFirst(5)) { self?.handle(.room(id)) }
                 else if a.hasPrefix("tab-"), let t = LobbyTab.allCases.first(where: { $0.rawValue.lowercased() == a.dropFirst(4) }) {
                     self?.handle(.tab(t))
@@ -284,6 +310,13 @@ final class LobbyApp {
         host?.startGame(EngineLaunch(g))
     }
 
+    /// A skirmish on this phone: the engine hosts it and runs BARb (docs/offline.md).
+    func playOffline(_ s: Skirmish) {
+        guard !launching, !EngineHost.shared.running else { return }
+        launching = true
+        host?.startGame(EngineLaunch(host: "127.0.0.1", port: 0, playerName: s.playerName, skirmish: s))
+    }
+
     /// The engine has returned: the lobby is back and the next game may start.
     func gameOver(_ code: Int32) {
         gameEnded = code
@@ -297,11 +330,12 @@ enum LobbyPage: Hashable {
     case maps
     case options
     case settings
+    case skirmish
 
     var isRoomPage: Bool {
         switch self {
         case .room, .maps, .options: return true
-        case .settings: return false
+        case .settings, .skirmish: return false
         }
     }
 }

@@ -1,0 +1,200 @@
+import BarContent
+import BarLobby
+import SwiftUI
+
+/// Offline play (docs/offline.md): whether the phone has the whole game to play without
+/// the network, and the cache the skirmish screen draws its maps from.
+enum OfflinePlay {
+    /// The last full content sync finished for the manifest on the phone.
+    static var contentReady: Bool {
+        let state = SyncState.load(from: AppPaths.contentDir.appendingPathComponent(".bar-sync/state.json"))
+        struct M: Decodable { var id: String }
+        guard let done = state.completedID,
+              let data = try? Data(contentsOf: AppPaths.cachedManifest),
+              let m = try? JSONDecoder().decode(M.self, from: data) else { return false }
+        return done == m.id
+    }
+
+    /// Online, after the content sync: keep the lobby data and the minimaps of the maps on
+    /// the phone, so the skirmish screen has them with no network.
+    static func warmCache() async {
+        guard let d = await Lobby.loadGameData() else { return }
+        for m in d.maps.maps where MapFiles.shared.has(m) {
+            _ = await MapImages.shared.load(d.url(m.images.thumb))
+        }
+    }
+}
+
+/// The skirmish screen's choices, remembered between launches.
+@MainActor @Observable
+final class SkirmishModel {
+    enum Side: String, CaseIterable, Identifiable {
+        case armada = "Armada", cortex = "Cortex", legion = "Legion", random = "Random"
+        var id: String { rawValue }
+        var icon: String { rawValue.lowercased() }
+    }
+
+    private(set) var gameData: GameData?
+    /// Maps whose archive is on the phone, by name.
+    private(set) var maps: [GameMap] = []
+    private(set) var loaded = false
+    var map: String { didSet { UserDefaults.standard.set(map, forKey: "BarOfflineMap") } }
+    var difficulty: QuickDifficulty { didSet { UserDefaults.standard.set(difficulty.rawValue, forKey: "BarOfflineDifficulty") } }
+    var side: Side { didSet { UserDefaults.standard.set(side.rawValue, forKey: "BarOfflineSide") } }
+    /// Set by the app to start the engine.
+    @ObservationIgnored var play: ((Skirmish) -> Void)?
+
+    init() {
+        let d = UserDefaults.standard
+        map = d.string(forKey: "BarOfflineMap") ?? "Red Comet Remake 1.8"
+        difficulty = QuickDifficulty(rawValue: d.object(forKey: "BarOfflineDifficulty") as? Int ?? 2) ?? .medium
+        side = Side(rawValue: d.string(forKey: "BarOfflineSide") ?? "") ?? .armada
+    }
+
+    func load() async {
+        gameData = await Lobby.loadGameData()
+        maps = (gameData?.maps.maps ?? []).filter { MapFiles.shared.has($0) }.sorted { $0.name < $1.name }
+        if !maps.isEmpty, !maps.contains(where: { $0.name == map }) {
+            map = maps.first { $0.name == "Red Comet Remake 1.8" }?.name ?? maps[0].name
+        }
+        loaded = true
+    }
+
+    var selected: GameMap? { maps.first { $0.name == map } }
+
+    /// Why Start cannot run, or nil.
+    var blocker: String? {
+        if !loaded { return "Loading" }
+        if Skirmish.cachedGame() == nil { return "No game on the phone yet: start once online" }
+        if maps.isEmpty { return gameData == nil ? "No map list yet: start once online" : "No maps on the phone" }
+        return nil
+    }
+
+    func start() {
+        guard blocker == nil, let game = Skirmish.cachedGame() else { return }
+        var s = Skirmish(game: game)
+        s.map = map
+        let pick: Side = side == .random ? [.armada, .cortex].randomElement()! : side
+        s.side = pick.rawValue
+        // BARb plays Armada and Cortex only (it logs "Ignoring Legion").
+        s.aiSide = pick == .armada ? "Cortex" : "Armada"
+        s.aiProfile = difficulty.barbProfile
+        s.playerBonus = difficulty.playerBonus
+        if let f = gameData?.factions.factions.first(where: { $0.side == pick.rawValue }) {
+            s.extraModOptions = f.needsModoptions
+        } else if pick == .legion {
+            s.extraModOptions = ["experimentallegionfaction": "1"]
+        }
+        let name = Settings.playerName.trimmingCharacters(in: .whitespaces)
+        if !name.isEmpty { s.playerName = name }
+        AppLog.write("skirmish screen: start \(s.map), \(difficulty.title), \(s.side)")
+        play?(s)
+    }
+}
+
+/// Skirmish against BARb on this phone: map, difficulty, faction, Start. The offline
+/// home when there is no network, a page over the tabs when online.
+struct SkirmishScreen: View {
+    @Bindable var model: SkirmishModel
+    var offline: Bool
+    var onBack: () -> Void
+    var onOnline: () -> Void
+
+    var body: some View {
+        BarScreen(background: .lobby) {
+            header
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 0) {
+                    BarHeading("Map", extra: model.maps.isEmpty ? nil : "\(model.maps.count) on the phone").padding(.top, 12)
+                    mapStrip.padding(.top, 8)
+                    BarHeading("Opponent", extra: "BARb").padding(.top, 14)
+                    DifficultyPicker(selection: $model.difficulty).padding(.top, 8)
+                    BarHeading("Faction").padding(.top, 14)
+                    factions.padding(.top, 8)
+                }
+                .padding(.bottom, 12)
+            }
+            startBar
+        }
+        .task { if !model.loaded { await model.load() } }
+    }
+
+    private var header: some View {
+        Group {
+            if offline {
+                BarHeader("BEYOND ALL REASON", sub: "Offline: skirmish on this phone") {
+                    BarArt.image("logo/logo.png").aspectRatio(contentMode: .fit).frame(width: 36, height: 36)
+                } trailing: {
+                    BarHeaderButton("Go online", action: onOnline)
+                }
+            } else {
+                BarHeader("Skirmish", sub: "On this phone, no server", leading: {
+                    BarHeaderButton("Back", action: onBack)
+                })
+            }
+        }
+    }
+
+    private var mapStrip: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(model.maps) { m in mapCard(m).id(m.name) }
+                    if model.maps.isEmpty {
+                        Text(model.blocker ?? "").barText(12, .regular, Bar.grey).frame(height: 120)
+                    }
+                }
+                .padding(.horizontal, Bar.margin)
+            }
+            .padding(.horizontal, -Bar.margin)
+            // The chosen map in view when the list arrives.
+            .onChange(of: model.loaded) { proxy.scrollTo(model.map, anchor: .center) }
+            .onAppear { if model.loaded { proxy.scrollTo(model.map, anchor: .center) } }
+        }
+    }
+
+    private func mapCard(_ m: GameMap) -> some View {
+        let on = model.map == m.name
+        return Button { model.map = m.name } label: {
+            VStack(alignment: .leading, spacing: 1) {
+                Minimap(map: m, url: model.gameData?.url(m.images.thumb), numbers: false)
+                    .frame(width: 128, height: 96)
+                Text(m.titleParts.0).barText(12, .medium).lineLimit(1).minimumScaleFactor(0.8).padding(.top, 5)
+                Text(m.mobile ? "Phone map" : m.titleParts.1).barText(10, .regular, m.mobile ? Bar.link : Bar.grey)
+                    .lineLimit(1)
+                Text(m.sizeLine).barText(10, .regular, Bar.dim).lineLimit(1)
+            }
+            .frame(width: 128, alignment: .leading)
+            .padding(7)
+        }
+        .buttonStyle(.bar(on ? .link : .simple, focused: on, k: 0.9))
+    }
+
+    private var factions: some View {
+        HStack(spacing: 6) {
+            ForEach(SkirmishModel.Side.allCases) { f in
+                let on = model.side == f
+                Button { model.side = f } label: {
+                    VStack(spacing: 3) {
+                        BarIcon(.factionNamed(f.icon), size: 34)
+                        Text(f.rawValue).barText(11, .medium, on ? Bar.white : Bar.grey)
+                    }
+                    .frame(maxWidth: .infinity).frame(height: 62)
+                }
+                .buttonStyle(.bar(on ? .default : .simple, focused: on, k: 0.9))
+            }
+        }
+    }
+
+    private var startBar: some View {
+        VStack(spacing: 4) {
+            if let b = model.blocker, model.loaded {
+                Text(b).barText(11, .regular, Bar.orange)
+            }
+            BarButton("Start \(model.selected?.titleParts.0 ?? "skirmish")", kind: .link, size: 15, face: .heading,
+                      height: Bar.primaryTouch) { model.start() }
+                .disabled(model.blocker != nil)
+        }
+        .padding(.vertical, 6)
+    }
+}

@@ -70,6 +70,18 @@ final class LaunchFlow {
         start()
     }
 
+    /// From the offline home: every step again, the content sync included.
+    func retryOnline() {
+        task?.cancel()
+        running = false
+        failure = nil
+        for s in [\LaunchFlow.tailscale, \LaunchFlow.server, \LaunchFlow.content] {
+            self[keyPath: s].state = .waiting
+            self[keyPath: s].detail = ""
+        }
+        start()
+    }
+
     /// The lobby dropped us: the name was signed in on another device.
     func signedInElsewhere(_ device: String) {
         task?.cancel()
@@ -138,7 +150,18 @@ final class LaunchFlow {
             if let why = await LaunchFlow.probe(Settings.contentURL) {
                 tailscale.state = .failed
                 tailscale.detail = "Not reachable"
-                fail("Can't reach \(Settings.contentURL.host ?? "the server"): \(why). Is Tailscale on?", tailscale: true)
+                // The whole game is on the phone: play offline (docs/offline.md).
+                if OfflinePlay.contentReady {
+                    tailscale.detail = "Offline"
+                    content.state = .done
+                    content.detail = GameInfo.load().summary
+                    running = false
+                    AppLog.write("launch: can't reach \(Settings.contentURL.host ?? "the server") (\(why)), the game is on the phone: offline")
+                    LobbyApp.shared.enterOffline()
+                    return
+                }
+                fail("Can't reach \(Settings.contentURL.host ?? "the server"): \(why). Is Tailscale on? "
+                     + "The first start needs the network to download the game; after that it plays offline too.", tailscale: true)
                 return
             }
             tailscale.state = .done
@@ -236,6 +259,8 @@ final class LaunchFlow {
             downloading = false
             content.state = .done
             content.detail = GameInfo.load().summary
+            // The lobby data and minimaps, kept for the skirmish screen offline.
+            Task { await OfflinePlay.warmCache() }
             return true
         } catch is CancellationError {
             return false

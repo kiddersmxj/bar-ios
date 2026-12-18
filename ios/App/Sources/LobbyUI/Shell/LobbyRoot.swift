@@ -61,6 +61,9 @@ struct LobbyRootView: View {
             switch app.phase {
             case .launching: LaunchScreen().transition(.opacity)
             case .lobby: LobbyMainView().transition(.opacity)
+            case .offline:
+                SkirmishScreen(model: app.skirmish, offline: true, onBack: {}, onOnline: { app.goOnline() })
+                    .transition(.opacity)
             }
         }
         .animation(.easeInOut(duration: 0.25), value: app.phase)
@@ -143,6 +146,7 @@ struct LobbyMainView: View {
     private func pageView(_ p: LobbyPage) -> some View {
         switch p {
         case .settings: SettingsScreen()
+        case .skirmish: SkirmishScreen(model: app.skirmish, offline: false, onBack: { app.back() }, onOnline: {})
         case .room:
             if let r = app.room { RoomScreen(model: r).id(r.battle.id) } else { ShellPendingScreen(title: "Room", back: true) }
         case .maps, .options: EmptyView()

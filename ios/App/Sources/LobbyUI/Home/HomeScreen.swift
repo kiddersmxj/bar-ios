@@ -17,6 +17,9 @@ struct HomeScreen: View {
                         QuickGameStrip(model: model).padding(.top, 8)
                         DifficultyPicker(selection: $model.difficulty).padding(.top, 8)
                     }
+                    BarButton("Skirmish on this phone", kind: .simple, icon: .battle, iconSize: 18, size: 12.5,
+                              height: Bar.primaryTouch, action: model.env.openSkirmish)
+                        .padding(.top, 10)
                     if let party = model.party {
                         BarHeading("Party").padding(.top, 14)
                         PartyStrip(party: party, me: model.me, invite: model.env.openFriends).padding(.top, 8)

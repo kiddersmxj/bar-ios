@@ -167,7 +167,8 @@ final class GameViewController: ShellViewController {
                 [weak self] code in self?.engineExited(code)
             }
             GameSession.shared.gameStarted()
-            lobbyBattle = LobbyRootViewController.debugJoin ? nil : LobbyApp.shared.battle?.id
+            // An offline game belongs to no room, even when the player sits in one.
+            lobbyBattle = LobbyRootViewController.debugJoin || launch.skirmish != nil ? nil : LobbyApp.shared.battle?.id
         } catch {
             statusLabel.text = "\(error)"
             quitButton.isHidden = false

@@ -11,12 +11,23 @@ final class MapImages {
 
     func cached(_ url: URL) -> UIImage? { cache.object(forKey: url as NSURL) }
 
+    /// A copy on disk, so the skirmish screen shows minimaps with no network
+    /// (docs/offline.md): lobby-cache/img/<the URL's path>.
+    private static func file(_ url: URL) -> URL {
+        AppPaths.writeDir.appendingPathComponent("lobby-cache/img", isDirectory: true)
+            .appendingPathComponent(url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")))
+    }
+
     func load(_ url: URL) async -> UIImage? {
         if let i = cached(url) { return i }
         if let t = loading[url] { return await t.value }
+        let disk = Self.file(url)
         let t = Task<UIImage?, Never> {
+            if let data = try? Data(contentsOf: disk), let i = UIImage(data: data) { return i }
             guard let (data, r) = try? await URLSession.shared.data(from: url),
                   (r as? HTTPURLResponse)?.statusCode == 200, let i = UIImage(data: data) else { return nil }
+            try? FileManager.default.createDirectory(at: disk.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: disk, options: .atomic)
             return i
         }
         loading[url] = t
