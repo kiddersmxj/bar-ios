@@ -1,3 +1,4 @@
+import BarLobby
 import Foundation
 
 /// An offline game: the player against BARb, with the game server and the AI in this
@@ -25,6 +26,18 @@ struct Skirmish {
     var playerBonus = 0
     /// Game options on top of the phone ones (Legion needs experimentallegionfaction=1).
     var extraModOptions: [String: String] = [:]
+    /// Start boxes by ally team, as fractions of the map: the player's side is 0, BARb's
+    /// is 1. The player places the commander in box 0 before Ready, as in an online game;
+    /// BAR places BARb in box 1.
+    var boxes: [Int: StartBox] = StartBoxes.forTeams(2, map: nil)
+
+    /// The map's boxes from the lobby data saved on the phone (lobby-cache/maps.json),
+    /// for the test hook, which starts before the async load.
+    static func savedBoxes(map: String) -> [Int: StartBox] {
+        let url = AppPaths.writeDir.appendingPathComponent("lobby-cache/maps.json")
+        let list = (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(MapList.self, from: $0) }
+        return StartBoxes.forTeams(2, map: list?.maps.first { $0.name == map })
+    }
 
     /// The game the host lists in the cached manifest, when it is plain BAR. The
     /// manifest's game can be BAR Mobile, whose archive also depends on plain BAR, so
@@ -58,12 +71,15 @@ struct Skirmish {
         if let v = d.string(forKey: "BarSkirmishAI"), !v.isEmpty { s.aiProfile = v }
         s.allyAI = d.bool(forKey: "BarSkirmishAlly")
         s.watch = d.bool(forKey: "BarSkirmishWatch")
+        s.boxes = savedBoxes(map: s.map)
         if !playerName.isEmpty { s.playerName = playerName }
         return s
     }
 
     /// The host script. HostIP is loopback and HostPort 0, so the server takes no
-    /// outside traffic. Fixed start positions: the game starts once loaded.
+    /// outside traffic. Start positions are chosen in game (StartPosType 2) in the
+    /// map's boxes, as on the host: the player places the commander and presses Ready.
+    /// Watching BARb against BARb keeps fixed starts, so it starts once loaded.
     var startScript: String {
         var options: [String: String] = [:]
         for o in Skirmish.phoneModOptions() { options[o.key] = o.value }
@@ -153,7 +169,7 @@ struct Skirmish {
         \tHostIP=127.0.0.1;
         \tHostPort=0;
         \tMyPlayerName=\(playerName);
-        \tStartPosType=0;
+        \tStartPosType=\(watch ? 0 : 2);
         \t[MODOPTIONS]
         \t{
         \(modOptions)
@@ -166,17 +182,20 @@ struct Skirmish {
         \t}
         \(ais)
         \(teams)
-        \t[ALLYTEAM0]
-        \t{
-        \t\tNumAllies=0;
-        \t}
-        \t[ALLYTEAM1]
-        \t{
-        \t\tNumAllies=0;
-        \t}
+        \(allyTeam(0))
+        \(allyTeam(1))
         }
 
         """
+    }
+
+    private func allyTeam(_ n: Int) -> String {
+        var lines = ["\t[ALLYTEAM\(n)]", "\t{", "\t\tNumAllies=0;"]
+        if let b = boxes[n] {
+            lines += [String(format: "\t\tStartRectLeft=%.3f;", b.left), String(format: "\t\tStartRectTop=%.3f;", b.top),
+                      String(format: "\t\tStartRectRight=%.3f;", b.right), String(format: "\t\tStartRectBottom=%.3f;", b.bottom)]
+        }
+        return (lines + ["\t}"]).joined(separator: "\n")
     }
 
     /// The phone game options (config/phone/modoptions.conf, bundled): the host puts

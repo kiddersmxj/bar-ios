@@ -74,6 +74,7 @@ final class SkirmishModel {
         guard blocker == nil, let game = Skirmish.cachedGame() else { return }
         var s = Skirmish(game: game)
         s.map = map
+        s.boxes = StartBoxes.forTeams(2, map: selected)
         let pick: Side = side == .random ? [.armada, .cortex].randomElement()! : side
         s.side = pick.rawValue
         // BARb plays Armada and Cortex only (it logs "Ignoring Legion").
