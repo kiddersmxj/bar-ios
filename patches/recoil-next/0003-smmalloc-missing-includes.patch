@@ -1,0 +1,13 @@
+diff --git a/rts/lib/smmalloc/smmalloc.h b/rts/lib/smmalloc/smmalloc.h
+index 4bc0786..0e7160c 100644
+--- a/rts/lib/smmalloc/smmalloc.h
++++ b/rts/lib/smmalloc/smmalloc.h
+@@ -28,6 +28,8 @@
+ #include <initializer_list>
+ #include <memory>
+ #include <stdint.h>
++#include <type_traits>
++#include <cstdlib>
+ 
+ //#define SMMALLOC_STATS_SUPPORT
+ 

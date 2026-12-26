@@ -1,0 +1,180 @@
+diff --git a/rts/Game/SelectedUnitsHandler.cpp b/rts/Game/SelectedUnitsHandler.cpp
+index 046a3fa..a9883fc 100644
+--- a/rts/Game/SelectedUnitsHandler.cpp
++++ b/rts/Game/SelectedUnitsHandler.cpp
+@@ -631,7 +631,7 @@ void CSelectedUnitsHandler::Draw()
+ 			unitSet = &g->units;
+ 		}
+ 
+-		static auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_C>();
++		auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_C>();
+ 
+ 		for (const int unitID : *unitSet) {
+ 			const CUnit* unit = unitHandler.GetUnit(unitID);
+diff --git a/rts/Game/UI/MiniMap.cpp b/rts/Game/UI/MiniMap.cpp
+index aa8a4b2..ad75c08 100644
+--- a/rts/Game/UI/MiniMap.cpp
++++ b/rts/Game/UI/MiniMap.cpp
+@@ -1440,7 +1440,7 @@ void CMiniMap::DrawCameraFrustumAndMouseSelection()
+ 			break;
+ 	}
+ 
+-	static auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_2D0>();
++	auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_2D0>();
+ 	rb.AssertSubmission();
+ 	auto& sh = rb.GetShader();
+ 
+@@ -1720,7 +1720,7 @@ void CMiniMap::DrawNotes()
+ 	}
+ 
+ 	const float baseSize = mapDims.mapx * SQUARE_SIZE;
+-	static auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_C>();
++	auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_C>();
+ 	rb.AssertSubmission();
+ 	auto& shader = rb.GetShader();
+ 
+diff --git a/rts/Rendering/Units/UnitDrawer.cpp b/rts/Rendering/Units/UnitDrawer.cpp
+index db0a792..aae0725 100644
+--- a/rts/Rendering/Units/UnitDrawer.cpp
++++ b/rts/Rendering/Units/UnitDrawer.cpp
+@@ -512,7 +512,7 @@ void CUnitDrawerGLSL::DrawUnitMiniMapIcons(const MiniMapIconDrawParams& params)
+ {
+ 	ZoneScoped;
+ 
+-	static auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_2DTC3>();
++	auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_2DTC3>();
+ 	rb.AssertSubmission();
+ 
+ 	SColor currentColor;
+@@ -748,7 +748,7 @@ void CUnitDrawerGLSL::DrawUnitIcons() const
+ 		return;
+ #endif
+ 
+-	static auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_TC3>();
++	auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_TC3>();
+ 	rb.AssertSubmission();
+ 
+ 	const bool sortDepth = modelDrawerData->sortUnitIconsByDepth;
+@@ -889,7 +889,7 @@ void CUnitDrawerGLSL::DrawUnitIconsScreen() const
+ 	if (game->hideInterface && modelDrawerData->iconHideWithUI)
+ 		return;
+ 
+-	static auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_2DTC3>();
++	auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_2DTC3>();
+ 	rb.AssertSubmission();
+ 
+ 	SColor currentColor;
+@@ -1726,7 +1726,7 @@ bool CUnitDrawerGLSL::ShowUnitBuildSquare(const BuildInfo& buildInfo, const std:
+ 	static constexpr SColor featureColor = { 0.9f, 0.8f, 0.0f, 0.7f };
+ 	static constexpr SColor illegalColor = { 0.9f, 0.0f, 0.0f, 0.7f };
+ 
+-	static auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_C>();
++	auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_C>();
+ 	rb.AssertSubmission();
+ 
+ 	auto& sh = rb.GetShader();
+diff --git a/rts/System/LogOutput.cpp b/rts/System/LogOutput.cpp
+index a06a9c9..708aaea 100644
+--- a/rts/System/LogOutput.cpp
++++ b/rts/System/LogOutput.cpp
+@@ -180,6 +180,16 @@ void CLogOutput::Initialize()
+ }
+ 
+ 
++void CLogOutput::Cleanup()
++{
++	if (!IsInitialized())
++		return;
++
++	log_file_removeLogFile(filePath.c_str());
++	filePath.clear();
++}
++
++
+ /**
+  * @brief initialize the log sections
+  *
+diff --git a/rts/System/LogOutput.h b/rts/System/LogOutput.h
+index c686c27..9c32417 100644
+--- a/rts/System/LogOutput.h
++++ b/rts/System/LogOutput.h
+@@ -50,6 +50,13 @@ public:
+ 	 */
+ 	void Initialize();
+ 	bool IsInitialized() const { return (!filePath.empty()); }
++	/**
++	 * @brief stop writing to disk: closes the log file
++	 *
++	 * For an engine that runs more than one game in one process (the iOS app):
++	 * the next Initialize opens a new log file instead of writing on into the old one.
++	 */
++	void Cleanup();
+ 
+ 
+ 	/**
+diff --git a/rts/System/SpringApp.cpp b/rts/System/SpringApp.cpp
+index e51c277..1be1aa0 100644
+--- a/rts/System/SpringApp.cpp
++++ b/rts/System/SpringApp.cpp
+@@ -174,6 +174,8 @@ int spring::exitCode = spring::EXIT_CODE_SUCCESS;
+ 
+ static unsigned int reloadCount = 0;
+ static unsigned int killedCount = 0;
++// games run by this process; the iOS app calls main again for each game
++static unsigned int initCount = 0;
+ 
+ static constexpr auto RECOIL_SDL_WINDOWEVENT_DISPLAY_CHANGED = 18;
+ 
+@@ -220,7 +222,13 @@ SpringApp::SpringApp(int argc, char** argv)
+ 	// call to gettime() returns, should not be 0 (can safely
+ 	// be done before SDL_Init, we are not using SDL_GetTicks
+ 	// as our clock anymore)
+-	spring_time::setstarttime(spring_time::gettime(true));
++	// once per process: the iOS app calls main again for each game, and function
++	// local statics (NetCommands' queue rate timer and others) keep times from the
++	// last game; a new epoch would put them in the future (as ::Reload, keep it)
++	static bool epochSet = false;
++	if (!epochSet)
++		spring_time::setstarttime(spring_time::gettime(true));
++	epochSet = true;
+ 
+ 	// gu does not exist yet, pre-seed for ShowSplashScreen
+ 	guRNG.Seed(CGlobalUnsyncedRNG::rng_val_type(&argc));
+@@ -247,6 +255,17 @@ SpringApp::~SpringApp()
+  */
+ bool SpringApp::Init()
+ {
++	if (initCount++ > 0) {
++		// a later game in the same process: reset what ::Reload resets between
++		// games and a fresh process starts with (Kill does not)
++		eventHandler.ResetState();
++		transformsMemStorage.Reset();
++		gameSetup->ResetState();
++		CTimeProfiler::GetInstance().ResetState();
++		modInfo.ResetState();
++		LOG("[SpringApp::%s] game %u in this process", __func__, initCount);
++	}
++
+ 	SpringMath::Init();
+ 	LuaMemPool::InitStatic(configHandler->GetBool("UseLuaMemPools"));
+ 
+@@ -923,6 +942,9 @@ int SpringApp::Run()
+ 	// always lives at the same address
+ 	const Threading::Error* threadError = Threading::GetThreadErrorC();
+ 
++	// a process can run more than one game (the iOS app calls main again): start clean
++	spring::exitCode = spring::EXIT_CODE_SUCCESS;
++
+ 	// initialize crash reporting
+ 	CrashHandler::Install();
+ 
+@@ -972,6 +994,9 @@ int SpringApp::Run()
+ 	// cleanup signal handlers, etc
+ 	CrashHandler::Remove();
+ 
++	// close the infolog, so a next game in this process (the iOS app) opens a new one
++	logOutput.Cleanup();
++
+ 	return spring::exitCode;
+ }
+ 

@@ -1,0 +1,79 @@
+diff --git a/rts/Rendering/Env/Particles/ProjectileDrawer.cpp b/rts/Rendering/Env/Particles/ProjectileDrawer.cpp
+index 9045b99..0d37a4e 100644
+--- a/rts/Rendering/Env/Particles/ProjectileDrawer.cpp
++++ b/rts/Rendering/Env/Particles/ProjectileDrawer.cpp
+@@ -45,6 +45,8 @@
+ 
+ #include "System/Misc/TracyDefs.h"
+ 
++CONFIG(int, ProjectileTextureHalvings).defaultValue(0).minimumValue(0).maximumValue(3).description("Halve the projectile and ground flash textures loaded from files this many times before packing them into their atlases. 1 quarters their memory. For low memory devices.");
++CONFIG(bool, ProjectileAtlasReloadable).defaultValue(true).description("Keep a CPU copy of the projectile and ground flash atlas textures so /reloadtextures can rebuild them. Off frees that copy after load. For low memory devices.");
+ CONFIG(int, SoftParticles).defaultValue(1).safemodeValue(0).description("Soften up CEG particles on clipping edges");
+ CONFIG(float, ProjectileReflectionMinRadius).defaultValue(0.0f).minimumValue(0.0f).description("Alpha particles with a draw radius (in elmos) smaller than this are skipped in water reflection passes; 0 draws all of them. Small particles are barely visible in reflections, so culling them there is cheap visually and saves a large part of the reflection pass on effect-heavy frames.");
+ CONFIG(bool, ProjectileDrawThreadedFill).defaultValue(true).safemodeValue(false).description("Generate alpha-particle geometry on the ThreadPool workers instead of the render thread. Draw order is preserved; the few particle types whose Draw is not thread-safe stay on the render thread.");
+@@ -199,6 +201,14 @@ void CProjectileDrawer::Init() {
+ 
+ 	textureAtlas  = new CTextureAtlas(CTextureAtlas::ATLAS_ALLOC_MP_LEGACY, 0, 0, "ExplosFXAtlas", true);
+ 	groundFXAtlas = new CTextureAtlas(CTextureAtlas::ATLAS_ALLOC_MP_LEGACY, 0, 0, "GroundFXAtlas", true);
++	{
++		const bool reloadable = configHandler->GetBool("ProjectileAtlasReloadable");
++		const int halvings = configHandler->GetInt("ProjectileTextureHalvings");
++		for (CTextureAtlas* atlas: {textureAtlas, groundFXAtlas}) {
++			atlas->SetReloadable(reloadable);
++			atlas->SetFileTexHalvings(halvings);
++		}
++	}
+ 
+ 	LuaParser resourcesParser("gamedata/resources.lua", SPRING_VFS_MOD_BASE, SPRING_VFS_ZIP);
+ 	LuaParser mapResParser("gamedata/resources_map.lua", SPRING_VFS_MAP_BASE, SPRING_VFS_ZIP);
+diff --git a/rts/Rendering/Textures/TextureAtlas.cpp b/rts/Rendering/Textures/TextureAtlas.cpp
+index a5dab62..e95a096 100644
+--- a/rts/Rendering/Textures/TextureAtlas.cpp
++++ b/rts/Rendering/Textures/TextureAtlas.cpp
+@@ -128,6 +128,13 @@ size_t CTextureAtlas::AddTexFromFile(std::string texName, const std::string& fil
+ 	if (bitmap.channels != 4 || bitmap.compressed)
+ 		throw content_error("Unsupported bitmap format in file " + file);
+ 
++#ifndef HEADLESS
++	// BAR Mobile: smaller particle textures on low memory devices; texture coordinates are
++	// normalized, so only the texel count changes. Images of 16 pixels or less keep their size.
++	for (int i = 0; i < fileTexHalvings && bitmap.xsize > 16 && bitmap.ysize > 16; ++i)
++		bitmap = bitmap.CreateRescaled(bitmap.xsize / 2, bitmap.ysize / 2);
++#endif
++
+ 	return (files[lcFile] = AddTexFromMem(std::move(texName), bitmap.xsize, bitmap.ysize, RGBA32, bitmap.GetRawMem()));
+ }
+ 
+diff --git a/rts/Rendering/Textures/TextureAtlas.h b/rts/Rendering/Textures/TextureAtlas.h
+index 05397d7..aa70591 100644
+--- a/rts/Rendering/Textures/TextureAtlas.h
++++ b/rts/Rendering/Textures/TextureAtlas.h
+@@ -56,6 +56,7 @@ public:
+ 			atlasSizeY = ta.atlasSizeY;
+ 
+ 			reloadable = ta.reloadable;
++			fileTexHalvings = ta.fileTexHalvings;
+ 
+ 			// Trick to not call destructor on atlasAllocator multiple times
+ 			ta.atlasAllocator = nullptr;
+@@ -131,6 +132,11 @@ public:
+ 	void DisOwnTexture() { atlasTex->DisOwn(); }
+ 	void SetName(const std::string& s) { name = s; }
+ 
++	// halve every texture added from a file this many times (BAR Mobile: ProjectileTextureHalvings)
++	void SetFileTexHalvings(int n) { fileTexHalvings = n; }
++	// keep no CPU copy after Finalize; ReloadTextures then refuses (ProjectileAtlasReloadable)
++	void SetReloadable(bool b) { reloadable = b; }
++
+ 	static void SetDebug(bool b) { debug = b; }
+ 	static bool GetDebug() { return debug; }
+ 
+@@ -150,6 +156,8 @@ protected:
+ 
+ 	bool reloadable;
+ 
++	int fileTexHalvings = 0;
++
+ 	IAtlasAllocator* atlasAllocator = nullptr;
+ 
+ 	struct MemTex {

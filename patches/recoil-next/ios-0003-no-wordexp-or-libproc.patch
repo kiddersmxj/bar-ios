@@ -1,0 +1,107 @@
+diff --git a/rts/System/FileSystem/DataDirLocater.cpp b/rts/System/FileSystem/DataDirLocater.cpp
+index 760fa1e..bb6788e 100644
+--- a/rts/System/FileSystem/DataDirLocater.cpp
++++ b/rts/System/FileSystem/DataDirLocater.cpp
+@@ -19,6 +19,9 @@
+ 	#endif
+ #else
+ 	#include <wordexp.h>
++	#ifdef __APPLE__
++		#include <TargetConditionals.h>
++	#endif
+ #endif
+ 
+ #include "System/Platform/Win/win32.h"
+@@ -140,6 +143,59 @@ std::string DataDirLocater::SubstEnvVars(const std::string& in) const
+ 		return "";
+ 
+ 	out = nowide::narrow(out_ws.c_str());
++#elif defined(__APPLE__) && TARGET_OS_IPHONE
++	// iOS has no wordexp. Expand what the engine's own paths use: a leading ~,
++	// $VAR, ${VAR} and ${VAR-DEFAULT} (also :-), and drop double quotes.
++	// Repeat until nothing changes, as the wordexp loop does.
++	std::string previous = in;
++	for (int pass = 0; pass < 10; ++pass) {
++		const std::string& src = previous;
++		out.clear();
++		for (size_t i = 0; i < src.size(); ++i) {
++			const char c = src[i];
++			if (c == '"')
++				continue;
++			if (c == '~' && i == 0 && (src.size() == 1 || src[1] == '/')) {
++				const char* home = getenv("HOME");
++				out += (home != nullptr) ? home : "";
++				continue;
++			}
++			if (c != '$' || i + 1 >= src.size()) {
++				out += c;
++				continue;
++			}
++			const bool braced = (src[i + 1] == '{');
++			const size_t nb = i + 1 + braced;
++			size_t ne = nb;
++			while (ne < src.size() && (isalnum(static_cast<unsigned char>(src[ne])) || src[ne] == '_'))
++				++ne;
++			if (ne == nb) {
++				out += c;
++				continue;
++			}
++			std::string def;
++			size_t end = ne;
++			if (braced) {
++				size_t close = src.find('}', ne);
++				if (close == std::string::npos) {
++					out += c;
++					continue;
++				}
++				size_t d = ne;
++				if (d < close && src[d] == ':')
++					++d;
++				if (d < close && src[d] == '-')
++					def = src.substr(d + 1, close - d - 1);
++				end = close + 1;
++			}
++			const char* val = getenv(src.substr(nb, ne - nb).c_str());
++			out += (val != nullptr && *val != '\0') ? std::string(val) : def;
++			i = end - 1;
++		}
++		if (out == previous)
++			break;
++		previous = out;
++	}
+ #else
+ 	std::string previous = in;
+ 
+diff --git a/rts/System/Platform/Mac/CrashHandler.cpp b/rts/System/Platform/Mac/CrashHandler.cpp
+index 81e3ff2..b102706 100644
+--- a/rts/System/Platform/Mac/CrashHandler.cpp
++++ b/rts/System/Platform/Mac/CrashHandler.cpp
+@@ -10,7 +10,10 @@
+ //! Same as Linux, so just include the .cpp
+ #include "System/Platform/Linux/CrashHandler.cpp"
+ 
+-#include <libproc.h>
++#include <TargetConditionals.h>
++#if !TARGET_OS_IPHONE
++#include <libproc.h> // not in the iOS SDK
++#endif
+ #include <limits.h>
+ #include <unistd.h>
+ 
+@@ -81,7 +84,16 @@ static void TranslateStackTrace(StackTrace& stacktrace, const int logLevel)
+ 		// Parsing output of vmmap will be a pain as it doesn't flush buffers (fgets hangs).
+ 		// Painful workaround http://www.programmingforums.org/thread36915-2.html
+ 		char path[PATH_MAX + 1];
++		#if TARGET_OS_IPHONE
++		// no libproc on iOS: take the image path dladdr found
++		int count = 0;
++		if (stackFrame.addr != INVALID_ADDR_INDICATOR && info.dli_fname != nullptr) {
++			strncpy(path, info.dli_fname, sizeof(path) - 1);
++			count = static_cast<int>(strlen(path));
++		}
++		#else
+ 		const int count = proc_regionfilename(pid, (uintptr_t)stackFrame.ip, path, sizeof(path) - 1);
++		#endif
+ 		if (count > 0) {
+ 			path[count] = '\0';
+ 			stackFrame.path = path;

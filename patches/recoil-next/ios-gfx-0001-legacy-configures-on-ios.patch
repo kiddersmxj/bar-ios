@@ -1,0 +1,41 @@
+diff --git a/rts/Rendering/Fonts/CFontTexture.cpp b/rts/Rendering/Fonts/CFontTexture.cpp
+index 4574031..5fc2480 100644
+--- a/rts/Rendering/Fonts/CFontTexture.cpp
++++ b/rts/Rendering/Fonts/CFontTexture.cpp
+@@ -15,6 +15,10 @@
+ 	#ifdef USE_FONTCONFIG
+ 		#include <fontconfig/fontconfig.h>
+ 		#include <fontconfig/fcfreetype.h>
++	#else
++		// Built without fontconfig (iOS): the handler keeps a null config.
++		typedef struct _FcConfig FcConfig;
++		static inline void FcConfigDestroy(FcConfig*) {}
+ 	#endif
+ #endif // HEADLESS
+ 
+diff --git a/rts/builds/legacy/CMakeLists.txt b/rts/builds/legacy/CMakeLists.txt
+index acb8644..10fac06 100644
+--- a/rts/builds/legacy/CMakeLists.txt
++++ b/rts/builds/legacy/CMakeLists.txt
+@@ -30,6 +30,10 @@ find_package(SDL2 MODULE REQUIRED)
+ 
+ set(engineLibraries SDL2::SDL2)
+ 
++# iOS: no desktop OpenGL to link. The app links Mesa (zink on MoltenVK) and the
++# engine resolves GL through SDL_GL_GetProcAddress. No fontconfig or expat: BAR
++# ships its own fonts.
++if (NOT IOS)
+ set(OpenGL_GL_PREFERENCE LEGACY)
+ find_package_static(OpenGL 3.0 REQUIRED)
+ list(APPEND engineLibraries OpenGL::GL)
+@@ -43,6 +47,10 @@ if (NOT WIN32)
+ 	find_package_static(EXPAT 2.2.5 REQUIRED)
+ 	list(APPEND engineLibraries EXPAT::EXPAT)
+ endif()
++else ()
++	# Elsewhere Game gets nowide's headers through the fontconfig and expat targets.
++	target_link_libraries(Game PRIVATE nowide::nowide)
++endif ()
+ 
+ # !!! If you change freetype resolution here, change it also in rts/lib
+ find_freetype_hack() # hack to find different named freetype.dll

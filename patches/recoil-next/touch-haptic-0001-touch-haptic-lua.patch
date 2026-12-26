@@ -1,0 +1,68 @@
+diff --git a/rts/Lua/LuaUnsyncedCtrl.cpp b/rts/Lua/LuaUnsyncedCtrl.cpp
+index 0948ade..794a65b 100644
+--- a/rts/Lua/LuaUnsyncedCtrl.cpp
++++ b/rts/Lua/LuaUnsyncedCtrl.cpp
+@@ -264,6 +264,7 @@ bool LuaUnsyncedCtrl::PushEntries(lua_State* L)
+ 	REGISTER_LUA_CFUNC(ForceLayoutUpdate);
+ 
+ 	REGISTER_LUA_CFUNC(SetMouseCursor);
++	REGISTER_LUA_CFUNC(TouchHaptic);
+ 	REGISTER_LUA_CFUNC(WarpMouse);
+ 
+ 	REGISTER_LUA_CFUNC(SetClipboard);
+@@ -3197,6 +3198,43 @@ int LuaUnsyncedCtrl::SetMouseCursor(lua_State* L)
+ }
+ 
+ 
++// The BAR iOS app defines bar_haptic (kinds in the order of hapticKinds below) and
++// plays it on the Taptic Engine. This empty weak default lets every other build link.
++#if defined(__GNUC__) || defined(__clang__)
++extern "C" __attribute__((weak)) void bar_haptic(int kind) {}
++#else
++static void bar_haptic(int kind) {}
++#endif
++
++/*** Haptic feedback on a phone. Does nothing where the app gives no hook, or when
++ * the TouchHaptics setting is 0.
++ *
++ * @function Spring.TouchHaptic
++ * @param kind ("light"|"medium"|"heavy"|"success"|"warning"|"select")? (Default: `"light"`)
++ * @return nil
++ */
++int LuaUnsyncedCtrl::TouchHaptic(lua_State* L)
++{
++	static constexpr const char* hapticKinds[] = {"light", "medium", "heavy", "success", "warning", "select"};
++
++	if (configHandler->GetIntSafe("TouchHaptics", 1) == 0)
++		return 0;
++
++	const char* name = luaL_optstring(L, 1, "light");
++	int kind = 0;
++
++	for (int i = 0; i < 6; i++) {
++		if (strcmp(name, hapticKinds[i]) == 0) {
++			kind = i;
++			break;
++		}
++	}
++
++	bar_haptic(kind);
++	return 0;
++}
++
++
+ /******************************************************************************
+  * LOS Colors
+  * @section loscolors
+diff --git a/rts/Lua/LuaUnsyncedCtrl.h b/rts/Lua/LuaUnsyncedCtrl.h
+index 3b420a8..41c7581 100644
+--- a/rts/Lua/LuaUnsyncedCtrl.h
++++ b/rts/Lua/LuaUnsyncedCtrl.h
+@@ -159,6 +159,7 @@ class LuaUnsyncedCtrl {
+ 		static int WarpMouse(lua_State* L);
+ 
+ 		static int SetMouseCursor(lua_State* L);
++		static int TouchHaptic(lua_State* L);
+ 		static int SetClipboard(lua_State* L);
+ 
+ 		static int SetCameraOffset(lua_State* L);

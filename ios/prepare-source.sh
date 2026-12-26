@@ -5,9 +5,10 @@
 #   prepare-source.sh PATCH_DIR
 # DST picks another tree (the graphical build uses ~/build/bar/ios/recoil-gfx).
 # AI=1 also exports BARb (AI/Skirmish/BARb), for the offline skirmish build (docs/offline.md).
+# SRC picks another checkout to export (default ~/build/bar/recoil).
 set -eu
 PATCHES=$(cd "$1" && pwd)
-SRC=$HOME/build/bar/recoil
+SRC=${SRC:-$HOME/build/bar/recoil}
 DST=${DST:-$HOME/build/bar/ios/recoil}
 rm -rf "$DST"; mkdir -p "$DST"
 git -C "$SRC" archive HEAD | tar -x -C "$DST"

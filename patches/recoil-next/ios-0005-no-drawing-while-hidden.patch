@@ -1,0 +1,114 @@
+diff --git a/rts/Game/Game.cpp b/rts/Game/Game.cpp
+index 2981595..12b6497 100644
+--- a/rts/Game/Game.cpp
++++ b/rts/Game/Game.cpp
+@@ -1,6 +1,12 @@
+ /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
+ 
+ #include "Rendering/GL/myGL.h"
++#if defined(__APPLE__)
++#include <TargetConditionals.h>
++#if TARGET_OS_IPHONE
++#include <SDL_events.h>
++#endif
++#endif
+ 
+ #include <Rml/Backends/RmlUi_Backend.h>
+ #include <RmlUi/Core.h>
+@@ -1459,6 +1465,33 @@ bool CGame::Draw() {
+ 
+ 	SCOPED_SPECIAL_TIMER("Draw");
+ 	SCOPED_GL_DEBUGGROUP("Draw");
++#if defined(__APPLE__) && TARGET_OS_IPHONE
++	// iOS ends an app that sends GPU work from the background (VK_ERROR_DEVICE_LOST,
++	// then signal 9), and the sim alone still sends some: stream buffer fences and
++	// uploads in Update make Zink submit. So while the window is hidden (the app has
++	// left the foreground) this thread waits here, sim and all, until the app shows
++	// the window again; GL work queued before the wait is submitted after it. The
++	// client then catches up with the host, as after any pause.
++	if (!globalRendering->active) {
++		LOG("[Game::%s] window hidden: engine paused at frame %d", __func__, gs->frameNum);
++		for (bool shown = false; !shown; ) {
++			spring_sleep(spring_msecs(50));
++			// every thread's timer, not only main's: the audio thread does not clear
++			// its own while the app is away, and a suspended app comes back with all
++			// of them stale (a hang report and stack dumps on each return)
++			Watchdog::ClearTimers(true);
++
++			SDL_Event evs[16];
++			const int n = SDL_PeepEvents(evs, 16, SDL_PEEKEVENT, SDL_WINDOWEVENT, SDL_WINDOWEVENT);
++			for (int i = 0; i < n; i++)
++				shown |= (evs[i].window.event == SDL_WINDOWEVENT_SHOWN);
++		}
++		Watchdog::ClearTimers();
++		LOG("[Game::%s] window shown: engine resumed", __func__);
++		return false;
++	}
++#endif
++
+ 	globalRendering->SetGLTimeStamp(CGlobalRendering::FRAME_REF_TIME_QUERY_IDX);
+ 
+ 	SetDrawMode(gameNormalDraw);
+diff --git a/rts/Rendering/GlobalRendering.cpp b/rts/Rendering/GlobalRendering.cpp
+index da4f9f0..1bb46f6 100644
+--- a/rts/Rendering/GlobalRendering.cpp
++++ b/rts/Rendering/GlobalRendering.cpp
+@@ -1,5 +1,8 @@
+ /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
+ 
++#if defined(__APPLE__)
++#include <TargetConditionals.h>
++#endif
+ #include <cmath>
+ #include <string>
+ #include <sstream>
+@@ -768,6 +771,13 @@ void CGlobalRendering::SwapBuffers(bool allowSwapBuffers, bool clearErrors)
+ 		if (clearErrors || glDebugErrors)
+ 			glClearErrors("GR", __func__, glDebugErrors);
+ 
++#if defined(__APPLE__) && TARGET_OS_IPHONE
++		// Hidden (the app left the foreground): no swap, and none of the buffer
++		// swaps and fences below, which are GPU work iOS refuses from the background.
++		// ForceSwapBuffers would otherwise swap every frame.
++		if (!active)
++			return;
++#endif
+ 		if (!allowSwapBuffers && !forceSwapBuffers)
+ 			return;
+ 
+diff --git a/rts/System/SpringApp.cpp b/rts/System/SpringApp.cpp
+index 5c9f5ab..e51c277 100644
+--- a/rts/System/SpringApp.cpp
++++ b/rts/System/SpringApp.cpp
+@@ -1,5 +1,11 @@
+ /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
+ 
++#if defined(__APPLE__)
++#include <TargetConditionals.h>
++#endif
++#ifndef TARGET_OS_IPHONE
++#define TARGET_OS_IPHONE 0
++#endif
+ #include <functional>
+ #include <iostream>
+ #include <chrono>
+@@ -1169,7 +1175,8 @@ bool SpringApp::MainEventHandler(const SDL_Event& event)
+ 						sound->Iconified(false);
+ 					}
+ 
+-					if (globalRendering->fullScreen) {
++					// iOS keeps the GL context: nothing to reload
++					if (globalRendering->fullScreen && !TARGET_OS_IPHONE) {
+ 						SCOPED_ONCE_TIMER("FBO::GLContextReinit");
+ 						FBO::GLContextReinit();
+ 					}
+@@ -1189,7 +1196,8 @@ bool SpringApp::MainEventHandler(const SDL_Event& event)
+ 						sound->Iconified(true);
+ 					}
+ 
+-					if (globalRendering->fullScreen) {
++					// iOS keeps the GL context, and reading the FBOs back is GPU work
++					if (globalRendering->fullScreen && !TARGET_OS_IPHONE) {
+ 						SCOPED_ONCE_TIMER("FBO::GLContextLost");
+ 						FBO::GLContextLost();
+ 					}

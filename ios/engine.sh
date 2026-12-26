@@ -1,7 +1,8 @@
 #!/bin/bash
 # Configure and build the engine for iOS.
 #   PLAT=sim|dev [GFX=1 [NO_SOUND=1]] engine.sh configure|build|all
-# spring-headless from ~/build/bar/ios/recoil: build tree build-$PLAT, install engine-$PLAT.
+# spring-headless from ~/build/bar/ios/recoil: build tree build-$PLAT, install engine-$PLAT
+# (with ETAG=-name: recoil-name, build-name-$PLAT, engine-name-$PLAT).
 # GFX=1, the graphical engine from ~/build/bar/ios/recoil-gfx: build-gfx-$PLAT, engine-gfx-$PLAT.
 # ETAG=-name uses a tree of one's own: recoil-gfx-name, build-gfx-name-$PLAT, engine-gfx-name-$PLAT
 # (prepare-source.sh with DST=~/build/bar/ios/recoil-gfx-name makes the source).
@@ -21,7 +22,8 @@ if [ "${GFX:-0}" = 1 ]; then
     SNDLIBS="-framework CoreAudio -framework AudioToolbox -framework CoreFoundation"
   fi
 else
-  SRCT=$IOS/recoil B=$IOS/build-$PLAT INST=$IOS/engine-$PLAT TARGET=install-spring-headless
+  E=${ETAG:-}
+  SRCT=$IOS/recoil$E B=$IOS/build$E-$PLAT INST=$IOS/engine$E-$PLAT TARGET=install-spring-headless
   SEL=(-DBUILD_spring-legacy=OFF -DBUILD_spring-headless=ON)
 fi
 AIS=(-DAI_TYPES=NONE)

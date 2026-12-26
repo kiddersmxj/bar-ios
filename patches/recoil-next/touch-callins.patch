@@ -1,0 +1,360 @@
+diff --git a/cont/LuaUI/callins.lua b/cont/LuaUI/callins.lua
+index 2279b13..7c7f5a1 100644
+--- a/cont/LuaUI/callins.lua
++++ b/cont/LuaUI/callins.lua
+@@ -32,6 +32,9 @@ CallInsList = {
+ 	"MouseMove",
+ 	"MousePress",
+ 	"MouseRelease",
++	"TouchDown",
++	"TouchMove",
++	"TouchUp",
+ 	"JoyAxis",
+ 	"JoyHat",
+ 	"JoyButtonDown",
+diff --git a/cont/LuaUI/widgets.lua b/cont/LuaUI/widgets.lua
+index 8ad2448..fa50426 100644
+--- a/cont/LuaUI/widgets.lua
++++ b/cont/LuaUI/widgets.lua
+@@ -203,6 +203,9 @@ local callInLists = {
+   'KeyRelease',
+   'MousePress',
+   'MouseWheel',
++  'TouchDown',
++  'TouchMove',
++  'TouchUp',
+   'JoyAxis',
+   'JoyHat',
+   'JoyButtonDown',
+@@ -1616,6 +1619,30 @@ function widgetHandler:MouseWheel(up, value)
+   end
+ end
+ 
++local function TouchCallIn(self, listName, name, ...)
++  if (self.tweakMode) then
++    return false
++  end
++  for _,w in ipairs(self[listName]) do
++    if (w[name](w, ...)) then
++      return true
++    end
++  end
++  return false
++end
++
++function widgetHandler:TouchDown(...)
++  return TouchCallIn(self, 'TouchDownList', 'TouchDown', ...)
++end
++
++function widgetHandler:TouchMove(...)
++  return TouchCallIn(self, 'TouchMoveList', 'TouchMove', ...)
++end
++
++function widgetHandler:TouchUp(...)
++  return TouchCallIn(self, 'TouchUpList', 'TouchUp', ...)
++end
++
+ function widgetHandler:JoyAxis(axis, value)
+ 	for _,w in ipairs(self.JoyAxisList) do
+ 		if (w:JoyAxis(axis, value)) then
+diff --git a/rts/Lua/LuaHandle.cpp b/rts/Lua/LuaHandle.cpp
+index 114aa71..fcec0c4 100644
+--- a/rts/Lua/LuaHandle.cpp
++++ b/rts/Lua/LuaHandle.cpp
+@@ -3594,6 +3594,124 @@ bool CLuaHandle::MouseWheel(bool up, float value)
+ 	return retval;
+ }
+ 
++/*** Called when a finger touches the screen or a touch device.
++ *
++ * Only sent when the platform reports touch events (phones, tablets, touch
++ * screens, macOS trackpads). Coordinates are in the same space as `MousePress`.
++ * Set the config `TouchMouseEmulation` to false to stop SDL also turning the
++ * first finger into left mouse button events.
++ *
++ * @function Callins:TouchDown
++ * @param fingerID integer identifies the finger until its `TouchUp`
++ * @param x number screen x in pixels
++ * @param y number screen y in pixels, origin bottom left
++ * @param pressure number 0 to 1, 1 where the device has no pressure sensing
++ * @param nx number x as a fraction of the touch device, 0 to 1
++ * @param ny number y as a fraction of the touch device, 0 to 1, origin bottom left
++ * @return boolean consumed stops the event reaching other handlers
++ */
++bool CLuaHandle::TouchDown(int64_t fingerID, float x, float y, float nx, float ny, float pressure)
++{
++	RECOIL_DETAILED_TRACY_ZONE;
++	LUA_CALL_IN_CHECK(L, false);
++	luaL_checkstack(L, 8, __func__);
++	static const LuaHashString cmdStr(__func__);
++	if (!cmdStr.GetGlobalFunc(L))
++		return false;
++
++	lua_pushnumber(L, fingerID);
++	lua_pushnumber(L, x - globalRendering->viewPosX);
++	lua_pushnumber(L, globalRendering->viewSizeY - y - 1);
++	lua_pushnumber(L, pressure);
++	lua_pushnumber(L, nx);
++	lua_pushnumber(L, 1.0f - ny);
++
++	// call the function
++	if (!RunCallIn(L, cmdStr, 6, 1))
++		return false;
++
++	const bool retval = luaL_optboolean(L, -1, false);
++	lua_pop(L, 1);
++	return retval;
++}
++
++
++/*** Called when a finger on the screen or a touch device moves.
++ *
++ * @function Callins:TouchMove
++ * @param fingerID integer
++ * @param x number screen x in pixels
++ * @param y number screen y in pixels, origin bottom left
++ * @param dx number x moved since the last event, in pixels
++ * @param dy number y moved since the last event, in pixels, up is positive
++ * @param pressure number 0 to 1
++ * @param nx number x as a fraction of the touch device, 0 to 1
++ * @param ny number y as a fraction of the touch device, 0 to 1, origin bottom left
++ * @return boolean consumed
++ */
++bool CLuaHandle::TouchMove(int64_t fingerID, float x, float y, float dx, float dy, float nx, float ny, float pressure)
++{
++	RECOIL_DETAILED_TRACY_ZONE;
++	LUA_CALL_IN_CHECK(L, false);
++	luaL_checkstack(L, 10, __func__);
++	static const LuaHashString cmdStr(__func__);
++	if (!cmdStr.GetGlobalFunc(L))
++		return false;
++
++	lua_pushnumber(L, fingerID);
++	lua_pushnumber(L, x - globalRendering->viewPosX);
++	lua_pushnumber(L, globalRendering->viewSizeY - y - 1);
++	lua_pushnumber(L, dx);
++	lua_pushnumber(L, -dy);
++	lua_pushnumber(L, pressure);
++	lua_pushnumber(L, nx);
++	lua_pushnumber(L, 1.0f - ny);
++
++	// call the function
++	if (!RunCallIn(L, cmdStr, 8, 1))
++		return false;
++
++	const bool retval = luaL_optboolean(L, -1, false);
++	lua_pop(L, 1);
++	return retval;
++}
++
++
++/*** Called when a finger leaves the screen or a touch device.
++ *
++ * @function Callins:TouchUp
++ * @param fingerID integer
++ * @param x number screen x in pixels
++ * @param y number screen y in pixels, origin bottom left
++ * @param nx number x as a fraction of the touch device, 0 to 1
++ * @param ny number y as a fraction of the touch device, 0 to 1, origin bottom left
++ * @return boolean consumed
++ */
++bool CLuaHandle::TouchUp(int64_t fingerID, float x, float y, float nx, float ny)
++{
++	RECOIL_DETAILED_TRACY_ZONE;
++	LUA_CALL_IN_CHECK(L, false);
++	luaL_checkstack(L, 7, __func__);
++	static const LuaHashString cmdStr(__func__);
++	if (!cmdStr.GetGlobalFunc(L))
++		return false;
++
++	lua_pushnumber(L, fingerID);
++	lua_pushnumber(L, x - globalRendering->viewPosX);
++	lua_pushnumber(L, globalRendering->viewSizeY - y - 1);
++	lua_pushnumber(L, nx);
++	lua_pushnumber(L, 1.0f - ny);
++
++	// call the function
++	if (!RunCallIn(L, cmdStr, 5, 1))
++		return false;
++
++	const bool retval = luaL_optboolean(L, -1, false);
++	lua_pop(L, 1);
++	return retval;
++}
++
++
+ /*** Called every `Update`.
+  *
+  * @function Callins:IsAbove
+diff --git a/rts/Lua/LuaHandle.h b/rts/Lua/LuaHandle.h
+index 2552f34..c536c69 100644
+--- a/rts/Lua/LuaHandle.h
++++ b/rts/Lua/LuaHandle.h
+@@ -213,6 +213,9 @@ class CLuaHandle : public CEventClient
+ 		bool MousePress(int x, int y, int button) override;
+ 		void MouseRelease(int x, int y, int button) override;
+ 		bool MouseWheel(bool up, float value) override;
++		bool TouchDown(int64_t fingerID, float x, float y, float nx, float ny, float pressure) override;
++		bool TouchMove(int64_t fingerID, float x, float y, float dx, float dy, float nx, float ny, float pressure) override;
++		bool TouchUp(int64_t fingerID, float x, float y, float nx, float ny) override;
+ 		bool IsAbove(int x, int y) override;
+ 		std::string GetTooltip(int x, int y) override;
+ 
+diff --git a/rts/System/EventClient.cpp b/rts/System/EventClient.cpp
+index 6ab7a3c..f9987f6 100644
+--- a/rts/System/EventClient.cpp
++++ b/rts/System/EventClient.cpp
+@@ -71,6 +71,9 @@ bool CEventClient::MouseMove(int x, int y, int dx, int dy, int button) { return
+ bool CEventClient::MousePress(int x, int y, int button) { return false; }
+ void CEventClient::MouseRelease(int x, int y, int button) { }
+ bool CEventClient::MouseWheel(bool up, float value) { return false; }
++bool CEventClient::TouchDown(int64_t fingerID, float x, float y, float nx, float ny, float pressure) { return false; }
++bool CEventClient::TouchMove(int64_t fingerID, float x, float y, float dx, float dy, float nx, float ny, float pressure) { return false; }
++bool CEventClient::TouchUp(int64_t fingerID, float x, float y, float nx, float ny) { return false; }
+ 
+ void CEventClient::DownloadQueued(int ID, const string& archiveName, const string& archiveType) {}
+ void CEventClient::DownloadStarted(int ID) {}
+diff --git a/rts/System/EventClient.h b/rts/System/EventClient.h
+index 63ac339..64e15a5 100644
+--- a/rts/System/EventClient.h
++++ b/rts/System/EventClient.h
+@@ -300,6 +300,9 @@ class CEventClient
+ 		virtual bool MousePress(int x, int y, int button);
+ 		virtual void MouseRelease(int x, int y, int button);
+ 		virtual bool MouseWheel(bool up, float value);
++		virtual bool TouchDown(int64_t fingerID, float x, float y, float nx, float ny, float pressure);
++		virtual bool TouchMove(int64_t fingerID, float x, float y, float dx, float dy, float nx, float ny, float pressure);
++		virtual bool TouchUp(int64_t fingerID, float x, float y, float nx, float ny);
+ 
+ 		virtual void DownloadQueued(int ID, const string& archiveName, const string& archiveType);
+ 		virtual void DownloadStarted(int ID);
+diff --git a/rts/System/EventHandler.cpp b/rts/System/EventHandler.cpp
+index 64c13f5..f602c88 100644
+--- a/rts/System/EventHandler.cpp
++++ b/rts/System/EventHandler.cpp
+@@ -910,6 +910,24 @@ bool CEventHandler::MouseWheel(bool up, float value)
+ 	return ControlReverseIterateDefTrue(listMouseWheel, &CEventClient::MouseWheel, up, value);
+ }
+ 
++bool CEventHandler::TouchDown(int64_t fingerID, float x, float y, float nx, float ny, float pressure)
++{
++	ZoneScoped;
++	return ControlReverseIterateDefTrue(listTouchDown, &CEventClient::TouchDown, fingerID, x, y, nx, ny, pressure);
++}
++
++bool CEventHandler::TouchMove(int64_t fingerID, float x, float y, float dx, float dy, float nx, float ny, float pressure)
++{
++	ZoneScoped;
++	return ControlReverseIterateDefTrue(listTouchMove, &CEventClient::TouchMove, fingerID, x, y, dx, dy, nx, ny, pressure);
++}
++
++bool CEventHandler::TouchUp(int64_t fingerID, float x, float y, float nx, float ny)
++{
++	ZoneScoped;
++	return ControlReverseIterateDefTrue(listTouchUp, &CEventClient::TouchUp, fingerID, x, y, nx, ny);
++}
++
+ 
+ bool CEventHandler::IsAbove(int x, int y)
+ {
+diff --git a/rts/System/EventHandler.h b/rts/System/EventHandler.h
+index 55fe2c2..56ef839 100644
+--- a/rts/System/EventHandler.h
++++ b/rts/System/EventHandler.h
+@@ -238,6 +238,9 @@ class CEventHandler
+ 		bool MousePress(int x, int y, int button);
+ 		void MouseRelease(int x, int y, int button);
+ 		bool MouseWheel(bool up, float value);
++		bool TouchDown(int64_t fingerID, float x, float y, float nx, float ny, float pressure);
++		bool TouchMove(int64_t fingerID, float x, float y, float dx, float dy, float nx, float ny, float pressure);
++		bool TouchUp(int64_t fingerID, float x, float y, float nx, float ny);
+ 		bool IsAbove(int x, int y);
+ 
+ 		std::string GetTooltip(int x, int y);
+diff --git a/rts/System/Events.def b/rts/System/Events.def
+index d87265b..6c36485 100644
+--- a/rts/System/Events.def
++++ b/rts/System/Events.def
+@@ -113,6 +113,9 @@
+ 	SETUP_EVENT(MousePress,     MANAGED_BIT | UNSYNCED_BIT | CONTROL_BIT)
+ 	SETUP_EVENT(MouseRelease,   MANAGED_BIT | UNSYNCED_BIT)
+ 	SETUP_EVENT(MouseWheel,     MANAGED_BIT | UNSYNCED_BIT | CONTROL_BIT)
++	SETUP_EVENT(TouchDown,      MANAGED_BIT | UNSYNCED_BIT | CONTROL_BIT)
++	SETUP_EVENT(TouchMove,      MANAGED_BIT | UNSYNCED_BIT | CONTROL_BIT)
++	SETUP_EVENT(TouchUp,        MANAGED_BIT | UNSYNCED_BIT | CONTROL_BIT)
+ 	SETUP_EVENT(IsAbove,        MANAGED_BIT | UNSYNCED_BIT | CONTROL_BIT)
+ 	SETUP_EVENT(GetTooltip,     MANAGED_BIT | UNSYNCED_BIT | CONTROL_BIT)
+ 
+diff --git a/rts/System/Input/MouseInput.cpp b/rts/System/Input/MouseInput.cpp
+index 2252130..7af9d97 100644
+--- a/rts/System/Input/MouseInput.cpp
++++ b/rts/System/Input/MouseInput.cpp
+@@ -24,14 +24,19 @@
+ 
+ #include "Game/UI/MouseHandler.h"
+ #include "Rendering/GlobalRendering.h"
++#include "System/Config/ConfigHandler.h"
++#include "System/EventHandler.h"
+ #include "System/MainDefines.h"
+ #include "System/SafeUtil.h"
+ 
+ #include <SDL_events.h>
+ #include <SDL_hints.h>
+ #include <SDL_syswm.h>
++#include <SDL_touch.h>
+ 
+ 
++CONFIG(bool, TouchMouseEmulation).defaultValue(true).description("Whether SDL turns the first finger of a touch screen into left mouse button events. Touch events reach Lua through the TouchDown, TouchMove and TouchUp call-ins either way.");
++
+ IMouseInput* mouseInput = nullptr;
+ 
+ IMouseInput::IMouseInput(bool relModeWarp)
+@@ -51,6 +56,14 @@ IMouseInput::IMouseInput(bool relModeWarp)
+ 	// on the hint given here); the alternative to RMW would be to *duplicate*
+ 	// the SDL patch in WarpPos
+ 	SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_MODE_WARP, relModeWarp? "1": "0");
++
++	// with emulation off, fingers only reach Lua through the Touch* call-ins,
++	// so a widget can turn them into (emulated) mouse input itself; mouse
++	// clicks are never echoed back as touches
++	if (!configHandler->GetBool("TouchMouseEmulation")) {
++		SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
++		SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
++	}
+ 	#endif
+ }
+ 
+@@ -92,6 +105,33 @@ bool IMouseInput::HandleSDLMouseEvent(const SDL_Event& event)
+ 				mouse->MouseWheel(event.wheel.y);
+ 
+ 		} break;
++		// SDL gives finger positions and deltas as 0..1 fractions of the touch
++		// device (the window on a touch screen); scale to window coordinates,
++		// the space mouse events use. Touches SDL makes from mouse clicks
++		// (SDL_MOUSE_TOUCHID) are dropped: Lua sees those as mouse events.
++		case SDL_FINGERDOWN: {
++			const auto& tf = event.tfinger;
++			if (tf.touchId == SDL_MOUSE_TOUCHID)
++				break;
++			eventHandler.TouchDown(tf.fingerId, tf.x * globalRendering->winSizeX, tf.y * globalRendering->winSizeY, tf.x, tf.y, tf.pressure);
++		} break;
++		case SDL_FINGERMOTION: {
++			const auto& tf = event.tfinger;
++			if (tf.touchId == SDL_MOUSE_TOUCHID)
++				break;
++			eventHandler.TouchMove(
++				tf.fingerId,
++				tf.x * globalRendering->winSizeX, tf.y * globalRendering->winSizeY,
++				tf.dx * globalRendering->winSizeX, tf.dy * globalRendering->winSizeY,
++				tf.x, tf.y, tf.pressure
++			);
++		} break;
++		case SDL_FINGERUP: {
++			const auto& tf = event.tfinger;
++			if (tf.touchId == SDL_MOUSE_TOUCHID)
++				break;
++			eventHandler.TouchUp(tf.fingerId, tf.x * globalRendering->winSizeX, tf.y * globalRendering->winSizeY, tf.x, tf.y);
++		} break;
+ 		case SDL_WINDOWEVENT: {
+ 			switch (event.window.event) {
+ 				case SDL_WINDOWEVENT_ENTER: {

@@ -1,0 +1,47 @@
+diff --git a/rts/System/Sound/OpenAL/EFXfuncs.h b/rts/System/Sound/OpenAL/EFXfuncs.h
+index 856f13e..b3cf937 100644
+--- a/rts/System/Sound/OpenAL/EFXfuncs.h
++++ b/rts/System/Sound/OpenAL/EFXfuncs.h
+@@ -6,6 +6,42 @@
+ #include <al.h>
+ #include <efx.h>
+ 
++// Static OpenAL Soft (iOS) defines the EFX functions themselves; give these
++// pointers names of their own so the static link has no duplicate symbols.
++#define alGenEffects recoil_alGenEffects
++#define alDeleteEffects recoil_alDeleteEffects
++#define alIsEffect recoil_alIsEffect
++#define alEffecti recoil_alEffecti
++#define alEffectiv recoil_alEffectiv
++#define alEffectf recoil_alEffectf
++#define alEffectfv recoil_alEffectfv
++#define alGetEffecti recoil_alGetEffecti
++#define alGetEffectiv recoil_alGetEffectiv
++#define alGetEffectf recoil_alGetEffectf
++#define alGetEffectfv recoil_alGetEffectfv
++#define alGenFilters recoil_alGenFilters
++#define alDeleteFilters recoil_alDeleteFilters
++#define alIsFilter recoil_alIsFilter
++#define alFilteri recoil_alFilteri
++#define alFilteriv recoil_alFilteriv
++#define alFilterf recoil_alFilterf
++#define alFilterfv recoil_alFilterfv
++#define alGetFilteri recoil_alGetFilteri
++#define alGetFilteriv recoil_alGetFilteriv
++#define alGetFilterf recoil_alGetFilterf
++#define alGetFilterfv recoil_alGetFilterfv
++#define alGenAuxiliaryEffectSlots recoil_alGenAuxiliaryEffectSlots
++#define alDeleteAuxiliaryEffectSlots recoil_alDeleteAuxiliaryEffectSlots
++#define alIsAuxiliaryEffectSlot recoil_alIsAuxiliaryEffectSlot
++#define alAuxiliaryEffectSloti recoil_alAuxiliaryEffectSloti
++#define alAuxiliaryEffectSlotiv recoil_alAuxiliaryEffectSlotiv
++#define alAuxiliaryEffectSlotf recoil_alAuxiliaryEffectSlotf
++#define alAuxiliaryEffectSlotfv recoil_alAuxiliaryEffectSlotfv
++#define alGetAuxiliaryEffectSloti recoil_alGetAuxiliaryEffectSloti
++#define alGetAuxiliaryEffectSlotiv recoil_alGetAuxiliaryEffectSlotiv
++#define alGetAuxiliaryEffectSlotf recoil_alGetAuxiliaryEffectSlotf
++#define alGetAuxiliaryEffectSlotfv recoil_alGetAuxiliaryEffectSlotfv
++
+ //! EFX Function Pointers
+ extern LPALGENEFFECTS alGenEffects;
+ extern LPALDELETEEFFECTS alDeleteEffects;

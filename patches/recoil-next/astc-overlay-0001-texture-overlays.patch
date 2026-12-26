@@ -1,0 +1,411 @@
+diff --git a/rts/Game/PreGame.cpp b/rts/Game/PreGame.cpp
+index af36498..fdc7b9f 100644
+--- a/rts/Game/PreGame.cpp
++++ b/rts/Game/PreGame.cpp
+@@ -3,6 +3,7 @@
+ #include <cinttypes>
+ #include <cfloat>
+ #include <functional>
++#include <sstream>
+ 
+ #include <SDL_keycode.h>
+ 
+@@ -42,6 +43,11 @@
+ #include "System/FileSystem/ArchiveScanner.h"
+ #include "System/FileSystem/FileSystem.h"
+ #include "System/FileSystem/VFSHandler.h"
++#include "System/StringUtil.h"
++#include "System/Sync/SHA512.hpp"
++#ifndef HEADLESS
++#include "Rendering/GL/myGL.h"
++#endif
+ #include "System/LoadSave/DemoRecorder.h"
+ #include "System/LoadSave/DemoReader.h"
+ #include "System/LoadSave/LoadSaveHandler.h"
+@@ -62,6 +68,7 @@
+ 
+ CONFIG(bool, DemoFromDemo).defaultValue(false).description("Enable recording a demo while playing back a demo.");
+ CONFIG(bool, LoadBadSaves).defaultValue(false);
++CONFIG(std::string, ArchiveOverlays).defaultValue("").description("Unsynced archive overlays (BAR Mobile cross-play), a space separated list of tags. For each tag and each archive the game and the map load, an archive named \"<name> <tag>\", when present, serves its DDS files in place of the same paths and, on the game, its LuaUI, LuaIntro and cursor files as if the game held them. Overlays are mounted after the join checksums and are never part of them. Empty turns overlays off; phones use \"ASTC Touch\".");
+ 
+ static char mapChecksumMsgBuf[1024] = {0};
+ static char modChecksumMsgBuf[1024] = {0};
+@@ -274,6 +281,66 @@ void CPreGame::AddModArchivesToVFS(const CGameSetup* setup)
+ 	modFileName = archiveScanner->ArchiveFromName(setup->modName);
+ }
+ 
++// Archive overlays: unsynced only, mounted after the archives are checksummed.
++// Each overlay names its base archive by name ("<base> <tag>") and, when its
++// modinfo.lua has overlayChecksum, by the base's own checksum too, so an overlay
++// made for another build of a map or game is left off.
++static void AddArchiveOverlays(const CGameSetup* setup)
++{
++#ifndef HEADLESS
++	std::vector<std::string> tags;
++	{
++		std::istringstream words(configHandler->GetString("ArchiveOverlays"));
++		for (std::string w; words >> w; ) {
++			tags.push_back(w);
++		}
++	}
++
++	if (tags.empty())
++		return;
++
++	// the textures are ASTC; a GL without it would draw them wrong
++	const bool haveASTC = GLAD_GL_KHR_texture_compression_astc_ldr;
++
++	if (!haveASTC)
++		LOG_L(L_WARNING, "[PreGame::%s] GL has no ASTC, texture overlays (tag ASTC) left off", __func__);
++
++	for (const std::string& tag: tags) {
++	if (tag == "ASTC" && !haveASTC)
++		continue;
++
++	for (const std::string& root: {setup->mapName, setup->modName}) {
++		for (const std::string& baseName: archiveScanner->GetAllArchivesUsedBy(root)) {
++			const std::string overlayName = baseName + " " + tag;
++			const std::string overlayFile = archiveScanner->ArchiveFromName(overlayName);
++
++			if (overlayFile == overlayName)
++				continue;
++
++			std::string want;
++			for (const auto& item: archiveScanner->GetArchiveData(overlayName).GetInfo()) {
++				if (StringToLower(item.first) == "overlaychecksum")
++					want = StringToLower(item.second.GetValueAsString());
++			}
++
++			if (!want.empty()) {
++				const std::string baseFile = archiveScanner->ArchiveFromName(baseName);
++				const std::string have = sha512::dump_digest(archiveScanner->GetArchiveSingleChecksumBytes(archiveScanner->GetArchivePath(baseFile) + baseFile));
++
++				if (have != want) {
++					LOG_L(L_WARNING, "[PreGame::%s] overlay \"%s\" is for another build of \"%s\" (made for %.16s, have %.16s), left off", __func__, overlayName.c_str(), baseName.c_str(), want.c_str(), have.c_str());
++					continue;
++				}
++			}
++
++			// UI files only from an overlay on the game itself (plain BAR), never on a dependency
++			vfsHandler->AddOverlayArchive(overlayName, baseName, baseName == setup->modName);
++		}
++	}
++	}
++#endif
++}
++
+ void CPreGame::StartServer(const std::string& setupscript)
+ {
+ 	assert(gameServer == nullptr);
+@@ -656,6 +723,9 @@ void CPreGame::GameDataReceived(std::shared_ptr<const netcode::RawPacket> packet
+ 		std::snprintf(modChecksumMsgBuf, sizeof(modChecksumMsgBuf), "[PreGame::%s][mod-checksums]\n\tserver=%s\n\tclient=%s", __func__, gdModChecksumHex.data(), asModChecksumHex.data());
+ 	}
+ 
++	// after the checksums: overlays are not part of them
++	AddArchiveOverlays(gameSetup);
++
+ 	// script.txt allows to disable demo file recording (host only, used for menu)
+ 	if (clientSetup->isHost && !gameSetup->recordDemo)
+ 		wantDemo = false;
+diff --git a/rts/Map/SMF/SMFReadMap.cpp b/rts/Map/SMF/SMFReadMap.cpp
+index 436e7e2..2296e6a 100644
+--- a/rts/Map/SMF/SMFReadMap.cpp
++++ b/rts/Map/SMF/SMFReadMap.cpp
+@@ -30,6 +30,8 @@
+ #include "System/EventHandler.h"
+ #include "System/Exceptions.h"
+ #include "System/FileSystem/FileHandler.h"
++#include "System/FileSystem/VFSHandler.h"
++#include "System/Log/ILog.h"
+ #include "System/Threading/ThreadPool.h"
+ #include "System/SpringMath.h"
+ #include "System/SafeUtil.h"
+@@ -158,6 +160,67 @@ void CSMFReadMap::LoadHeightMap()
+ }
+ 
+ 
++// The SMF minimap is DXT1 by format. An ASTC map overlay (PreGame, ArchiveOverlays)
++// may carry it as ASTC 4x4 (an AS44 DDS from ddsastc, not flipped, like the SMF's).
++bool CSMFReadMap::LoadOverlayMinimap()
++{
++#ifdef HEADLESS
++	return false;
++#else
++	std::vector<std::uint8_t> buf;
++
++	if (!vfsHandler->LoadOverlayExtra("astc-overlay/minimap.dds", buf))
++		return false;
++	if (buf.size() < 128 || std::memcmp(&buf[0], "DDS ", 4) != 0 || std::memcmp(&buf[84], "AS44", 4) != 0)
++		return false;
++
++	uint32_t hdr[3];
++	std::memcpy(hdr, &buf[12], sizeof(hdr)); // height, width, pitch
++	uint32_t levels = 0;
++	std::memcpy(&levels, &buf[28], sizeof(levels));
++
++	const uint32_t ysize = hdr[0];
++	const uint32_t xsize = hdr[1];
++
++	if (xsize == 0 || ysize == 0)
++		return false;
++
++	levels = std::max(levels, 1u);
++
++	GLuint texID = 0;
++	glGenTextures(1, &texID);
++	glBindTexture(GL_TEXTURE_2D, texID);
++	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
++	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, (levels > 1)? GL_LINEAR_MIPMAP_LINEAR: GL_LINEAR);
++
++	size_t offset = 128;
++	uint32_t level = 0;
++
++	for (; level < levels; level++) {
++		const uint32_t w = std::max(xsize >> level, 1u);
++		const uint32_t h = std::max(ysize >> level, 1u);
++		const size_t size = ((w + 3) / 4) * ((h + 3) / 4) * 16;
++
++		if (offset + size > buf.size())
++			break;
++
++		glCompressedTexImage2D(GL_TEXTURE_2D, level, GL_COMPRESSED_RGBA_ASTC_4x4_KHR, w, h, 0, size, &buf[offset]);
++		offset += size;
++	}
++
++	if (level == 0) {
++		glDeleteTextures(1, &texID);
++		return false;
++	}
++
++	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, level - 1);
++	minimapTex.SetRawTexID(texID);
++	minimapTex.SetRawSize(int2(xsize, ysize));
++	LOG("[SMFReadMap::%s] minimap from the texture overlay, ASTC %ux%u, %u levels", __func__, xsize, ysize, level);
++	return true;
++#endif
++}
++
+ void CSMFReadMap::LoadMinimap()
+ {
+ 	RECOIL_DETAILED_TRACY_ZONE;
+@@ -169,6 +232,9 @@ void CSMFReadMap::LoadMinimap()
+ 		return;
+ 	}
+ 
++	if (LoadOverlayMinimap())
++		return;
++
+ 	// the minimap is a static texture
+ 	std::vector<unsigned char> minimapTexBuf(MINIMAP_SIZE, 0);
+ 	mapFile.ReadMinimap(&minimapTexBuf[0]);
+diff --git a/rts/Map/SMF/SMFReadMap.h b/rts/Map/SMF/SMFReadMap.h
+index a241394..786a18f 100644
+--- a/rts/Map/SMF/SMFReadMap.h
++++ b/rts/Map/SMF/SMFReadMap.h
+@@ -159,6 +159,7 @@ private:
+ 	void ParseHeader();
+ 	void LoadHeightMap();
+ 	void LoadMinimap();
++	bool LoadOverlayMinimap();
+ 	void CreateSpecularTex();
+ 	void CreateSplatDetailTextures();
+ 	void CreateGrassTex();
+diff --git a/rts/System/FileSystem/VFSHandler.cpp b/rts/System/FileSystem/VFSHandler.cpp
+index 5c138bf..ea6713f 100644
+--- a/rts/System/FileSystem/VFSHandler.cpp
++++ b/rts/System/FileSystem/VFSHandler.cpp
+@@ -294,6 +294,8 @@ void CVFSHandler::DeleteArchives()
+ 	for (int section = Section::TempMod; section <= Section::TempMenu; section++) {
+ 		DeleteArchives(Section(section));
+ 	}
++
++	DeleteOverlays();
+ }
+ 
+ void CVFSHandler::DeleteArchives(Section section)
+@@ -360,6 +362,9 @@ void CVFSHandler::UnMapArchives(bool reload)
+ 		archives[Section::Mod ].clear();
+ 		archives[Section::Map ].clear();
+ 		archives[Section::Menu].clear();
++
++		// no file entry points into an overlay any more
++		DeleteOverlays();
+ 	} else {
+ 		std::swap(files[Section::Mod ], files[Section::TempMod ]);
+ 		std::swap(files[Section::Map ], files[Section::TempMap ]);
+@@ -403,6 +408,129 @@ void CVFSHandler::SwapArchiveSections(Section src, Section dst)
+ 
+ 
+ 
++int CVFSHandler::AddOverlayArchive(const std::string& overlayName, const std::string& baseName, bool withUI)
++{
++	std::lock_guard<decltype(vfsMutex)> lck(vfsMutex);
++
++	const std::string& basePath = GetArchivePath(baseName);
++	const std::string& overlayPath = GetArchivePath(overlayName);
++
++	if (basePath.empty() || overlayPath.empty())
++		return 0;
++
++	const Section section = GetArchiveSection(baseName);
++
++	if (section >= Section::Count)
++		return 0;
++
++	const auto baseIter = archives[section].find(basePath);
++
++	if (baseIter == archives[section].end() || baseIter->second == nullptr)
++		return 0;
++
++	const IArchive* base = baseIter->second;
++	IArchive* ar = archiveLoader.OpenArchive(overlayPath);
++
++	if (ar == nullptr) {
++		LOG_L(L_ERROR, "[%s::%s] failed to open overlay '%s' (path '%s')", vfsName, __func__, overlayName.c_str(), overlayPath.c_str());
++		return 0;
++	}
++
++	auto& vect = files[section];
++	const auto pred = [](const FileEntry& a, const FileEntry& b) { return (a.first < b.first); };
++
++	int replaced = 0;
++	int added = 0;
++	int extras = 0;
++	int kept = 0;
++
++	std::vector<FileEntry> newEntries;
++
++	for (unsigned fid = 0; fid != ar->NumFiles(); ++fid) {
++		const std::string name = StringToLower(ar->FileName(fid));
++
++		// LuaUI, LuaIntro and cursors run unsynced only. In an overlay on the game they
++		// replace or add files as if the game archive held them, so the game's widget
++		// handler loads them from VFS.ZIP like its own widgets.
++		if (withUI && section == Section::Mod && (name.rfind("luaui/", 0) == 0 || name.rfind("luaintro/", 0) == 0 || name.rfind("anims/", 0) == 0)) {
++			const auto iter = std::lower_bound(vect.begin(), vect.end(), FileEntry{name, FileData{}}, pred);
++			const FileData data = {ar, static_cast<int>(ar->FileSize(fid))};
++
++			if (iter != vect.end() && iter->first == name) {
++				iter->second = data;
++				replaced++;
++			} else {
++				newEntries.emplace_back(name, data);
++				added++;
++			}
++			continue;
++		}
++
++		// otherwise textures only: an overlay can never change Lua, defs or anything else the simulation reads
++		if (FileSystem::GetExtensionLowerCase(name) != "dds")
++			continue;
++
++		const auto iter = std::lower_bound(vect.begin(), vect.end(), FileEntry{name, FileData{}}, pred);
++
++		if (iter == vect.end() || iter->first != name) {
++			overlayExtras[name] = ar;
++			extras++;
++			continue;
++		}
++
++		// another archive (the game, a mutator) already serves this path; leave it
++		if (iter->second.ar != base) {
++			kept++;
++			continue;
++		}
++
++		iter->second = FileData{ar, static_cast<int>(ar->FileSize(fid))};
++		replaced++;
++	}
++
++	if (!newEntries.empty()) {
++		for (FileEntry& e: newEntries) {
++			vect.emplace_back(std::move(e));
++		}
++		std::stable_sort(vect.begin(), vect.end(), pred);
++	}
++
++	if ((replaced + added + extras) == 0) {
++		delete ar;
++	} else {
++		overlays.push_back(ar);
++	}
++
++	LOG_L(L_INFO, "[%s::%s] overlay \"%s\" on \"%s\" (section %d): %d replaced, %d added, %d extra, %d left to other archives", vfsName, __func__, overlayName.c_str(), baseName.c_str(), section, replaced, added, extras, kept);
++	return (replaced + added);
++}
++
++bool CVFSHandler::LoadOverlayExtra(const std::string& filePath, std::vector<std::uint8_t>& buffer)
++{
++	std::lock_guard<decltype(vfsMutex)> lck(vfsMutex);
++
++	const std::string& normalizedPath = GetNormalizedPath(filePath);
++	const auto iter = overlayExtras.find(normalizedPath);
++
++	if (iter == overlayExtras.end())
++		return false;
++
++	return (iter->second->GetFile(normalizedPath, buffer));
++}
++
++void CVFSHandler::DeleteOverlays()
++{
++	std::lock_guard<decltype(vfsMutex)> lck(vfsMutex);
++
++	for (IArchive* ar: overlays) {
++		delete ar;
++	}
++
++	overlays.clear();
++	overlayExtras.clear();
++}
++
++
+ std::string CVFSHandler::GetNormalizedPath(const std::string& rawPath)
+ {
+ 	return FileSystem::GetNormalizedPath(StringToLower(rawPath));
+diff --git a/rts/System/FileSystem/VFSHandler.h b/rts/System/FileSystem/VFSHandler.h
+index 56252a4..e951cce 100644
+--- a/rts/System/FileSystem/VFSHandler.h
++++ b/rts/System/FileSystem/VFSHandler.h
+@@ -158,6 +158,25 @@ public:
+ 	void ReMapArchives(bool reload = false);
+ 	void SwapArchiveSections(Section src, Section dst);
+ 
++	/**
++	 * Archive overlay (unsynced; BAR Mobile cross-play): files of overlayName are
++	 * served in place of the same paths of baseName, which must be loaded.
++	 * - DDS files: a path is replaced only while its entry still comes from
++	 *   baseName; DDS files the base lacks are kept apart, for LoadOverlayExtra.
++	 * - With withUI (the overlay is on the game itself, not on a dependency),
++	 *   files under luaui/, luaintro/ and anims/
++	 *   (unsynced UI) replace or are added to the game's files, so they load as if
++	 *   the game archive held them.
++	 * - Anything else is ignored: an overlay can never shadow defs, gadgets or any
++	 *   file the simulation reads.
++	 * Overlays are not in any section's archive list, so they are never hashed and
++	 * never part of a checksum.
++	 * @return the number of files replaced or added
++	 */
++	int AddOverlayArchive(const std::string& overlayName, const std::string& baseName, bool withUI);
++	/// an overlay file that has no counterpart in its base archive
++	bool LoadOverlayExtra(const std::string& filePath, std::vector<std::uint8_t>& buffer);
++
+ private:
+ 	struct FileData {
+ 		IArchive* ar;
+@@ -167,11 +186,15 @@ private:
+ 
+ 	std::string GetNormalizedPath(const std::string& rawPath);
+ 	FileData GetFileData(const std::string& normalizedFilePath, Section section) const;
++	void DeleteOverlays();
+ 
+ private:
+ 	std::array<std::vector<FileEntry>, Section::Count> files;
+ 	std::array<spring::unordered_map<std::string, IArchive*>, Section::Count> archives;
+ 
++	std::vector<IArchive*> overlays;
++	spring::unordered_map<std::string, IArchive*> overlayExtras;
++
+ 	const char* vfsName = "";
+ 
+ 	bool insertAllowed = true;

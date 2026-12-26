@@ -1,0 +1,153 @@
+diff --git a/rts/Lua/LuaVAOImpl.cpp b/rts/Lua/LuaVAOImpl.cpp
+index e855556..e811615 100644
+--- a/rts/Lua/LuaVAOImpl.cpp
++++ b/rts/Lua/LuaVAOImpl.cpp
+@@ -164,6 +164,54 @@ const SIndexAndCount LuaVAOImpl::GetDrawIndicesImpl(const TObj* obj)
+ 	return SIndexAndCount(model->indxStart, model->indxCount);
+ }
+ 
++// mem-0017: with ModelsToGPUOnFirstDraw a model nothing has drawn yet has an empty index
++// range when a Lua VAO adds it (GetDrawIndicesImpl asks for the upload). BAR's GL4 shape
++// widgets add a def once and keep the command, so without this the pregame commander
++// and queued buildings of a type not built yet never draw. The range is filled in at
++// Submit once the model is in the GPU buffers.
++template<typename TObj>
++void LuaVAOImpl::AddSubmitModel(const TObj* obj)
++{
++	const SDrawElementsIndirectCommand& cmd = submitCmds.back();
++	const S3DModel* model = (cmd.indexCount == 0 && obj != nullptr) ? obj->model : nullptr;
++	if (model == nullptr && submitModels.empty())
++		return;
++	if (submitModels.empty())
++		submitModels.resize(submitCmds.size() - 1, nullptr);
++	submitModels.push_back(model);
++	numPendingCmds += (model != nullptr);
++}
++
++// mem-0017: with ModelsToGPUOnFirstDraw the model index buffer is empty until something
++// is drawn (the pregame before any unit exists). DrawCheck would then refuse the
++// submission with "Non-positive number of draw elements 0", BAR's DrawUnitShape GL4
++// widget errors out and is removed, and with it every ghost and queued build drawn
++// through it. The commands go in with an empty range instead and are filled in later.
++bool LuaVAOImpl::ModelIndicesEmpty()
++{
++	if (!indxLuaVBO || !S3DModelVAO::IsValid() || !S3DModelVAO::GetInstance().LazyGPU())
++		return false;
++	indxLuaVBO->UpdateModelsVBOElementCount();
++	return (indxLuaVBO->elementsCount == 0);
++}
++
++void LuaVAOImpl::PatchPendingCmds()
++{
++	if (numPendingCmds == 0)
++		return;
++	for (size_t i = 0; i < submitModels.size(); ++i) {
++		const S3DModel* model = submitModels[i];
++		if (model == nullptr || model->indxCount == 0)
++			continue;
++		submitCmds[i].indexCount = model->indxCount;
++		submitCmds[i].firstIndex = model->indxStart;
++		submitModels[i] = nullptr;
++		--numPendingCmds;
++	}
++	if (numPendingCmds == 0)
++		submitModels.clear();
++}
++
+ template<typename TObj>
+ int LuaVAOImpl::AddObjectsToSubmissionImpl(int id)
+ {
+@@ -175,8 +223,12 @@ int LuaVAOImpl::AddObjectsToSubmissionImpl(int id)
+ 		std::nullopt
+ 	};
+ 
+-	DrawCheck(GL_TRIANGLES, inputs, true);
++	if (ModelIndicesEmpty()) // mem-0017: no draw check, only the VAO it would make
++		CondInitVAO();
++	else
++		DrawCheck(GL_TRIANGLES, inputs, true);
+ 	submitCmds.emplace_back(DrawObjectGetCmdImpl<TObj>(id));
++	AddSubmitModel<TObj>(LuaUtils::SolIdToObject<TObj>(id, __func__)); // mem-0017
+ 
+ 	return submitCmds.size() - 1;
+ }
+@@ -194,7 +246,10 @@ int LuaVAOImpl::AddObjectsToSubmissionImpl(const sol::stack_table& ids)
+ 		std::nullopt
+ 	};
+ 
+-	DrawCheck(GL_TRIANGLES, inputs, true);
++	if (ModelIndicesEmpty()) // mem-0017: no draw check, only the VAO it would make
++		CondInitVAO();
++	else
++		DrawCheck(GL_TRIANGLES, inputs, true);
+ 
+ 	constexpr auto defaultValue = static_cast<lua_Number>(0);
+ 	for (std::size_t i = 0u; i < idsSize; ++i) {
+@@ -202,6 +257,7 @@ int LuaVAOImpl::AddObjectsToSubmissionImpl(const sol::stack_table& ids)
+ 		int id = spring::SafeCast<int, lua_Number>(idLua);
+ 
+ 		submitCmds.emplace_back(DrawObjectGetCmdImpl<TObj>(id));
++		AddSubmitModel<TObj>(LuaUtils::SolIdToObject<TObj>(id, __func__)); // mem-0017
+ 	}
+ 
+ 	return submitCmds.size() - idsSize;
+@@ -486,6 +542,8 @@ void LuaVAOImpl::ClearSubmission()
+ {
+ 	baseInstance = 0u;
+ 	submitCmds.clear();
++	submitModels.clear(); // mem-0017
++	numPendingCmds = 0;
+ }
+ 
+ 
+@@ -544,6 +602,15 @@ void LuaVAOImpl::RemoveFromSubmission(int idx)
+ 
+ 	// swap-remove; every remaining command already satisfies baseInstance == index,
+ 	// so only the moved command needs its baseInstance fixed up
++	// mem-0017: the pending models move with their commands
++	if (!submitModels.empty()) {
++		numPendingCmds -= (submitModels[idx] != nullptr);
++		submitModels[idx] = submitModels.back();
++		submitModels.pop_back();
++		if (numPendingCmds == 0)
++			submitModels.clear();
++	}
++
+ 	if (idx != submitCmds.size() - 1) {
+ 		submitCmds[idx] = submitCmds.back();
+ 		submitCmds[idx].baseInstance = static_cast<uint32_t>(idx);
+@@ -561,6 +628,12 @@ void LuaVAOImpl::RemoveFromSubmission(int idx)
+  */
+ void LuaVAOImpl::Submit()
+ {
++	// mem-0017: nothing in the model buffers yet (no storage behind the index buffer):
++	// every command is empty, and drawing from it crashes zink
++	if (numPendingCmds > 0 && ModelIndicesEmpty())
++		return;
++	PatchPendingCmds();
++
+ 	vao->Bind();
+ 	glMultiDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT, submitCmds.data(), submitCmds.size(), sizeof(SDrawElementsIndirectCommand));
+ 	vao->Unbind();
+diff --git a/rts/Lua/LuaVAOImpl.h b/rts/Lua/LuaVAOImpl.h
+index 39cb050..9344a62 100644
+--- a/rts/Lua/LuaVAOImpl.h
++++ b/rts/Lua/LuaVAOImpl.h
+@@ -97,6 +97,16 @@ private:
+ 
+ 	uint32_t baseInstance;
+ 	std::vector<SDrawElementsIndirectCommand> submitCmds;
++
++	// mem-0017: per command, the model whose index range was not in the GPU buffers yet
++	// when the command was added (ModelsToGPUOnFirstDraw), else nullptr. Empty while no
++	// command waits, else as long as submitCmds. Submit fills the ranges in.
++	std::vector<const S3DModel*> submitModels;
++	uint32_t numPendingCmds = 0;
++	template <typename TObj>
++	void AddSubmitModel(const TObj* obj);
++	void PatchPendingCmds();
++	bool ModelIndicesEmpty();
+ };
+ 
+ #endif //LUA_VAO_IMPL_H
+\ No newline at end of file
