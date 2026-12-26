@@ -8,6 +8,9 @@
 # then pulls app.log, infolog.txt and the start script into
 # ~/build/bar/ios/offline/runs/NAME/ and stops the app.
 # SIM_DEVICE (default bar-offline) and APP_OUT as for sim.sh.
+# EXTRA_WIDGETS: more widget files for the write dir. BG="AT:FOR ...": at AT s after
+# launch send the app to the background for FOR s (opens Settings, then brings the
+# app back), as live-test.sh does.
 set -eu
 NAME=${1:?usage: offline-run.sh NAME SECONDS [APP ARGS...]} SECS=${2:?seconds}; shift 2
 export SIM_DEVICE=${SIM_DEVICE:-bar-offline}
@@ -20,13 +23,24 @@ mkdir -p "$OUT"
 W="$("$HERE/sim.sh" container)/Library/Application Support/bar"
 mkdir -p "$W/LuaUI/Widgets"
 cp "${PROBE:-$HERE/../../../widgets/tests/offline_probe.lua}" "$W/LuaUI/Widgets/offline_probe.lua"
+for w in ${EXTRA_WIDGETS:-}; do cp "$w" "$W/LuaUI/Widgets/"; done
 : > "$W/app.log"
 SIM_STDERR=$OUT/stderr.txt "$HERE/sim.sh" launch -BarAutoJoin YES -BarAskNotifications NO \
   -BarName offline -BarNameConfirmed YES -BarSkirmish YES "$@" > "$OUT/launch.txt"
 start=$(date +%s) next=0
+read -ra BGS <<< "${BG:-}"
+bgback=
 while :; do
   t=$(( $(date +%s) - start ))
   [ $t -ge "$SECS" ] && break
+  if [ -n "$bgback" ] && [ $t -ge "$bgback" ]; then
+    xcrun simctl launch "$SIM_DEVICE" com.example.bar > /dev/null   # running already: brings it back
+    echo "foreground at $t s"; bgback=
+  elif [ -z "$bgback" ] && [ ${#BGS[@]} -gt 0 ] && [ $t -ge "${BGS[0]%%:*}" ]; then
+    xcrun simctl launch "$SIM_DEVICE" com.apple.Preferences > /dev/null
+    bgback=$(( t + ${BGS[0]##*:} )); BGS=("${BGS[@]:1}")
+    echo "background at $t s until $bgback s"
+  fi
   if [ $t -ge $next ]; then
     xcrun simctl io "$SIM_DEVICE" screenshot "$OUT/shot-$(printf %04d $t).png" > /dev/null 2>&1 || true
     next=$(( next + ${SHOT_EVERY:-120} ))

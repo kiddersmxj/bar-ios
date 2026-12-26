@@ -116,7 +116,8 @@ struct EngineLaunch {
         """
     }
 
-    func prepare(safeArea insets: UIEdgeInsets) throws -> [String] {
+    /// The engine's arguments, and whether the game is offline (the phone hosts it).
+    func prepare(safeArea insets: UIEdgeInsets) throws -> (args: [String], offline: Bool) {
         let fm = FileManager.default
         try fm.createDirectory(at: AppPaths.writeDir, withIntermediateDirectories: true)
         try startScript.write(to: AppPaths.startScript, atomically: true, encoding: .utf8)
@@ -163,7 +164,8 @@ struct EngineLaunch {
         if let demo = UserDefaults.standard.string(forKey: "BarDemo"), !demo.isEmpty {
             let path = demo.hasPrefix("/") ? demo : AppPaths.writeDir.appendingPathComponent(demo).path
             AppLog.write("demo playback: \(path)")
-            return [Engines.linked.name, "--write-dir", AppPaths.writeDir.path, path]
+            AwayPause.remove()
+            return ([Engines.linked.name, "--write-dir", AppPaths.writeDir.path, path], false)
         }
         // An offline game (docs/offline.md): the engine hosts it and runs BARb itself.
         if let s = skirmish ?? Skirmish.fromLaunchArguments(playerName: playerName) {
@@ -171,9 +173,12 @@ struct EngineLaunch {
             try s.startScript.write(to: url, atomically: true, encoding: .utf8)
             AppLog.write("skirmish: \(s.game) on \(s.map), \(s.side) against BARb \(s.aiProfile) \(s.aiSide)"
                          + (s.allyAI ? ", BARb ally" : "") + (s.watch ? ", watching BARb against BARb" : ""))
-            return [Engines.linked.name, "--write-dir", AppPaths.writeDir.path, url.path]
+            // Away from the app pauses it (GameSession.swift, docs/offline.md).
+            try AwayPause.install()
+            return ([Engines.linked.name, "--write-dir", AppPaths.writeDir.path, url.path], true)
         }
-        return [Engines.linked.name, "--write-dir", AppPaths.writeDir.path, AppPaths.startScript.path]
+        AwayPause.remove()
+        return ([Engines.linked.name, "--write-dir", AppPaths.writeDir.path, AppPaths.startScript.path], false)
     }
 }
 
@@ -188,12 +193,15 @@ final class EngineHost {
     /// Games started since the app opened.
     private(set) var runs = 0
     private(set) var exitCode: Int32?
+    /// The running (or last) game is offline: the engine hosts it.
+    private(set) var offline = false
 
     func start(_ launch: EngineLaunch, layer: CAMetalLayer?, safeArea: UIEdgeInsets,
                onExit: @escaping (Int32) -> Void) throws {
         precondition(Thread.isMainThread)
         guard !running else { throw EngineError.running }
-        let args = try launch.prepare(safeArea: safeArea)
+        let (args, offline) = try launch.prepare(safeArea: safeArea)
+        self.offline = offline
         running = true
         runs += 1
         exitCode = nil

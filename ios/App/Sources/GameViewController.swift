@@ -166,7 +166,7 @@ final class GameViewController: ShellViewController {
                                         safeArea: view.safeAreaInsets) {
                 [weak self] code in self?.engineExited(code)
             }
-            GameSession.shared.gameStarted()
+            GameSession.shared.gameStarted(offline: EngineHost.shared.offline)
             // An offline game belongs to no room, even when the player sits in one.
             lobbyBattle = LobbyRootViewController.debugJoin || launch.skirmish != nil ? nil : LobbyApp.shared.battle?.id
         } catch {

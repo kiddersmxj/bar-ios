@@ -5,11 +5,17 @@ import UserNotifications
 /// suspends a backgrounded app within seconds; a background task stretches that to
 /// about 30 s, and nothing stretches it further without an always-on background mode.
 /// Detail and measured behaviour: docs/ios.md, App lifecycle.
+///
+/// An offline game (the phone hosts it, docs/offline.md) pauses instead: no time
+/// limit, no warnings, no report on return. The Away Pause widget (Resources/
+/// away_pause.lua) sends BAR's pause when the app writes its signal file.
 final class GameSession {
     static let shared = GameSession()
 
     /// True from Join until the engine exits.
     private(set) var inGame = false
+    /// True for an offline game: away pauses it.
+    private(set) var offline = false
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
     private var leftAt: Date?
     private var expiredAt: Date?
@@ -19,8 +25,10 @@ final class GameSession {
     /// game screen uses it to word a lost connection ("You were away too long").
     private(set) var lastReturn: (away: Int, suspended: Bool, at: Date)?
 
-    func gameStarted() {
+    func gameStarted(offline: Bool) {
         inGame = true
+        self.offline = offline
+        AwayPause.signal(false)
         lastReturn = nil
         UIApplication.shared.isIdleTimerDisabled = true
     }
@@ -37,6 +45,7 @@ final class GameSession {
 
     func gameEnded() {
         inGame = false
+        AwayPause.signal(false)
         UIApplication.shared.isIdleTimerDisabled = false
         endBackgroundTask()
         UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
@@ -46,6 +55,9 @@ final class GameSession {
     /// engine thread keeps sending to the host while the player decides.
     func willResignActive() {
         guard inGame else { return }
+        // Offline: say "away" first. The engine's next loop turn runs the widget's
+        // Update (which sends the pause) before it waits for the window.
+        if offline { AwayPause.signal(true) }
         // Stop drawing now, while GPU work is still allowed: iOS ends an app that sends
         // GPU work from the background (on the iPhone 12, signal 9 two seconds after
         // leaving). The sim and the network go on. docs/ios.md, App lifecycle.
@@ -66,7 +78,8 @@ final class GameSession {
         leftAt = Date()
         expiredAt = nil
         let remaining = UIApplication.shared.backgroundTimeRemaining
-        AppLog.write("entered background during game, \(remaining > 1e6 ? "unlimited" : String(format: "%.0f s", remaining)) left")
+        AppLog.write("entered background during \(offline ? "offline " : "")game, \(remaining > 1e6 ? "unlimited" : String(format: "%.0f s", remaining)) left")
+        guard !offline else { return }
         warn(after: 1, "Your BAR game is still running",
              "Come back within about 30 seconds, or your game stops and the host can drop you.")
         warn(after: 20, "Last chance to return to BAR", "About 10 seconds left before iOS stops your game.")
@@ -78,6 +91,12 @@ final class GameSession {
         UNUserNotificationCenter.current().removeAllDeliveredNotifications()
         let away = awaySeconds()
         let suspended = expiredAt != nil
+        if offline {
+            // Paused while away: nothing was lost, nothing to say.
+            AppLog.write("back in foreground after \(away) s\(suspended ? ", was suspended" : ""), offline game paused")
+            leftAt = nil
+            return
+        }
         AppLog.write("back in foreground after \(away) s\(suspended ? ", was suspended" : "")")
         lastReturn = (away, suspended, Date())
         leftAt = nil
@@ -85,7 +104,11 @@ final class GameSession {
     }
 
     func didBecomeActive() {
-        if inGame { bar_display_visible(1) }
+        if inGame {
+            // Back: the widget logs it; the game stays paused until the player plays.
+            if offline { AwayPause.signal(false) }
+            bar_display_visible(1)
+        }
         endBackgroundTask()
     }
 
@@ -106,5 +129,44 @@ final class GameSession {
         let r = UNNotificationRequest(identifier: "away-\(Int(seconds))", content: c,
                                       trigger: UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false))
         UNUserNotificationCenter.current().add(r)
+    }
+}
+
+/// The app's side of the Away Pause widget (Resources/away_pause.lua; docs/offline.md,
+/// Pause on leaving).
+enum AwayPause {
+    private static var signalFile: URL { AppPaths.writeDir.appendingPathComponent("LuaUI/bar-app-away") }
+    private static var widgetFile: URL {
+        AppPaths.writeDir.appendingPathComponent("LuaUI/Widgets/away_pause.lua")
+    }
+
+    /// Before an offline game starts: the widget in the write dir, fresh from the bundle.
+    static func install() throws {
+        guard let bundled = Bundle.main.url(forResource: "away_pause", withExtension: "lua") else {
+            AppLog.write("away pause: no widget in the bundle")
+            return
+        }
+        let fm = FileManager.default
+        try fm.createDirectory(at: widgetFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? fm.removeItem(at: widgetFile)
+        try fm.copyItem(at: bundled, to: widgetFile)
+    }
+
+    /// Before an online game starts: no widget, so online play is as before.
+    static func remove() {
+        try? FileManager.default.removeItem(at: widgetFile)
+    }
+
+    /// The app is away (true) or back (false). Written before the engine stops drawing,
+    /// removed before it draws again.
+    static func signal(_ away: Bool) {
+        let fm = FileManager.default
+        if away {
+            if !fm.createFile(atPath: signalFile.path, contents: Data()) {
+                AppLog.write("away pause: could not write \(signalFile.lastPathComponent)")
+            }
+        } else if fm.fileExists(atPath: signalFile.path) {
+            try? fm.removeItem(at: signalFile)
+        }
     }
 }
