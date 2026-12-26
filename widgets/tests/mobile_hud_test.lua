@@ -9,6 +9,7 @@ function widget:GetInfo()
 end
 
 local results = { pass = 0, fail = 0 }
+local stepAt
 
 local function log(s)
 	Spring.Echo("[hudtest] " .. s)
@@ -138,7 +139,58 @@ local steps = {
 	{ 20, function()
 		shot("commander-2")
 	end },
-	{ 22, function()
+	-- 0.29: the share and conversion sliders as 44 pt steps in the metal and energy panels
+	{ 21, function()
+		Spring.SelectUnitArray({})
+		tap("metal", nil, 5)
+	end },
+	{ 21.5, function()
+		local cells = hud().infoSteps and hud().infoSteps() or {}
+		local share, small = 0, 0
+		for _, c in ipairs(cells) do
+			if c.kind == "share" then share = share + 1 end
+			if c.x1 - c.x0 < WG.barMobileUI.cell() - 1 then small = small + 1 end
+		end
+		check("metal panel: five share steps, each 44 pt", share == 5 and small == 0)
+		stepAt = nil
+		for _, c in ipairs(cells) do
+			if c.kind == "share" and c.value == 50 then stepAt = c end
+		end
+		if stepAt then
+			local vsx, vsy = Spring.GetViewGeometry()
+			Spring.SendCommands(string.format("touchsim tap %.4f %.4f", (stepAt.x0 + stepAt.x1) / 2 / vsx, (stepAt.y0 + stepAt.y1) / 2 / vsy))
+		end
+	end },
+	{ 22.2, function()
+		local _, _, _, _, _, share = Spring.GetTeamResources(Spring.GetMyTeamID(), "metal")
+		check("a tap on 50% sets the metal share level", share and math.abs(share - 0.5) < 0.01, tostring(share))
+		shot("ui029-metal-steps")
+	end },
+	{ 22.6, function()
+		tap("energy")
+	end },
+	{ 23, function()
+		local cells = hud().infoSteps and hud().infoSteps() or {}
+		local conv, share = {}, 0
+		for _, c in ipairs(cells) do
+			if c.kind == "convert" then conv[c.value] = c end
+			if c.kind == "share" then share = share + 1 end
+		end
+		check("energy panel: share and conversion steps", share == 5 and conv[12] and conv[88] and true or false)
+		local vsx, vsy = Spring.GetViewGeometry()
+		local a, b = conv[30], conv[88]
+		if a and b then
+			-- a drag along the row moves step by step, from 30 to 88
+			Spring.SendCommands(string.format("touchsim dragto %.4f %.4f %.4f %.4f", (a.x0 + a.x1) / 2 / vsx,
+				(a.y0 + a.y1) / 2 / vsy, (b.x0 + b.x1) / 2 / vsx, (b.y0 + b.y1) / 2 / vsy))
+		end
+	end },
+	{ 24.5, function()
+		local mm = Spring.GetTeamRulesParam(Spring.GetMyTeamID(), "mmLevel")
+		check("a drag along the conversion steps sets 88%", mm and math.abs(mm - 0.88) < 0.006, tostring(mm))
+		shot("ui029-energy-steps")
+	end },
+	{ 25, function()
 		log(string.format("result %d pass %d fail", results.pass, results.fail))
 		Spring.SendCommands("QuitForce")
 	end },

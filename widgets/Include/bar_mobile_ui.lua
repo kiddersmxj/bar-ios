@@ -76,7 +76,8 @@
 --   ui.button(x0, y0, x1, y1, { label, labelColor, icon, iconAlpha, state, lights,
 --             fontSize, danger, count, corners })
 --     the label shrinks to fit the button's width (BAR Mobile 0.24; BAR's order menu fits
---     its cell text the same way), down to 7 pt
+--     its cell text the same way), down to 9 pt; past that it breaks onto two lines at a
+--     space (0.29). ui.fitLabel(label, widthPx, sizePt) -> sizePt, { line, ... }
 --     state: nil | "pressed" | "armed" (white, dark text) | "lit" (gold tint and glow)
 --            | "dim" (no target, faded) ; danger = stop red tint (Resign, Leave)
 --     icon: texture path, drawn over the top 60% when label is set, centred otherwise
@@ -503,6 +504,37 @@ function M.stateLights(x0, y0, x1, y1, count, on, colors)
 	end
 end
 
+-- A button label's size and lines (BAR Mobile 0.29): shrunk to fit the width as BAR's
+-- order menu fits its cell text, but never under 9 pt, which stays readable on the phone
+-- (docs/mobile-ui-design.md, Small fixes). A label still too wide at 9 pt breaks onto
+-- two lines at the space nearest its middle; one word stays on one line at 9 pt and may
+-- use the button's padding.
+M.MIN_LABEL_PT = 9
+function M.fitLabel(label, widthPx, sizePt)
+	local room = widthPx - 2 * M.pt(3)
+	local w = M.textWidth(label, sizePt, 2)
+	if w <= room or w <= 0 then
+		return sizePt, { label }
+	end
+	local fitted = sizePt * room / w
+	if fitted >= M.MIN_LABEL_PT then
+		return fitted, { label }
+	end
+	local best
+	local mid = #label / 2
+	for i in label:gmatch("() ") do
+		if not best or math.abs(i - mid) < math.abs(best - mid) then
+			best = i
+		end
+	end
+	if best then
+		local a, b = label:sub(1, best - 1), label:sub(best + 1)
+		local wl = max(M.textWidth(a, sizePt, 2), M.textWidth(b, sizePt, 2))
+		return max(M.MIN_LABEL_PT, min(sizePt, sizePt * room / wl)), { a, b }
+	end
+	return M.MIN_LABEL_PT, { label }
+end
+
 -- a button as gui_ordermenu.lua draws an order cell: thin light rim, dark body, gloss
 function M.button(x0, y0, x1, y1, opts)
 	opts = opts or {}
@@ -552,15 +584,15 @@ function M.button(x0, y0, x1, y1, opts)
 		elseif dim then
 			col = { col[1] * 0.5, col[2] * 0.5, col[3] * 0.5, 1 }
 		end
-		local size = opts.fontSize or 13
-		-- fit the width, as BAR's order menu fits its cell text
-		local room = (x1 - x0) - 2 * M.pt(3)
-		local w = M.textWidth(opts.label, size, 2)
-		if w > room and w > 0 then
-			size = max(7, size * room / w)
-		end
+		local size, lines = M.fitLabel(opts.label, x1 - x0, opts.fontSize or 13)
 		local ly = opts.icon and (y0 + h * (opts.lights and 0.3 or 0.2)) or (opts.lights and cy + h * 0.1 or cy)
-		M.text(opts.label, cx, ly, size, { font = 2, color = col, align = "c" })
+		if #lines == 1 then
+			M.text(lines[1], cx, ly, size, { font = 2, color = col, align = "c" })
+		else
+			local half = M.pt(size * 0.55)
+			M.text(lines[1], cx, ly + half, size, { font = 2, color = col, align = "c" })
+			M.text(lines[2], cx, ly - half, size, { font = 2, color = col, align = "c" })
+		end
 	end
 	if opts.count then
 		M.text(tostring(opts.count), x1 - M.pt(4), y0 + M.pt(9), 13, { font = 1, align = "r" })

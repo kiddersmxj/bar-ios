@@ -207,6 +207,18 @@ local function groundPoint(x, y)
 	end
 end
 
+-- a point clamped to the map's edge, on the ground there (BAR Mobile 0.29): a formation
+-- line started or drawn past the edge lays its points along the edge, where BAR's
+-- formation widget gave no order for a line whose first point was off the map
+local function onMap(wx, wy, wz)
+	local mx, mz = Game.mapSizeX or math.huge, Game.mapSizeZ or math.huge
+	local cx, cz = math.min(math.max(wx, 0), mx), math.min(math.max(wz, 0), mz)
+	if cx ~= wx or cz ~= wz then
+		return cx, Spring.GetGroundHeight(cx, cz) or wy, cz
+	end
+	return wx, wy, wz
+end
+
 -- a finger is wide: look for a unit under the point and a little around it
 local PROBES = { { 0, 0 }, { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }
 local function pickUnit(x, y, mineOnly)
@@ -436,7 +448,7 @@ local function drawStart(x, y)
 	elseif spec.shape == "point" then
 		drawn = { shape = "point", x = wx, y = wy, z = wz, held = held }
 	else
-		drawn = { shape = "line", points = { { wx, wy, wz } }, held = held }
+		drawn = { shape = "line", points = { { onMap(wx, wy, wz) } }, held = held }
 	end
 end
 
@@ -456,6 +468,7 @@ local function drawMove(x, y)
 	if drawn.shape == "circle" then
 		drawn.radius = math.sqrt((wx - drawn.x) ^ 2 + (wz - drawn.z) ^ 2)
 	elseif drawn.shape == "line" then
+		wx, wy, wz = onMap(wx, wy, wz)
 		local last = drawn.points[#drawn.points]
 		if (wx - last[1]) ^ 2 + (wz - last[3]) ^ 2 >= LINE_STEP * LINE_STEP then
 			drawn.points[#drawn.points + 1] = { wx, wy, wz }

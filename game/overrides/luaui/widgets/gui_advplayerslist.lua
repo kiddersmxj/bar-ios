@@ -4992,6 +4992,12 @@ function updateWidgetScale()
 	widgetPosX = vsx - (widgetWidth * widgetScale) - bgpadding - safe.right
 	widgetRight = vsx - bgpadding - safe.right
 	widgetPosY = bgpadding + safe.bottom
+	-- BAR Mobile 0.29: above the docked order row (one cell and its panel padding along
+	-- the bottom right, mobile_orders.lua), so the list never covers it
+	if WG.barMobileUI then
+		local cellPt = (Spring.GetConfigInt("TouchCellSize", 44) == 52) and 52 or 44
+		widgetPosY = widgetPosY + math.floor((cellPt + 11) * (safe.ppp or 1) + backgroundMargin * widgetScale + 0.5)
+	end
 	widgetTop = widgetPosY + widgetHeight + bgpadding
 end
 

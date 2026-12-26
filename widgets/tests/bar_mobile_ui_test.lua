@@ -168,5 +168,20 @@ check("banner by priority", ui.currentBanner()[1][1] == "Fight")
 ui.clearBanner("x")
 check("banner falls back", ui.currentBanner()[1][1] == "Idle")
 
+-- button labels never under 9 pt (BAR Mobile 0.29); widths here are the kit's estimate
+-- without a font, 0.55 of the size a letter, at 3 px per pt
+local cellPx = ui.cell()
+local sz, lines = ui.fitLabel("Stop", cellPx, 13)
+check("short label keeps its size", sz == 13 and #lines == 1)
+sz, lines = ui.fitLabel("Attack", cellPx, 13)
+check("label shrinks to fit, above 9 pt", sz < 13 and sz >= 9 and #lines == 1)
+sz, lines = ui.fitLabel("Clear Target", cellPx, 13)
+check("long label breaks onto two lines at 9 pt or more", #lines == 2 and lines[1] == "Clear"
+	and lines[2] == "Target" and sz >= 9)
+sz, lines = ui.fitLabel("Resurrection", cellPx, 13)
+check("one long word stays on one line at 9 pt", sz == 9 and #lines == 1)
+sz, lines = ui.fitLabel("Factory Guard Off", cellPx, 12)
+check("three words: split nearest the middle, 9 pt or more", #lines == 2 and sz >= 9)
+
 print(fails == 0 and "ALL PASS" or (fails .. " FAILED"))
 os.exit(fails == 0 and 0 or 1)

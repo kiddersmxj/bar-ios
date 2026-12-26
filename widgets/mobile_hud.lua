@@ -76,6 +76,7 @@ local vsx, vsy = Spring.GetViewGeometry()
 local appliedVersion = 0
 
 local playersOpen = false
+local closePlayers = false -- a map tap asked to fold the player list (closed in Update)
 local chatOpen = false
 local unread = 0
 local buildOpen = false
@@ -129,6 +130,19 @@ local function setPlayers(open)
 	if WG.music and WG.music.SetShowGui then
 		WG.music.SetShowGui(open)
 	end
+end
+
+-- BAR Mobile 0.29: the open player list (and the clock line and music bar standing on
+-- it) is where a tap keeps it open; a tap anywhere else on the map closes it, as a map
+-- tap closes the group panel (docs/mobile-ui-design.md, Small fixes)
+local function onPlayerList(x, y)
+	local api = WG.advplayerlist_api
+	local p = api and api.GetPosition and api.GetPosition()
+	if not p or not p[1] or p[1] <= p[3] then
+		return false
+	end
+	local top, left, bottom, right = p[1], p[2], p[3], p[4]
+	return x >= left and x <= right and y >= bottom and y <= top + ui.pt(48)
 end
 
 local function setChat(open)
@@ -383,6 +397,8 @@ local railActions = {
 local L = {} -- topbar blocks, minimap, rail cells, banner, menu
 local railShown = "" -- which rail cells are laid out (refreshRail)
 local info -- the top bar info panel: { block = "metal" | "energy" | "wind", untilT }
+local infoLayout, infoStepAt, applyStep -- the info panel's geometry and its step rows (0.29)
+local infoPressed -- the step cell a finger is on
 local menu -- nil when closed, else { page = "main" | "leave" | "resign" | "settings" }
 
 local function layout()
@@ -746,6 +762,43 @@ local function registerPanels()
 			railPressed = nil
 		end,
 	})
+	-- the metal and energy panel's share and conversion steps (BAR Mobile 0.29): a tap on
+	-- a 44 pt step sets it, a drag along the row moves step by step
+	ui.registerPanel({
+		name = "hud.info",
+		z = 10,
+		rect = function()
+			local g = info and infoLayout()
+			return g and g.rect or nil
+		end,
+		press = function(x, y)
+			if info then
+				info.untilT = now() + 8
+			end
+			infoPressed = infoStepAt(x, y)
+		end,
+		tap = function(x, y)
+			local c = infoStepAt(x, y)
+			if c then
+				ui.sound("click")
+				applyStep(c)
+			end
+		end,
+		drag = function(phase, x, y)
+			if phase == "cancel" then
+				return
+			end
+			local c = infoStepAt(x, y, true)
+			if c and not (infoPressed and infoPressed.kind == c.kind and infoPressed.value == c.value) then
+				infoPressed = c
+				applyStep(c)
+				ui.haptic("light")
+			end
+		end,
+		release = function()
+			infoPressed = nil
+		end,
+	})
 	ui.registerPanel({
 		name = "hud.menu",
 		z = 100,
@@ -1068,23 +1121,71 @@ local function infoRows(block)
 	}
 end
 
-local function drawInfo()
-	if not info then
+-- BAR's share and conversion sliders as rows of 44 pt steps (BAR Mobile 0.29; BAR drags
+-- a 2 mm knob along the resource bar): share above 0 to 100% as BAR's share slider, and
+-- the energy conversion level within BAR's 12 to 88%
+local SHARE_STEPS = { 0, 25, 50, 75, 100 }
+local CONVERT_STEPS = { 12, 30, 50, 70, 88 }
+
+local function convertLevel()
+	local v = Spring.GetTeamRulesParam(myTeam, "mmLevel")
+	return v and floor(v * 100 + 0.5) or nil
+end
+
+local function nearest(steps, v)
+	local best
+	for _, s in ipairs(steps) do
+		if not best or math.abs(s - v) < math.abs(best - v) then
+			best = s
+		end
+	end
+	return best
+end
+
+applyStep = function(c)
+	if Spring.GetSpectatingState() then
 		return
 	end
-	if now() > info.untilT then
-		info = nil
-		return
+	if c.kind == "share" then
+		Spring.SetShareLevel(c.block, c.value / 100)
+	else
+		Spring.SendLuaRulesMsg(string.format(string.char(137) .. "%i", c.value))
+		if WG.topbar and WG.topbar.updateTopBarEnergy then
+			WG.topbar.updateTopBarEnergy(c.value)
+		end
+	end
+	if info then
+		info.pending = info.pending or {}
+		info.pending[c.kind] = { value = c.value, t = now() }
+	end
+end
+
+-- the info panel's geometry: rect, text rows and step cells, in pixels
+infoLayout = function()
+	if not info then
+		return nil
 	end
 	local b = L.blocks and L.blocks[info.block]
 	if not b then
-		return
+		return nil
 	end
 	local title, rows, note = infoRows(info.block)
 	local pt = ui.pt
-	local size, lh, pad = 11, pt(15), pt(8)
+	local lh, pad, gap = pt(15), pt(8), ui.gap()
+	local cell = ui.cell()
+	local stepRows = {}
+	if info.block == "metal" or info.block == "energy" then
+		stepRows[1] = { kind = "share", steps = SHARE_STEPS }
+		if info.block == "energy" and convertLevel() then
+			stepRows[2] = { kind = "convert", steps = CONVERT_STEPS }
+			rows[#rows + 1] = { "Convert above", convertLevel() .. "%" }
+		end
+	end
 	local w = pt(230)
-	local h = pad * 2 + lh * (#rows + 1)
+	if #stepRows > 0 then
+		w = math.max(w, 5 * cell + 4 * gap + 2 * pad)
+	end
+	local h = pad * 2 + lh * (#rows + 1) + #stepRows * (cell + gap)
 	local noteLines = {}
 	if note then
 		for line in tostring(note):gmatch("[^\n]+") do
@@ -1098,17 +1199,103 @@ local function drawInfo()
 		y1 = L.bannerY0 - pt(3)
 	end
 	local y0 = y1 - h
-	ui.panel(x0, y0, x0 + w, y1)
+	local g = { rect = { x0, y0, x0 + w, y1 }, title = title, rows = rows, noteLines = noteLines,
+		lh = lh, pad = pad, cells = {} }
+	-- the step rows sit at the bottom, under the text, the last one lowest
+	local cy0 = y0 + pad
+	for i = #stepRows, 1, -1 do
+		local r = stepRows[i]
+		for k, v in ipairs(r.steps) do
+			local cx0 = x0 + pad + (k - 1) * (cell + gap)
+			g.cells[#g.cells + 1] = { kind = r.kind, block = info.block, value = v,
+				x0 = cx0, y0 = cy0, x1 = cx0 + cell, y1 = cy0 + cell }
+		end
+		cy0 = cy0 + cell + gap
+	end
+	return g
+end
+
+-- the step cell under a point; alongRow: any height within the panel, for a drag
+infoStepAt = function(x, y, alongRow)
+	local g = infoLayout()
+	if not g then
+		return nil
+	end
+	local slop = ui.pt(ui.HIT_SLOP)
+	local best, bestD
+	for _, c in ipairs(g.cells) do
+		if x >= c.x0 - slop and x <= c.x1 + slop and y >= c.y0 - slop and y <= c.y1 + slop then
+			return c
+		end
+		if alongRow and infoPressed and c.kind == infoPressed.kind then
+			local d = math.abs(x - (c.x0 + c.x1) / 2)
+			if not bestD or d < bestD then
+				best, bestD = c, d
+			end
+		end
+	end
+	return best
+end
+
+-- the value a step row shows: what was just set until the game reports it, then the game's
+local function stepValue(kind, block)
+	local p = info.pending and info.pending[kind]
+	local v
+	if kind == "share" then
+		local _, _, _, _, _, share = spGetTeamResources(myTeam, block)
+		v = floor((share or 0) * 100 + 0.5)
+	else
+		v = convertLevel() or 0
+	end
+	if p and now() - p.t < 1 and v ~= p.value then
+		return p.value
+	end
+	return v
+end
+
+local function drawInfo()
+	if not info then
+		return
+	end
+	if now() > info.untilT and not ui.isPressed("hud.info") then
+		info = nil
+		return
+	end
+	local g = infoLayout()
+	if not g then
+		return
+	end
+	local x0, y0, x1, y1 = g.rect[1], g.rect[2], g.rect[3], g.rect[4]
+	local pt, lh, pad, size = ui.pt, g.lh, g.pad, 11
+	ui.panel(x0, y0, x1, y1)
 	local y = y1 - pad - lh / 2
-	ui.text(title, x0 + pad, y, 12, { font = 2, color = ui.color.gold })
-	for _, r in ipairs(rows) do
+	ui.text(g.title, x0 + pad, y, 12, { font = 2, color = ui.color.gold })
+	for _, r in ipairs(g.rows) do
 		y = y - lh
 		ui.text(r[1], x0 + pad, y, size, { font = 1, color = ui.color.dimText })
-		ui.text(r[2], x0 + w - pad, y, size, { font = 1, color = ui.color.text, align = "r" })
+		ui.text(r[2], x1 - pad, y, size, { font = 1, color = ui.color.text, align = "r" })
 	end
-	for _, line in ipairs(noteLines) do
+	for _, line in ipairs(g.noteLines) do
 		y = y - lh
 		ui.text(line, x0 + pad, y - pt(2), 9.5, { font = 1, color = ui.color.dimText })
+	end
+	local spec = Spring.GetSpectatingState()
+	local shown = {}
+	for _, c in ipairs(g.cells) do
+		local key = c.kind
+		if shown[key] == nil then
+			shown[key] = nearest(c.kind == "share" and SHARE_STEPS or CONVERT_STEPS, stepValue(c.kind, c.block))
+		end
+		local state
+		if spec then
+			state = "dim"
+		elseif infoPressed and infoPressed.kind == c.kind and infoPressed.value == c.value then
+			state = "pressed"
+		elseif shown[key] == c.value then
+			state = "lit"
+		end
+		ui.button(c.x0, c.y0, c.x1, c.y1, { label = c.value .. "%", fontSize = 11, state = state,
+			labelColor = c.kind == "convert" and ui.color.energy or nil })
 	end
 end
 
@@ -1377,6 +1564,7 @@ function widget:Initialize()
 			return playersOpen
 		end,
 		setPlayers = setPlayers,
+		onPlayerList = onPlayerList,
 		unread = function()
 			return unread
 		end,
@@ -1397,6 +1585,11 @@ function widget:Initialize()
 		-- the top bar block whose info panel is open, or nil
 		infoShown = function()
 			return info and info.block or nil
+		end,
+		-- the info panel's step cells ({ kind, block, value, x0, y0, x1, y1 }), for tests
+		infoSteps = function()
+			local g = info and infoLayout()
+			return g and g.cells or {}
 		end,
 		-- for scripted tests: a control's centre in pixels ("menu", "speed", "com",
 		-- "idle", "army", "factory", or a menu entry id while the menu is open)
@@ -1468,7 +1661,7 @@ function widget:Initialize()
 end
 
 function widget:Shutdown()
-	for _, n in ipairs({ "hud.topbar", "hud.rail", "hud.menu" }) do
+	for _, n in ipairs({ "hud.topbar", "hud.rail", "hud.info", "hud.menu" }) do
 		ui.unregisterPanel(n)
 	end
 	for _, k in ipairs({ "hud.minimap", "hud.rail", "hud.topbar" }) do
@@ -1507,6 +1700,12 @@ end
 
 local idleCheckAt = 0
 function widget:Update()
+	if closePlayers then
+		closePlayers = false
+		if playersOpen then
+			setPlayers(false)
+		end
+	end
 	local t = now()
 	ui.update()
 	refreshRail()
@@ -1557,6 +1756,9 @@ function widget:IsAbove(x, y)
 end
 
 function widget:MousePress(x, y, button)
+	if playersOpen and not ui.panelAt(x, y) and not onPlayerList(x, y) then
+		closePlayers = true -- in Update: switching widgets off inside a mouse call-in is unsafe
+	end
 	if button ~= 1 or ui.touching() then
 		return ui.isAbove(x, y)
 	end

@@ -330,11 +330,15 @@ local function run()
 			if c.y1 > vsy2 - 27 * vsy2 / 393 or c.x0 < 0 then
 				off = off + 1
 			end
-			if c.size < 7.5 then
+			-- 9 pt from BAR Mobile 0.29 (7 before)
+			if c.size < 8.95 then
 				small = small + 1
 			end
 		end
 		log("factory More: %s", table.concat(labels, " | "))
+		for _, c in ipairs(info) do
+			log("label %s %.1f pt %s line(s)", c.label, c.size, tostring(c.lines))
+		end
 		check("factory More uses BAR's names", #info > 0 and raw == 0, raw .. " raw names")
 		check("factory More fits the screen and its cells", off == 0 and small == 0, off .. " off screen, " .. small .. " too small")
 		check("factory grid hidden while More is open", orders().factoryCell(pw) == nil)
@@ -353,6 +357,70 @@ local function run()
 		return o
 	end)()))
 	shot("factory-rally")
+
+	-- 10 (0.29) labels at 9 pt or more; the player list clear of the order row and closed
+	-- by a map tap; a formation line started past the map edge clamped onto it
+	Spring.SelectUnitArray(pawns)
+	wait(1.2)
+	local small = {}
+	local okInfo = orders().columnInfo ~= nil
+	for _, c in ipairs(okInfo and orders().columnInfo() or {}) do
+		log("label %s %.1f pt %d line(s)", c.label, c.size, c.lines)
+		if c.size < 8.95 then small[#small + 1] = c.label end
+	end
+	sim("tap", nil, orders().button("more"))
+	for _, c in ipairs(orders().moreInfo()) do
+		log("label %s %.1f pt %s line(s)", c.label, c.size, tostring(c.lines))
+		if c.size < 8.95 then small[#small + 1] = c.label end
+	end
+	check("order row and More labels 9 pt or more", okInfo and #small == 0, table.concat(small, ", "))
+	shot("ui029-more")
+	sim("tap", nil, orders().button("more"))
+
+	local hudApi = WG.mobileHud
+	hudApi.setPlayers(true)
+	wait(1.5)
+	local pl = WG.advplayerlist_api and WG.advplayerlist_api.GetPosition()
+	local row = WG.barMobileUI.getRect("orders.column")
+	log("player list %s, order row %s", pl and string.format("%d %d %d %d", pl[2], pl[3], pl[4], pl[1]) or "none",
+		row and string.format("%d %d %d %d", row[1], row[2], row[3], row[4]) or "none")
+	check("player list clear of the order row", pl and row and (pl[3] >= row[4] or pl[2] >= row[3] or pl[4] <= row[1]) and true or false)
+	shot("ui029-players")
+	sim("tap", nil, pfx - 0.25, pfy + 0.1)
+	check("a map tap closes the player list", not hudApi.playersOpen())
+	hudApi.setPlayers(false)
+	wait(0.5)
+
+	-- the camera over the west edge of the map; the line from 250 elmos past it to 300 in
+	local ez = math.max(400, math.min(Game.mapSizeZ - 400, pz))
+	Spring.SetCameraTarget(150, Spring.GetGroundHeight(150, ez), ez, 0)
+	wait(0.6)
+	local vsx3, vsy3 = Spring.GetViewGeometry()
+	local ax, ay = Spring.WorldToScreenCoords(-250, 0, ez - 150)
+	local bx, by = Spring.WorldToScreenCoords(300, Spring.GetGroundHeight(300, ez + 150), ez + 150)
+	log("edge line from %.2f %.2f to %.2f %.2f", ax / vsx3, ay / vsy3, bx / vsx3, by / vsy3)
+	Spring.SelectUnitArray(pawns)
+	wait(1.2)
+	sim("tap", nil, orders().button("Move"))
+	unitCmds = {}
+	for _, u in ipairs(pawns) do Spring.GiveOrderToUnit(u, CMD.STOP, {}, 0) end
+	wait(0.3)
+	Spring.SendCommands(string.format("touchsim dragto %.4f %.4f %.4f %.4f", ax / vsx3, ay / vsy3, bx / vsx3, by / vsy3))
+	wait(1.5)
+	local moved, inside = 0, 0
+	for _, u in ipairs(pawns) do
+		local c = (Spring.GetUnitCommands(u, 1) or {})[1]
+		if c and c.id == CMD.MOVE then
+			moved = moved + 1
+			if c.params[1] >= 0 and c.params[1] <= Game.mapSizeX and c.params[3] >= 0 and c.params[3] <= Game.mapSizeZ then
+				inside = inside + 1
+			end
+			log("unit %d move to %d %d", u, math.floor(c.params[1]), math.floor(c.params[3]))
+		end
+	end
+	check("a line started past the map edge moves every pawn, onto the map", moved == #pawns and inside == #pawns,
+		moved .. " moved, " .. inside .. " inside")
+	shot("ui029-edge-line")
 
 	Spring.SelectUnitArray({})
 	wait(0.5)

@@ -1350,14 +1350,27 @@ function widget:Initialize()
 				end
 			end
 		end,
-		-- the More sheet's cells: label, the size it is drawn at (fitted from 12 pt), rect
+		-- the More sheet's cells: label, the size it is drawn at (fitted from 12 pt), its
+		-- lines (one, or two past 9 pt, BAR Mobile 0.29), rect
 		moreInfo = function()
 			local out = {}
 			for _, c in ipairs(more) do
 				local label = moreLabel(c.d)
-				local room = (c.x1 - c.x0) - 2 * ui.pt(3)
-				local w = ui.textWidth(label, 12, 2)
-				out[#out + 1] = { label = label, size = w > room and 12 * room / w or 12, x0 = c.x0, y0 = c.y0, x1 = c.x1, y1 = c.y1 }
+				local size, lines = ui.fitLabel(label, c.x1 - c.x0, 12)
+				out[#out + 1] = { label = label, size = size, lines = #lines, x0 = c.x0, y0 = c.y0, x1 = c.x1, y1 = c.y1 }
+			end
+			return out
+		end,
+		-- the order row's labels as drawn: label, size in points, lines (BAR Mobile 0.29)
+		columnInfo = function()
+			local out = {}
+			for i = #column, 1, -1 do
+				local b = column[i]
+				local k = b.key
+				local label = type(k) == "number" and cmdName(k, sel.has[k])
+					or ({ queue = "Direct", ["repeat"] = "Repeat", stop = "Stop", more = "More" })[k] or k
+				local size, lines = ui.fitLabel(label, b.x1 - b.x0, (k == "queue" or k == "repeat") and 12 or 13)
+				out[#out + 1] = { label = label, size = size, lines = #lines, x0 = b.x0, y0 = b.y0, x1 = b.x1, y1 = b.y1 }
 			end
 			return out
 		end,
