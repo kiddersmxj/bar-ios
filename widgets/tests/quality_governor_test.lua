@@ -143,7 +143,42 @@ memText = "2000 650\n"
 run(120, 50)
 check("no step up while memory is under the safe line", level(), 7)
 
+-- thermal step (0.28t): from serious the radar coverage sheet stops animating, back after
+-- 30 s at fair or nominal; never touches the range or coverage widgets
+memText = "2000 900 100\n" -- an app without the thermal field
+run(2, 50)
+check("no thermal field: the sheet animates", config.RadarPreviewAnimations, nil)
+memText = "2000 900 160 2\n"
+run(1.1, 50)
+check("thermal serious: the sheet stops animating", config.RadarPreviewAnimations, 0)
+check("thermal serious: WG says still", env.WG.qualityGovernor.sheetStill, true)
+check("thermal serious: every range and coverage widget stays on", rangesOn(), true)
+memText = "2000 900 220 3\n"
+run(5, 50)
+check("thermal critical: still", config.RadarPreviewAnimations, 0)
+memText = "2000 900 300 1\n"
+run(20, 50)
+check("cooler for 20 s: still", config.RadarPreviewAnimations, 0)
+memText = "2000 900 310 2\n"
+run(1.1, 50)
+memText = "2000 900 320 1\n"
+run(20, 50)
+check("hot again restarts the cool wait", config.RadarPreviewAnimations, 0)
+run(12, 50)
+check("cool for 30 s: animated again", config.RadarPreviewAnimations, 1)
+check("cool: WG says animated", env.WG.qualityGovernor.sheetStill, false)
+config.RadarPreviewAnimations = 0 -- the player's own choice
+memText = "2000 900 400 2\n"
+run(2, 50)
+memText = "2000 900 410 0\n"
+run(40, 50)
+check("player's animation off is kept through hot and cool", config.RadarPreviewAnimations, 0)
+config.RadarPreviewAnimations = nil
+memText = "2000 900 420 2\n"
+run(1.1, 50)
+
 w.widget:Shutdown()
+check("shutdown animates the sheet again", config.RadarPreviewAnimations, 1)
 check("shutdown restores the tier's icon distance in config", config.UnitIconFadeStart, 2700)
 check("shutdown restores shadows in config", config.Shadows, 1)
 

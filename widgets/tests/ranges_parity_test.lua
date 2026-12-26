@@ -293,10 +293,45 @@ at(55, function()
 		Spring.SendCommands("qgov auto")
 	end
 end)
+-- BAR Mobile 0.28t: on a hot phone the governor stops the radar coverage sheet's
+-- animation and keeps every range and coverage widget on; it animates again 30 s after
+-- the phone cools. "/qgov thermal N" stands in for the app's thermal figure.
 at(56, function()
+	if mobile then
+		Spring.SendCommands("qgov thermal 2")
+		-- the foes may have killed the radar by now; the step does not need it selected
+		if radarID and Spring.GetUnitPosition(radarID) then
+			selectUnit(radarID)
+		end
+	end
+end)
+at(58, function()
+	if mobile then
+		check("thermal serious: the sheet stops animating", Spring.GetConfigInt("RadarPreviewAnimations", 1) == 0,
+			"RadarPreviewAnimations " .. Spring.GetConfigInt("RadarPreviewAnimations", 1))
+		check("thermal serious: governor reports it", WG.qualityGovernor and WG.qualityGovernor.sheetStill == true)
+		local ok, why = allRunning()
+		check("thermal serious: every range and coverage widget stays on", ok, why)
+		shot("thermal-still")
+		Spring.SendCommands("qgov thermal 1")
+	end
+end)
+at(78, function()
+	if mobile then
+		check("cool for 20 s: still", Spring.GetConfigInt("RadarPreviewAnimations", 1) == 0)
+	end
+end)
+at(91, function()
+	if mobile then
+		check("cool for 30 s: the sheet animates again", Spring.GetConfigInt("RadarPreviewAnimations", 1) == 1,
+			"RadarPreviewAnimations " .. Spring.GetConfigInt("RadarPreviewAnimations", 1))
+		Spring.SendCommands("qgov thermal")
+	end
+end)
+at(92, function()
 	log(string.format("result %d pass %d fail", results.pass, results.fail))
 end)
-at(57, function()
+at(93, function()
 	Spring.SendCommands("quitforce")
 end)
 

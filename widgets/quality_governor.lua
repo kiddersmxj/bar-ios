@@ -217,8 +217,11 @@ end
 
 local function readMemory()
 	local text = VFS.LoadFile("bar-memory.txt", VFS.RAW)
-	local fp, av = (text or ""):match("^(%-?%d+)%s+(%-?%d+)")
+	local fp, av, _, th = (text or ""):match("^(%-?%d+)%s+(%-?%d+)%s*(%d*)%s*(%-?%d*)")
 	mem.footprint, mem.available = tonumber(fp) or -1, tonumber(av) or -1
+	-- fourth field from app build 11: iOS's thermal state, 0 nominal, 1 fair, 2 serious,
+	-- 3 critical; -1 when the app does not write it (older builds, the Mac)
+	mem.thermal = tonumber(th) or -1
 end
 
 local function log(fmt, ...)
@@ -377,8 +380,67 @@ local function evaluate()
 	end
 end
 
+-- Thermal step (2026-12-26, BAR Mobile 0.28t). On a hot phone the clocks come down
+-- and a GPU bound frame falls from 60 to 30 FPS or lower with the same work (quality.md,
+-- The 2.5 min drop). From serious on, the radar coverage sheet stops animating (its rings
+-- and sweep, BAR's RadarPreviewAnimations); the coverage itself stays drawn, as every
+-- range ring and coverage always does. It animates again once the phone has been fair or
+-- nominal for COOL_HOLD s. Set as an overlay, not saved: the player's own choice is kept.
+local HOT = 2
+local COOL_HOLD = 30
+local thermal = { forced = nil, still = false, saved = nil, coolSince = nil }
+
+local function thermalNow()
+	if thermal.forced then
+		return thermal.forced
+	end
+	return mem.thermal or -1
+end
+
+local function setSheetStill(still, why)
+	if still == thermal.still then
+		return
+	end
+	if still then
+		thermal.saved = spGetConfigInt("RadarPreviewAnimations", 1)
+		if thermal.saved == 0 then
+			return -- the player already has the animation off
+		end
+		spSetConfigInt("RadarPreviewAnimations", 0, true)
+	else
+		spSetConfigInt("RadarPreviewAnimations", thermal.saved or 1, true)
+	end
+	thermal.still = still
+	log("radar coverage sheet %s (%s), frame %d", still and "still" or "animated again", why, spGetGameFrame())
+	if WG.qualityGovernor then
+		WG.qualityGovernor.sheetStill = still
+	end
+end
+
+local function evaluateThermal()
+	local th = thermalNow()
+	if th >= HOT then
+		thermal.coolSince = nil
+		setSheetStill(true, "thermal " .. th)
+	elseif thermal.still then
+		thermal.coolSince = thermal.coolSince or clock
+		if clock - thermal.coolSince >= COOL_HOLD or th < 0 then
+			setSheetStill(false, string.format("thermal %d for %d s", th, clock - thermal.coolSince))
+		end
+	end
+end
+
 local function qgovCmd(_, _, args)
 	local a = args and args[1]
+	if a == "thermal" then
+		-- "/qgov thermal 2": act as if the app reported that state (tests); "/qgov thermal"
+		-- goes back to the app's figure
+		local n = tonumber(args[2])
+		thermal.forced = n and math.floor(n) or nil
+		log("thermal %s", thermal.forced and ("held at " .. thermal.forced) or "from the app again")
+		evaluateThermal()
+		return true
+	end
 	if a == "auto" then
 		manual = false
 		log("automatic again at level %d", level)
@@ -455,7 +517,7 @@ function widget:Initialize()
 	log("tier %s, level 0. Sent: %s. Down under %d fps, or %d MB left for %d s (%d MB at once), up over %d fps.",
 		tier, changes, FPS_LOW, MEM_LOW, MEM_HOLD, MEM_CRITICAL, FPS_HIGH)
 	setDrawers()
-	WG.qualityGovernor = { level = 0, tier = tier, steps = STEPS }
+	WG.qualityGovernor = { level = 0, tier = tier, steps = STEPS, sheetStill = false }
 	widgetHandler.actionHandler:AddAction(widget, "qgov", qgovCmd, nil, "t")
 end
 
@@ -478,6 +540,7 @@ function widget:Update(dt)
 	end
 	frames, elapsed = 0, 0
 	readMemory()
+	evaluateThermal()
 	evaluate()
 end
 
@@ -486,6 +549,9 @@ function widget:Shutdown()
 		return
 	end
 	widgetHandler.actionHandler:RemoveAction(widget, "qgov")
+	if thermal.still then
+		spSetConfigInt("RadarPreviewAnimations", thermal.saved or 1, true)
+	end
 	if #removed > 0 then
 		setWidgets(false, COSTLY_WIDGETS, removed)
 	end

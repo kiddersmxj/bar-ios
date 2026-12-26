@@ -30,6 +30,6 @@ groups mobile_groups_test redcomet.txt 300
 menu phone_menu_test redcomet.txt 300
 pregame-ghost pregame_ghost_test pregame.txt 300
 ranges build_ranges_test redcomet.txt 200
-parity ranges_parity_test redcomet.txt 240
+parity ranges_parity_test redcomet.txt 300
 EOF
 echo "summary in $OUT, each run's lines in ~/build/bar-uitest/NAME.out"
