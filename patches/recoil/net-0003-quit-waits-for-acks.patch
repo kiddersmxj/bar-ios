@@ -1,6 +1,5 @@
-stash@{0}: WIP on (no branch): 89f53879 shared patches
 diff --git a/rts/Net/Protocol/NetProtocol.cpp b/rts/Net/Protocol/NetProtocol.cpp
-index 3e4f676d..c09a5a01 100644
+index 3e4f676..c09a5a0 100644
 --- a/rts/Net/Protocol/NetProtocol.cpp
 +++ b/rts/Net/Protocol/NetProtocol.cpp
 @@ -42,6 +42,22 @@ CNetProtocol::~CNetProtocol()
@@ -27,7 +26,7 @@ index 3e4f676d..c09a5a01 100644
  
  	LOG("[NetProto::%s] %s",__func__, serverConnPtr->Statistics().c_str());
 diff --git a/rts/System/Net/UDPConnection.h b/rts/System/Net/UDPConnection.h
-index efd39867..a43b83ac 100644
+index efd3986..a43b83a 100644
 --- a/rts/System/Net/UDPConnection.h
 +++ b/rts/System/Net/UDPConnection.h
 @@ -103,6 +103,8 @@ public:

@@ -1,3 +1,78 @@
+diff --git a/rts/Game/SelectedUnitsHandler.cpp b/rts/Game/SelectedUnitsHandler.cpp
+index 046a3fa..a9883fc 100644
+--- a/rts/Game/SelectedUnitsHandler.cpp
++++ b/rts/Game/SelectedUnitsHandler.cpp
+@@ -631,7 +631,7 @@ void CSelectedUnitsHandler::Draw()
+ 			unitSet = &g->units;
+ 		}
+ 
+-		static auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_C>();
++		auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_C>();
+ 
+ 		for (const int unitID : *unitSet) {
+ 			const CUnit* unit = unitHandler.GetUnit(unitID);
+diff --git a/rts/Game/UI/MiniMap.cpp b/rts/Game/UI/MiniMap.cpp
+index aa8a4b2..ad75c08 100644
+--- a/rts/Game/UI/MiniMap.cpp
++++ b/rts/Game/UI/MiniMap.cpp
+@@ -1440,7 +1440,7 @@ void CMiniMap::DrawCameraFrustumAndMouseSelection()
+ 			break;
+ 	}
+ 
+-	static auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_2D0>();
++	auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_2D0>();
+ 	rb.AssertSubmission();
+ 	auto& sh = rb.GetShader();
+ 
+@@ -1720,7 +1720,7 @@ void CMiniMap::DrawNotes()
+ 	}
+ 
+ 	const float baseSize = mapDims.mapx * SQUARE_SIZE;
+-	static auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_C>();
++	auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_C>();
+ 	rb.AssertSubmission();
+ 	auto& shader = rb.GetShader();
+ 
+diff --git a/rts/Rendering/Units/UnitDrawer.cpp b/rts/Rendering/Units/UnitDrawer.cpp
+index db0a792..aae0725 100644
+--- a/rts/Rendering/Units/UnitDrawer.cpp
++++ b/rts/Rendering/Units/UnitDrawer.cpp
+@@ -512,7 +512,7 @@ void CUnitDrawerGLSL::DrawUnitMiniMapIcons(const MiniMapIconDrawParams& params)
+ {
+ 	ZoneScoped;
+ 
+-	static auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_2DTC3>();
++	auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_2DTC3>();
+ 	rb.AssertSubmission();
+ 
+ 	SColor currentColor;
+@@ -748,7 +748,7 @@ void CUnitDrawerGLSL::DrawUnitIcons() const
+ 		return;
+ #endif
+ 
+-	static auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_TC3>();
++	auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_TC3>();
+ 	rb.AssertSubmission();
+ 
+ 	const bool sortDepth = modelDrawerData->sortUnitIconsByDepth;
+@@ -889,7 +889,7 @@ void CUnitDrawerGLSL::DrawUnitIconsScreen() const
+ 	if (game->hideInterface && modelDrawerData->iconHideWithUI)
+ 		return;
+ 
+-	static auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_2DTC3>();
++	auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_2DTC3>();
+ 	rb.AssertSubmission();
+ 
+ 	SColor currentColor;
+@@ -1726,7 +1726,7 @@ bool CUnitDrawerGLSL::ShowUnitBuildSquare(const BuildInfo& buildInfo, const std:
+ 	static constexpr SColor featureColor = { 0.9f, 0.8f, 0.0f, 0.7f };
+ 	static constexpr SColor illegalColor = { 0.9f, 0.0f, 0.0f, 0.7f };
+ 
+-	static auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_C>();
++	auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_C>();
+ 	rb.AssertSubmission();
+ 
+ 	auto& sh = rb.GetShader();
 diff --git a/rts/System/LogOutput.cpp b/rts/System/LogOutput.cpp
 index a06a9c9..708aaea 100644
 --- a/rts/System/LogOutput.cpp
@@ -38,10 +113,10 @@ index c686c27..9c32417 100644
  
  	/**
 diff --git a/rts/System/SpringApp.cpp b/rts/System/SpringApp.cpp
-index 5c9f5ab..ee36ce2 100644
+index e51c277..1be1aa0 100644
 --- a/rts/System/SpringApp.cpp
 +++ b/rts/System/SpringApp.cpp
-@@ -168,6 +168,8 @@ int spring::exitCode = spring::EXIT_CODE_SUCCESS;
+@@ -174,6 +174,8 @@ int spring::exitCode = spring::EXIT_CODE_SUCCESS;
  
  static unsigned int reloadCount = 0;
  static unsigned int killedCount = 0;
@@ -50,7 +125,7 @@ index 5c9f5ab..ee36ce2 100644
  
  static constexpr auto RECOIL_SDL_WINDOWEVENT_DISPLAY_CHANGED = 18;
  
-@@ -214,7 +216,13 @@ SpringApp::SpringApp(int argc, char** argv)
+@@ -220,7 +222,13 @@ SpringApp::SpringApp(int argc, char** argv)
  	// call to gettime() returns, should not be 0 (can safely
  	// be done before SDL_Init, we are not using SDL_GetTicks
  	// as our clock anymore)
@@ -65,7 +140,7 @@ index 5c9f5ab..ee36ce2 100644
  
  	// gu does not exist yet, pre-seed for ShowSplashScreen
  	guRNG.Seed(CGlobalUnsyncedRNG::rng_val_type(&argc));
-@@ -241,6 +249,17 @@ SpringApp::~SpringApp()
+@@ -247,6 +255,17 @@ SpringApp::~SpringApp()
   */
  bool SpringApp::Init()
  {
@@ -83,7 +158,7 @@ index 5c9f5ab..ee36ce2 100644
  	SpringMath::Init();
  	LuaMemPool::InitStatic(configHandler->GetBool("UseLuaMemPools"));
  
-@@ -917,6 +936,9 @@ int SpringApp::Run()
+@@ -923,6 +942,9 @@ int SpringApp::Run()
  	// always lives at the same address
  	const Threading::Error* threadError = Threading::GetThreadErrorC();
  
@@ -93,7 +168,7 @@ index 5c9f5ab..ee36ce2 100644
  	// initialize crash reporting
  	CrashHandler::Install();
  
-@@ -966,6 +988,9 @@ int SpringApp::Run()
+@@ -972,6 +994,9 @@ int SpringApp::Run()
  	// cleanup signal handlers, etc
  	CrashHandler::Remove();
  
@@ -103,72 +178,3 @@ index 5c9f5ab..ee36ce2 100644
  	return spring::exitCode;
  }
  
---- a/rts/Game/SelectedUnitsHandler.cpp
-+++ b/rts/Game/SelectedUnitsHandler.cpp
-@@ -632,7 +632,7 @@
- 			unitSet = &g->units;
- 		}
- 
--		static auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_C>();
-+		auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_C>();
- 
- 		for (const int unitID : *unitSet) {
- 			const CUnit* unit = unitHandler.GetUnit(unitID);
---- a/rts/Game/UI/MiniMap.cpp
-+++ b/rts/Game/UI/MiniMap.cpp
-@@ -1440,7 +1440,7 @@
- 			break;
- 	}
- 
--	static auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_2D0>();
-+	auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_2D0>();
- 	rb.AssertSubmission();
- 	auto& sh = rb.GetShader();
- 
-@@ -1720,7 +1720,7 @@
- 	}
- 
- 	const float baseSize = mapDims.mapx * SQUARE_SIZE;
--	static auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_C>();
-+	auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_C>();
- 	rb.AssertSubmission();
- 	auto& shader = rb.GetShader();
- 
---- a/rts/Rendering/Units/UnitDrawer.cpp
-+++ b/rts/Rendering/Units/UnitDrawer.cpp
-@@ -512,7 +512,7 @@
- {
- 	ZoneScoped;
- 
--	static auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_2DTC3>();
-+	auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_2DTC3>();
- 	rb.AssertSubmission();
- 
- 	SColor currentColor;
-@@ -748,7 +748,7 @@
- 		return;
- #endif
- 
--	static auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_TC3>();
-+	auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_TC3>();
- 	rb.AssertSubmission();
- 
- 	const bool sortDepth = modelDrawerData->sortUnitIconsByDepth;
-@@ -889,7 +889,7 @@
- 	if (game->hideInterface && modelDrawerData->iconHideWithUI)
- 		return;
- 
--	static auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_2DTC3>();
-+	auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_2DTC3>();
- 	rb.AssertSubmission();
- 
- 	SColor currentColor;
-@@ -1718,7 +1718,7 @@
- 	static constexpr SColor featureColor = { 0.9f, 0.8f, 0.0f, 0.7f };
- 	static constexpr SColor illegalColor = { 0.9f, 0.0f, 0.0f, 0.7f };
- 
--	static auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_C>();
-+	auto& rb = RenderBuffer::GetTypedRenderBuffer<VA_TYPE_C>();
- 	rb.AssertSubmission();
- 
- 	auto& sh = rb.GetShader();

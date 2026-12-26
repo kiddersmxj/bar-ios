@@ -53,18 +53,6 @@ enum AppInfo {
         @unknown default: return "unknown"
         }
     }
-
-    /// The same as a number for Lua (bar-memory.txt): 0 nominal, 1 fair, 2 serious,
-    /// 3 critical, -1 unknown.
-    static func thermalLevel() -> Int {
-        switch ProcessInfo.processInfo.thermalState {
-        case .nominal: return 0
-        case .fair: return 1
-        case .serious: return 2
-        case .critical: return 3
-        @unknown default: return -1
-        }
-    }
 }
 
 /// Logs every change of the thermal state, so app.log puts it next to the FPS lines.

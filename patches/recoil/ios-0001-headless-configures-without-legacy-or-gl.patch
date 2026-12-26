@@ -1,5 +1,5 @@
 diff --git a/rts/builds/headless/CMakeLists.txt b/rts/builds/headless/CMakeLists.txt
-index 7a7a031c..1bca5893 100644
+index 7a7a031..1bca589 100644
 --- a/rts/builds/headless/CMakeLists.txt
 +++ b/rts/builds/headless/CMakeLists.txt
 @@ -13,7 +13,10 @@ remove_definitions(-DAVI_CAPTURING)

@@ -1,14 +1,34 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 4a0d142..2e6c400 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -97,7 +97,13 @@ if    (APPLE)
+ 	find_library(COREFOUNDATION_FRAMEWORK CoreFoundation REQUIRED)
+ 	link_libraries(${IOKIT_FRAMEWORK} ${COREFOUNDATION_FRAMEWORK})
+ 	# Render through Mesa (EGL, Zink) -> Vulkan (KosmicKrisp/MoltenVK) -> Metal instead of Apple's GL 4.1
+-	option(MAC_EGL_ZINK "macOS: create the GL context via Mesa EGL+Zink (offscreen) and present via SDL/Metal" TRUE)
++	# iOS has no MacEGLBridge: the app supplies the GL context through SDL_GL_*.
++	if    (IOS)
++		set(MAC_EGL_ZINK_DEFAULT FALSE)
++	else  (IOS)
++		set(MAC_EGL_ZINK_DEFAULT TRUE)
++	endif (IOS)
++	option(MAC_EGL_ZINK "macOS: create the GL context via Mesa EGL+Zink (offscreen) and present via SDL/Metal" ${MAC_EGL_ZINK_DEFAULT})
+ 	set(MAC_MESA_PREFIX "/opt/homebrew/opt/mesa" CACHE PATH "macOS: Mesa install prefix used by MAC_EGL_ZINK")
+ 	set(MAC_VULKAN_LIBDIR "/opt/homebrew/lib" CACHE PATH "macOS: directory containing libvulkan.1.dylib (rpath for Zink)")
+ 	if    (MAC_EGL_ZINK)
 diff --git a/rts/Rendering/GlobalRendering.cpp b/rts/Rendering/GlobalRendering.cpp
-index 75cd716..c460866 100644
+index 9579eda..da4f9f0 100644
 --- a/rts/Rendering/GlobalRendering.cpp
 +++ b/rts/Rendering/GlobalRendering.cpp
-@@ -587,7 +587,13 @@ bool CGlobalRendering::CreateWindowAndContext(const char* title)
- 	if ((glContext = CreateGLContext(minCtx)) == nullptr)
- 		return false;
- 
+@@ -655,7 +655,14 @@ bool CGlobalRendering::CreateWindowAndContext(const char* title)
+ 		gladLoadGLLoader(&MacEGLBridge::GetProcAddress);
+ 	else
+ #endif
 +#if defined(__APPLE__) && !defined(HEADLESS)
-+	// Resolve GL through SDL so a GL provider other than OpenGL.framework
-+	// (Mesa zink via EGL) can be used; glad would otherwise dlopen Apple GL.
++	// Without the EGL bridge (iOS, or a Mac build with MAC_EGL_ZINK off) resolve GL
++	// through SDL, so a GL provider other than OpenGL.framework (Mesa Zink via EGL)
++	// can be used; glad would otherwise dlopen Apple GL.
 +	gladLoadGLLoader(reinterpret_cast<GLADloadproc>(SDL_GL_GetProcAddress));
 +#else
  	gladLoadGL();

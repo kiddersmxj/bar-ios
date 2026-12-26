@@ -13,10 +13,10 @@ index 2279b13..7c7f5a1 100644
  	"JoyHat",
  	"JoyButtonDown",
 diff --git a/cont/LuaUI/widgets.lua b/cont/LuaUI/widgets.lua
-index bbed83d..6d11837 100644
+index 8ad2448..fa50426 100644
 --- a/cont/LuaUI/widgets.lua
 +++ b/cont/LuaUI/widgets.lua
-@@ -201,6 +201,9 @@ local callInLists = {
+@@ -203,6 +203,9 @@ local callInLists = {
    'KeyRelease',
    'MousePress',
    'MouseWheel',
@@ -26,7 +26,7 @@ index bbed83d..6d11837 100644
    'JoyAxis',
    'JoyHat',
    'JoyButtonDown',
-@@ -1614,6 +1617,30 @@ function widgetHandler:MouseWheel(up, value)
+@@ -1616,6 +1619,30 @@ function widgetHandler:MouseWheel(up, value)
    end
  end
  
@@ -58,10 +58,10 @@ index bbed83d..6d11837 100644
  	for _,w in ipairs(self.JoyAxisList) do
  		if (w:JoyAxis(axis, value)) then
 diff --git a/rts/Lua/LuaHandle.cpp b/rts/Lua/LuaHandle.cpp
-index 5e88790..d3074fc 100644
+index 114aa71..fcec0c4 100644
 --- a/rts/Lua/LuaHandle.cpp
 +++ b/rts/Lua/LuaHandle.cpp
-@@ -3572,6 +3572,124 @@ bool CLuaHandle::MouseWheel(bool up, float value)
+@@ -3594,6 +3594,124 @@ bool CLuaHandle::MouseWheel(bool up, float value)
  	return retval;
  }
  
@@ -187,10 +187,10 @@ index 5e88790..d3074fc 100644
   *
   * @function Callins:IsAbove
 diff --git a/rts/Lua/LuaHandle.h b/rts/Lua/LuaHandle.h
-index e016400..2d3c98a 100644
+index 2552f34..c536c69 100644
 --- a/rts/Lua/LuaHandle.h
 +++ b/rts/Lua/LuaHandle.h
-@@ -212,6 +212,9 @@ class CLuaHandle : public CEventClient
+@@ -213,6 +213,9 @@ class CLuaHandle : public CEventClient
  		bool MousePress(int x, int y, int button) override;
  		void MouseRelease(int x, int y, int button) override;
  		bool MouseWheel(bool up, float value) override;
@@ -215,10 +215,10 @@ index 6ab7a3c..f9987f6 100644
  void CEventClient::DownloadQueued(int ID, const string& archiveName, const string& archiveType) {}
  void CEventClient::DownloadStarted(int ID) {}
 diff --git a/rts/System/EventClient.h b/rts/System/EventClient.h
-index 122ca95..1e979e8 100644
+index 63ac339..64e15a5 100644
 --- a/rts/System/EventClient.h
 +++ b/rts/System/EventClient.h
-@@ -299,6 +299,9 @@ class CEventClient
+@@ -300,6 +300,9 @@ class CEventClient
  		virtual bool MousePress(int x, int y, int button);
  		virtual void MouseRelease(int x, int y, int button);
  		virtual bool MouseWheel(bool up, float value);
@@ -229,10 +229,10 @@ index 122ca95..1e979e8 100644
  		virtual void DownloadQueued(int ID, const string& archiveName, const string& archiveType);
  		virtual void DownloadStarted(int ID);
 diff --git a/rts/System/EventHandler.cpp b/rts/System/EventHandler.cpp
-index d58a650..47cfa7b 100644
+index 64c13f5..f602c88 100644
 --- a/rts/System/EventHandler.cpp
 +++ b/rts/System/EventHandler.cpp
-@@ -904,6 +904,24 @@ bool CEventHandler::MouseWheel(bool up, float value)
+@@ -910,6 +910,24 @@ bool CEventHandler::MouseWheel(bool up, float value)
  	return ControlReverseIterateDefTrue(listMouseWheel, &CEventClient::MouseWheel, up, value);
  }
  
@@ -258,10 +258,10 @@ index d58a650..47cfa7b 100644
  bool CEventHandler::IsAbove(int x, int y)
  {
 diff --git a/rts/System/EventHandler.h b/rts/System/EventHandler.h
-index 8f90360..c54f4e7 100644
+index 55fe2c2..56ef839 100644
 --- a/rts/System/EventHandler.h
 +++ b/rts/System/EventHandler.h
-@@ -237,6 +237,9 @@ class CEventHandler
+@@ -238,6 +238,9 @@ class CEventHandler
  		bool MousePress(int x, int y, int button);
  		void MouseRelease(int x, int y, int button);
  		bool MouseWheel(bool up, float value);
@@ -272,10 +272,10 @@ index 8f90360..c54f4e7 100644
  
  		std::string GetTooltip(int x, int y);
 diff --git a/rts/System/Events.def b/rts/System/Events.def
-index ee93b45..204bd94 100644
+index d87265b..6c36485 100644
 --- a/rts/System/Events.def
 +++ b/rts/System/Events.def
-@@ -112,6 +112,9 @@
+@@ -113,6 +113,9 @@
  	SETUP_EVENT(MousePress,     MANAGED_BIT | UNSYNCED_BIT | CONTROL_BIT)
  	SETUP_EVENT(MouseRelease,   MANAGED_BIT | UNSYNCED_BIT)
  	SETUP_EVENT(MouseWheel,     MANAGED_BIT | UNSYNCED_BIT | CONTROL_BIT)
@@ -286,7 +286,7 @@ index ee93b45..204bd94 100644
  	SETUP_EVENT(GetTooltip,     MANAGED_BIT | UNSYNCED_BIT | CONTROL_BIT)
  
 diff --git a/rts/System/Input/MouseInput.cpp b/rts/System/Input/MouseInput.cpp
-index d0ef5b8..773d0bd 100644
+index 2252130..7af9d97 100644
 --- a/rts/System/Input/MouseInput.cpp
 +++ b/rts/System/Input/MouseInput.cpp
 @@ -24,14 +24,19 @@
@@ -324,7 +324,7 @@ index d0ef5b8..773d0bd 100644
  	#endif
  }
  
-@@ -100,6 +113,33 @@ bool IMouseInput::HandleSDLMouseEvent(const SDL_Event& event)
+@@ -92,6 +105,33 @@ bool IMouseInput::HandleSDLMouseEvent(const SDL_Event& event)
  				mouse->MouseWheel(event.wheel.y);
  
  		} break;

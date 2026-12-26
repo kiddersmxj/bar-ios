@@ -1,26 +1,8 @@
---- a/rts/Lua/LuaVAOImpl.h
-+++ b/rts/Lua/LuaVAOImpl.h
-@@ -97,6 +97,16 @@
- 
- 	uint32_t baseInstance;
- 	std::vector<SDrawElementsIndirectCommand> submitCmds;
-+
-+	// mem-0017: per command, the model whose index range was not in the GPU buffers yet
-+	// when the command was added (ModelsToGPUOnFirstDraw), else nullptr. Empty while no
-+	// command waits, else as long as submitCmds. Submit fills the ranges in.
-+	std::vector<const S3DModel*> submitModels;
-+	uint32_t numPendingCmds = 0;
-+	template <typename TObj>
-+	void AddSubmitModel(const TObj* obj);
-+	void PatchPendingCmds();
-+	bool ModelIndicesEmpty();
- };
- 
- #endif //LUA_VAO_IMPL_H
-\ No newline at end of file
+diff --git a/rts/Lua/LuaVAOImpl.cpp b/rts/Lua/LuaVAOImpl.cpp
+index e855556..e811615 100644
 --- a/rts/Lua/LuaVAOImpl.cpp
 +++ b/rts/Lua/LuaVAOImpl.cpp
-@@ -145,7 +145,55 @@
+@@ -164,6 +164,54 @@ const SIndexAndCount LuaVAOImpl::GetDrawIndicesImpl(const TObj* obj)
  	return SIndexAndCount(model->indxStart, model->indxCount);
  }
  
@@ -29,7 +11,7 @@
 +// widgets add a def once and keep the command, so without this the pregame commander
 +// and queued buildings of a type not built yet never draw. The range is filled in at
 +// Submit once the model is in the GPU buffers.
- template<typename TObj>
++template<typename TObj>
 +void LuaVAOImpl::AddSubmitModel(const TObj* obj)
 +{
 +	const SDrawElementsIndirectCommand& cmd = submitCmds.back();
@@ -72,11 +54,10 @@
 +		submitModels.clear();
 +}
 +
-+template<typename TObj>
+ template<typename TObj>
  int LuaVAOImpl::AddObjectsToSubmissionImpl(int id)
  {
- 	DrawCheckInput inputs{
-@@ -156,8 +204,12 @@
+@@ -175,8 +223,12 @@ int LuaVAOImpl::AddObjectsToSubmissionImpl(int id)
  		std::nullopt
  	};
  
@@ -90,7 +71,7 @@
  
  	return submitCmds.size() - 1;
  }
-@@ -175,7 +227,10 @@
+@@ -194,7 +246,10 @@ int LuaVAOImpl::AddObjectsToSubmissionImpl(const sol::stack_table& ids)
  		std::nullopt
  	};
  
@@ -102,7 +83,7 @@
  
  	constexpr auto defaultValue = static_cast<lua_Number>(0);
  	for (std::size_t i = 0u; i < idsSize; ++i) {
-@@ -183,6 +238,7 @@
+@@ -202,6 +257,7 @@ int LuaVAOImpl::AddObjectsToSubmissionImpl(const sol::stack_table& ids)
  		int id = spring::SafeCast<int, lua_Number>(idLua);
  
  		submitCmds.emplace_back(DrawObjectGetCmdImpl<TObj>(id));
@@ -110,7 +91,7 @@
  	}
  
  	return submitCmds.size() - idsSize;
-@@ -463,6 +519,8 @@
+@@ -486,6 +542,8 @@ void LuaVAOImpl::ClearSubmission()
  {
  	baseInstance = 0u;
  	submitCmds.clear();
@@ -119,7 +100,7 @@
  }
  
  
-@@ -521,6 +579,15 @@
+@@ -544,6 +602,15 @@ void LuaVAOImpl::RemoveFromSubmission(int idx)
  
  	// swap-remove; every remaining command already satisfies baseInstance == index,
  	// so only the moved command needs its baseInstance fixed up
@@ -135,7 +116,7 @@
  	if (idx != submitCmds.size() - 1) {
  		submitCmds[idx] = submitCmds.back();
  		submitCmds[idx].baseInstance = static_cast<uint32_t>(idx);
-@@ -538,6 +605,12 @@
+@@ -561,6 +628,12 @@ void LuaVAOImpl::RemoveFromSubmission(int idx)
   */
  void LuaVAOImpl::Submit()
  {
@@ -145,6 +126,28 @@
 +		return;
 +	PatchPendingCmds();
 +
- 	glEnable(GL_PRIMITIVE_RESTART);
- 	glPrimitiveRestartIndex(indxLuaVBO->primitiveRestartIndex);
+ 	vao->Bind();
+ 	glMultiDrawElementsIndirect(GL_TRIANGLES, GL_UNSIGNED_INT, submitCmds.data(), submitCmds.size(), sizeof(SDrawElementsIndirectCommand));
+ 	vao->Unbind();
+diff --git a/rts/Lua/LuaVAOImpl.h b/rts/Lua/LuaVAOImpl.h
+index 39cb050..9344a62 100644
+--- a/rts/Lua/LuaVAOImpl.h
++++ b/rts/Lua/LuaVAOImpl.h
+@@ -97,6 +97,16 @@ private:
  
+ 	uint32_t baseInstance;
+ 	std::vector<SDrawElementsIndirectCommand> submitCmds;
++
++	// mem-0017: per command, the model whose index range was not in the GPU buffers yet
++	// when the command was added (ModelsToGPUOnFirstDraw), else nullptr. Empty while no
++	// command waits, else as long as submitCmds. Submit fills the ranges in.
++	std::vector<const S3DModel*> submitModels;
++	uint32_t numPendingCmds = 0;
++	template <typename TObj>
++	void AddSubmitModel(const TObj* obj);
++	void PatchPendingCmds();
++	bool ModelIndicesEmpty();
+ };
+ 
+ #endif //LUA_VAO_IMPL_H
+\ No newline at end of file

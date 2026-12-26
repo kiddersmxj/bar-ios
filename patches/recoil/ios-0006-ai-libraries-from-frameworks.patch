@@ -1,5 +1,5 @@
 diff --git a/AI/Interfaces/C/src/Interface.cpp b/AI/Interfaces/C/src/Interface.cpp
-index 92d18924..8d3cdfef 100644
+index 92d1892..8d3cdfe 100644
 --- a/AI/Interfaces/C/src/Interface.cpp
 +++ b/AI/Interfaces/C/src/Interface.cpp
 @@ -11,6 +11,8 @@
@@ -24,7 +24,7 @@ index 92d18924..8d3cdfef 100644
  	char libFileName[512];
  	sharedLib_createFullLibName("SkirmishAI", libFileName, sizeof(libFileName));
 diff --git a/rts/ExternalAI/AIInterfaceLibrary.cpp b/rts/ExternalAI/AIInterfaceLibrary.cpp
-index d7380664..3187c972 100644
+index d738066..3187c97 100644
 --- a/rts/ExternalAI/AIInterfaceLibrary.cpp
 +++ b/rts/ExternalAI/AIInterfaceLibrary.cpp
 @@ -13,6 +13,8 @@

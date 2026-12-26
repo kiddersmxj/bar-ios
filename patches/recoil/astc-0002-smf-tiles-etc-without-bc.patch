@@ -1,6 +1,8 @@
+diff --git a/rts/Map/SMF/SMFGroundTextures.cpp b/rts/Map/SMF/SMFGroundTextures.cpp
+index 633ceb0..ff2b7ba 100644
 --- a/rts/Map/SMF/SMFGroundTextures.cpp
 +++ b/rts/Map/SMF/SMFGroundTextures.cpp
-@@ -44,6 +44,7 @@
+@@ -44,6 +44,7 @@ LOG_REGISTER_SECTION_GLOBAL(LOG_SECTION_SMF_GROUND_TEXTURES)
  #define LOG_SECTION_CURRENT LOG_SECTION_SMF_GROUND_TEXTURES
  
  CONFIG(bool , SMFTextureStreaming).defaultValue(false).safemodeValue(true).description("Dynamically load and unload SMF Diffuse textures. Saves VRAM, worse performance and image quality.");
@@ -8,7 +10,7 @@
  CONFIG(float, SMFTextureLodBias).defaultValue(0.0f).safemodeValue(0.0f).description("In case SMFTextureStreaming = false, this parameter controls the sampling lod bias applied to diffuse texture");
  
  std::vector<CSMFGroundTextures::GroundSquare> CSMFGroundTextures::squares;
-@@ -292,12 +293,17 @@
+@@ -292,12 +293,17 @@ void CSMFGroundTextures::ConvolveHeightMap(const int mapWidth, const int mipLeve
  bool CSMFGroundTextures::RecompressTilesIfNeeded()
  {
  	// if DXT1 is supported, we don't need to recompress

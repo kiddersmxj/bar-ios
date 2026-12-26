@@ -1,5 +1,5 @@
 diff --git a/rts/Lua/LuaUnsyncedCtrl.cpp b/rts/Lua/LuaUnsyncedCtrl.cpp
-index 8ce7aee..ed48e96 100644
+index 0948ade..794a65b 100644
 --- a/rts/Lua/LuaUnsyncedCtrl.cpp
 +++ b/rts/Lua/LuaUnsyncedCtrl.cpp
 @@ -264,6 +264,7 @@ bool LuaUnsyncedCtrl::PushEntries(lua_State* L)

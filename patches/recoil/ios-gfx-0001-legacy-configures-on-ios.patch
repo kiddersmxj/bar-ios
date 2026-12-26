@@ -1,5 +1,5 @@
 diff --git a/rts/Rendering/Fonts/CFontTexture.cpp b/rts/Rendering/Fonts/CFontTexture.cpp
-index 3c6ac36..1d6f570 100644
+index 4574031..5fc2480 100644
 --- a/rts/Rendering/Fonts/CFontTexture.cpp
 +++ b/rts/Rendering/Fonts/CFontTexture.cpp
 @@ -15,6 +15,10 @@
@@ -14,7 +14,7 @@ index 3c6ac36..1d6f570 100644
  #endif // HEADLESS
  
 diff --git a/rts/builds/legacy/CMakeLists.txt b/rts/builds/legacy/CMakeLists.txt
-index f1d19ed..577f91d 100644
+index acb8644..10fac06 100644
 --- a/rts/builds/legacy/CMakeLists.txt
 +++ b/rts/builds/legacy/CMakeLists.txt
 @@ -30,6 +30,10 @@ find_package(SDL2 MODULE REQUIRED)

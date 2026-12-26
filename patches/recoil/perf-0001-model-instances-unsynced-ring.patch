@@ -1,8 +1,8 @@
 diff --git a/rts/Rendering/Models/3DModelVAO.cpp b/rts/Rendering/Models/3DModelVAO.cpp
-index 1149f91..4a7c415 100644
+index 619e987..f3fa0bc 100644
 --- a/rts/Rendering/Models/3DModelVAO.cpp
 +++ b/rts/Rendering/Models/3DModelVAO.cpp
-@@ -15,6 +15,29 @@
+@@ -16,6 +16,29 @@
  
  #include "System/Log/ILog.h"
  #include "System/Misc/TracyDefs.h"
@@ -32,7 +32,7 @@ index 1149f91..4a7c415 100644
  
  
  void S3DModelVAO::EnableAttribs(bool inst) const
-@@ -74,6 +97,8 @@ S3DModelVAO::S3DModelVAO()
+@@ -79,6 +102,8 @@ S3DModelVAO::S3DModelVAO()
  	instVBO.Bind();
  	instVBO.New(S3DModelVAO::INSTANCE_BUFFER_NUM_ELEMS * sizeof(SInstanceData), GL_STREAM_DRAW);
  	instVBO.Unbind();
@@ -41,7 +41,7 @@ index 1149f91..4a7c415 100644
  }
  
  std::unique_ptr<S3DModelVAO> S3DModelVAO::instance = nullptr;
-@@ -464,7 +489,18 @@ void S3DModelVAO::Submit(GLenum mode, bool bindUnbind)
+@@ -527,7 +552,18 @@ void S3DModelVAO::Submit(GLenum mode, bool bindUnbind)
  		return;
  
  	instVBO.Bind();
@@ -61,7 +61,7 @@ index 1149f91..4a7c415 100644
  	instVBO.Unbind();
  
  	if (bindUnbind)
-@@ -512,7 +548,10 @@ bool S3DModelVAO::SubmitImmediatelyImpl(const TObj* obj, uint32_t indexStart, ui
+@@ -575,7 +611,10 @@ bool S3DModelVAO::SubmitImmediatelyImpl(const TObj* obj, uint32_t indexStart, ui
  	};
  
  	instVBO.Bind();
@@ -74,10 +74,10 @@ index 1149f91..4a7c415 100644
  
  	immediateBaseInstance = (immediateBaseInstance + 1) % INSTANCE_BUFFER_NUM_IMMEDIATE;
 diff --git a/rts/Rendering/Models/3DModelVAO.hpp b/rts/Rendering/Models/3DModelVAO.hpp
-index 73d2cb5..504c07d 100644
+index c16209c..5d39d19 100644
 --- a/rts/Rendering/Models/3DModelVAO.hpp
 +++ b/rts/Rendering/Models/3DModelVAO.hpp
-@@ -125,6 +125,8 @@ private:
+@@ -138,6 +138,8 @@ private:
  
  	uint32_t batchedBaseInstance   = 0;
  	uint32_t immediateBaseInstance = 0; //note relative index

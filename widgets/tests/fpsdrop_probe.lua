@@ -17,7 +17,8 @@
 --   quit=300     quit at this game second
 --   thermalAt=240 thermalEvery=90   from game second thermalAt, every thermalEvery s send
 --                "/qgov thermal 2" and "/qgov thermal 0" in turn, so the governor's thermal
---                step stops and restarts the radar coverage sheet's animation (0.28t)
+--                step stops and restarts the radar coverage sheet's animation (only with the
+--                governor of 29b1551; the step was removed again)
 
 function widget:GetInfo()
 	return { name = "FPS Drop Probe", desc = "test only", author = "kiddersmxj", layer = 100001, enabled = true }

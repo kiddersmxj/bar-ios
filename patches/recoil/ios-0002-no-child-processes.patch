@@ -1,8 +1,8 @@
 diff --git a/rts/System/Platform/Misc.cpp b/rts/System/Platform/Misc.cpp
-index e78c15dd..912a6024 100644
+index 744f7e7..5bc5e95 100644
 --- a/rts/System/Platform/Misc.cpp
 +++ b/rts/System/Platform/Misc.cpp
-@@ -46,6 +46,9 @@
+@@ -49,6 +49,9 @@
  #include <sys/types.h>
  #include <sys/utsname.h> // for uname()
  #include <unistd.h>
@@ -12,7 +12,7 @@ index e78c15dd..912a6024 100644
  #endif
  
  
-@@ -620,6 +623,14 @@ namespace Platform
+@@ -623,6 +626,14 @@ namespace Platform
  		memset(execError, 0, sizeof(execError));
  		strcpy(execError, "ExecuteProcess failure");
  

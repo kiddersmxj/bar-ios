@@ -1,6 +1,8 @@
+diff --git a/rts/Lua/LuaOpenGL.cpp b/rts/Lua/LuaOpenGL.cpp
+index 14f23b3..b00f90d 100644
 --- a/rts/Lua/LuaOpenGL.cpp
 +++ b/rts/Lua/LuaOpenGL.cpp
-@@ -7280,6 +7280,10 @@
+@@ -7472,6 +7472,10 @@ int LuaOpenGL::ObjectLabel(lua_State* L) {
  
  	const auto objectID = static_cast<GLuint>(luaL_checkinteger(L, 2));
  	const auto* label = luaL_checkstring(L, 3);
@@ -11,7 +13,7 @@
  	glObjectLabel(identifier, objectID, -1, label);
  
  	return 0;
-@@ -7307,6 +7311,9 @@
+@@ -7499,6 +7503,9 @@ int LuaOpenGL::PushDebugGroup(lua_State* L) {
  	std::string message = luaL_checkstring(L, 2);
  	const bool sourceIsThirdParty = luaL_optboolean(L, 3, false);
  
@@ -21,7 +23,7 @@
  	GLint maxLength = 0;
  	glGetIntegerv(GL_MAX_DEBUG_MESSAGE_LENGTH, &maxLength);
  	if (maxLength <= 0)
-@@ -7332,6 +7339,9 @@
+@@ -7524,6 +7531,9 @@ int LuaOpenGL::PushDebugGroup(lua_State* L) {
   * @return nil
   */
  int LuaOpenGL::PopDebugGroup(lua_State* L) {
@@ -31,9 +33,11 @@
  	glPopDebugGroup();
  	return 0;
  }
+diff --git a/rts/Rendering/GL/VBO.cpp b/rts/Rendering/GL/VBO.cpp
+index 86fe926..6d792db 100644
 --- a/rts/Rendering/GL/VBO.cpp
 +++ b/rts/Rendering/GL/VBO.cpp
-@@ -226,7 +226,11 @@
+@@ -226,7 +226,11 @@ void VBO::Resize(GLsizeiptr newSize, GLenum newUsage)
  	usage = newUsage;
  
  	if (isSupported) {
@@ -46,7 +50,7 @@
  		const GLenum oldBoundTarget = curBoundTarget;
  		GLint rbglsize = 0;
  		GLint wbglsize = 0;
-@@ -268,7 +272,7 @@
+@@ -268,7 +272,7 @@ void VBO::Resize(GLsizeiptr newSize, GLenum newUsage)
  			Bind(oldBoundTarget);
  		}
  
@@ -55,7 +59,7 @@
  		if (err != GL_NO_ERROR) {
  			LOG_L(L_ERROR, "[VBO::%s(rbsize=%u,wbsize=%u,rbglsize=%u,wbglsize=%u,usage=%u)] id=%u tgt=0x%x err=0x%x",
  				__func__,
-@@ -389,7 +393,11 @@
+@@ -389,7 +393,11 @@ void VBO::New(GLsizeiptr newSize, GLenum newUsage, const void* newData)
  	}
  
  	if (isSupported) {
@@ -68,7 +72,7 @@
  
  		if (immutableStorage) {
  			glBufferStorage(curBoundTarget, newSize, newData, /*newUsage =*/(GL_MAP_READ_BIT * readableStorage) | GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT | GL_MAP_COHERENT_BIT | GL_DYNAMIC_STORAGE_BIT);
-@@ -397,7 +405,7 @@
+@@ -397,7 +405,7 @@ void VBO::New(GLsizeiptr newSize, GLenum newUsage, const void* newData)
  			glBufferData(curBoundTarget, newSize, newData, newUsage);
  		}
  
@@ -77,6 +81,8 @@
  		if (err != GL_NO_ERROR) {
  			LOG_L(L_ERROR, "[VBO::%s(size=%lu,usage=0x%x,data=%p)] id=%u tgt=0x%x err=0x%x", __func__, (unsigned long) bufSize, usage, data, vboId, curBoundTarget, err);
  			Unbind();
+diff --git a/rts/Rendering/GL/glDebugGroup.cpp b/rts/Rendering/GL/glDebugGroup.cpp
+index c07f684..bd9890d 100644
 --- a/rts/Rendering/GL/glDebugGroup.cpp
 +++ b/rts/Rendering/GL/glDebugGroup.cpp
 @@ -1,6 +1,7 @@
@@ -87,7 +93,7 @@
  
  GL::DebugGroupImpl::DebugGroupImpl(uint32_t id, const char* messsage)
  {
-@@ -14,7 +15,9 @@
+@@ -14,7 +15,9 @@ GL::DebugGroupImpl::~DebugGroupImpl()
  
  std::unique_ptr<GL::DebugGroup> GL::DebugGroup::GetScoped(uint32_t id, const char* messsage)
  {

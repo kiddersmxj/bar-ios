@@ -127,7 +127,7 @@ enum Quality {
 
 /// Writes the app's memory figures to bar-memory.txt in the write dir once a second,
 /// for the quality governor widget, which reads it with VFS.LoadFile. One line:
-/// "footprint_mb available_mb presents thermal".
+/// "footprint_mb available_mb".
 enum MemoryFile {
     private static var timer: DispatchSourceTimer?
 
@@ -145,9 +145,7 @@ enum MemoryFile {
             // Third field: frames presented so far (perf_bench.lua turns it into presents
             // per second). Readers that take the first two numbers are unaffected.
             let presents = Int(bar_display_frames())  // 0 in the headless build
-            // Fourth field: iOS's thermal state as 0 to 3 (AppInfo.thermalLevel); from 2 the
-            // governor stops the radar coverage sheet's animation (quality.md).
-            let line = "\(AppInfo.footprintMB()) \(AppInfo.availableMemoryMB()) \(presents) \(AppInfo.thermalLevel())\n"
+            let line = "\(AppInfo.footprintMB()) \(AppInfo.availableMemoryMB()) \(presents)\n"
             try? Data(line.utf8).write(to: url, options: .atomic)
             try? Data(line.utf8).write(to: userURL, options: .atomic)
         }

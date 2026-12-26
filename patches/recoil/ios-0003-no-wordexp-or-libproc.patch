@@ -1,5 +1,5 @@
 diff --git a/rts/System/FileSystem/DataDirLocater.cpp b/rts/System/FileSystem/DataDirLocater.cpp
-index 760fa1e5..bb6788e4 100644
+index 760fa1e..bb6788e 100644
 --- a/rts/System/FileSystem/DataDirLocater.cpp
 +++ b/rts/System/FileSystem/DataDirLocater.cpp
 @@ -19,6 +19,9 @@
@@ -73,7 +73,7 @@ index 760fa1e5..bb6788e4 100644
  	std::string previous = in;
  
 diff --git a/rts/System/Platform/Mac/CrashHandler.cpp b/rts/System/Platform/Mac/CrashHandler.cpp
-index 0705b63f..6dbaa08c 100644
+index 81e3ff2..b102706 100644
 --- a/rts/System/Platform/Mac/CrashHandler.cpp
 +++ b/rts/System/Platform/Mac/CrashHandler.cpp
 @@ -10,7 +10,10 @@
@@ -88,7 +88,7 @@ index 0705b63f..6dbaa08c 100644
  #include <limits.h>
  #include <unistd.h>
  
-@@ -64,7 +67,16 @@ static void TranslateStackTrace(StackTrace& stacktrace, const int logLevel)
+@@ -81,7 +84,16 @@ static void TranslateStackTrace(StackTrace& stacktrace, const int logLevel)
  		// Parsing output of vmmap will be a pain as it doesn't flush buffers (fgets hangs).
  		// Painful workaround http://www.programmingforums.org/thread36915-2.html
  		char path[PATH_MAX + 1];

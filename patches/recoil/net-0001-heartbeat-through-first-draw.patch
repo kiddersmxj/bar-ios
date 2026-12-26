@@ -1,7 +1,8 @@
 diff --git a/rts/Game/Game.cpp b/rts/Game/Game.cpp
+index 12b6497..8ec8913 100644
 --- a/rts/Game/Game.cpp
 +++ b/rts/Game/Game.cpp
-@@ -1181,6 +1181,9 @@
+@@ -1190,6 +1190,9 @@ bool CGame::Update()
  	good_fpu_control_registers("CGame::Update");
  
  	jobDispatcher.Update();
@@ -12,9 +13,10 @@ diff --git a/rts/Game/Game.cpp b/rts/Game/Game.cpp
  
  	// When video recording do step by step simulation, so each simframe gets a corresponding videoframe
 diff --git a/rts/Game/LoadScreen.cpp b/rts/Game/LoadScreen.cpp
+index c1c5bca..52e8cbb 100644
 --- a/rts/Game/LoadScreen.cpp
 +++ b/rts/Game/LoadScreen.cpp
-@@ -69,10 +69,8 @@
+@@ -69,10 +69,8 @@ CLoadScreen::~CLoadScreen()
  	// thread can not access singleton while its dtor is running
  	assert(!gameLoadThread.joinable());
  
@@ -27,7 +29,7 @@ diff --git a/rts/Game/LoadScreen.cpp b/rts/Game/LoadScreen.cpp
  
  	if (!gu->globalQuit) {
  		activeController = game;
-@@ -106,9 +104,7 @@
+@@ -106,9 +104,7 @@ bool CLoadScreen::Init()
  
  
  	// Create a thread during the loading that pings the host/server, so it knows that this client is still alive/loading
@@ -39,9 +41,10 @@ diff --git a/rts/Game/LoadScreen.cpp b/rts/Game/LoadScreen.cpp
  		game = new CGame(mapFileName, modFileName, saveFile);
  	} catch (...) {
 diff --git a/rts/Game/LoadScreen.h b/rts/Game/LoadScreen.h
+index 716dbf9..f42add1 100644
 --- a/rts/Game/LoadScreen.h
 +++ b/rts/Game/LoadScreen.h
-@@ -53,7 +53,6 @@
+@@ -53,7 +53,6 @@ private:
  	std::string modFileName;
  
  	spring::recursive_mutex mutex;
@@ -50,9 +53,10 @@ diff --git a/rts/Game/LoadScreen.h b/rts/Game/LoadScreen.h
  
  	bool mtLoading;
 diff --git a/rts/Net/Protocol/NetProtocol.cpp b/rts/Net/Protocol/NetProtocol.cpp
+index ca82c1f..3e4f676 100644
 --- a/rts/Net/Protocol/NetProtocol.cpp
 +++ b/rts/Net/Protocol/NetProtocol.cpp
-@@ -36,6 +36,8 @@
+@@ -36,6 +36,8 @@ CNetProtocol::CNetProtocol() {
  
  CNetProtocol::~CNetProtocol()
  {
@@ -61,7 +65,7 @@ diff --git a/rts/Net/Protocol/NetProtocol.cpp b/rts/Net/Protocol/NetProtocol.cpp
  	// when the client-server connection is deleted, make sure
  	// the server cleans up its corresponding connection to the
  	// client
-@@ -162,6 +164,24 @@
+@@ -162,6 +164,24 @@ void CNetProtocol::UpdateLoop()
  	}
  }
  
@@ -87,9 +91,10 @@ diff --git a/rts/Net/Protocol/NetProtocol.cpp b/rts/Net/Protocol/NetProtocol.cpp
  {
  	// any call to clientNet->Send is unsafe while heartbeat thread exists, i.e. during loading
 diff --git a/rts/Net/Protocol/NetProtocol.h b/rts/Net/Protocol/NetProtocol.h
+index 144e487..6079cc8 100644
 --- a/rts/Net/Protocol/NetProtocol.h
 +++ b/rts/Net/Protocol/NetProtocol.h
-@@ -102,6 +102,15 @@
+@@ -102,6 +102,15 @@ public:
  
  	void KeepUpdating(bool b) { keepUpdating = b; }
  
@@ -105,7 +110,7 @@ diff --git a/rts/Net/Protocol/NetProtocol.h b/rts/Net/Protocol/NetProtocol.h
  	void SetDemoRecorder(CDemoRecorder&& r);
  	void ResetDemoRecorder();
  
-@@ -113,6 +122,7 @@
+@@ -113,6 +122,7 @@ public:
  
  private:
  	std::atomic<bool> keepUpdating;

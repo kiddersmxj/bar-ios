@@ -1,5 +1,5 @@
 diff --git a/rts/Rendering/GL/RenderBuffers.h b/rts/Rendering/GL/RenderBuffers.h
-index 22faf54..d31f34d 100644
+index f1c04a8..a95f995 100644
 --- a/rts/Rendering/GL/RenderBuffers.h
 +++ b/rts/Rendering/GL/RenderBuffers.h
 @@ -391,6 +391,12 @@ public:
@@ -15,7 +15,7 @@ index 22faf54..d31f34d 100644
  		// clear
  		verts.clear();
  		indcs.clear();
-@@ -905,7 +911,7 @@ inline void TypedRenderBuffer<T>::DrawElements(uint32_t mode, bool rewind)
+@@ -909,7 +915,7 @@ inline void TypedRenderBuffer<T>::DrawElements(uint32_t mode, bool rewind)
  	assert(vao.GetIdRaw() > 0);
  #endif
  	vao.Bind();
@@ -24,7 +24,7 @@ index 22faf54..d31f34d 100644
  	vao.Unbind();
  	#undef BUFFER_OFFSET
  
-@@ -936,7 +942,7 @@ inline void TypedRenderBuffer<T>::DrawElementsRange(uint32_t mode, size_t eboRan
+@@ -940,7 +946,7 @@ inline void TypedRenderBuffer<T>::DrawElementsRange(uint32_t mode, size_t eboRan
  	assert(vao.GetIdRaw() > 0);
  #endif
  	vao.Bind();
@@ -33,7 +33,7 @@ index 22faf54..d31f34d 100644
  	vao.Unbind();
  
  	numSubmits[1] += 1;
-@@ -996,6 +1002,7 @@ inline void TypedRenderBuffer<T>::CondInit()
+@@ -1000,6 +1006,7 @@ inline void TypedRenderBuffer<T>::CondInit()
  		p.name = std::string(vboTypeName);
  		p.type = bufferType;
  		p.optimizeForStreaming = optimizeForStreaming;
@@ -41,7 +41,7 @@ index 22faf54..d31f34d 100644
  
  		vbo = IStreamBuffer<VertType>::CreateInstance(p);
  	}
-@@ -1007,6 +1014,7 @@ inline void TypedRenderBuffer<T>::CondInit()
+@@ -1011,6 +1018,7 @@ inline void TypedRenderBuffer<T>::CondInit()
  		p.name = std::string(vboTypeName);
  		p.type = bufferType;
  		p.optimizeForStreaming = optimizeForStreaming;
@@ -50,10 +50,10 @@ index 22faf54..d31f34d 100644
  		ebo = IStreamBuffer<IndcType>::CreateInstance(p);
  	}
 diff --git a/rts/Rendering/GL/StreamBuffer.cpp b/rts/Rendering/GL/StreamBuffer.cpp
-index 5216e10..2f13e10 100644
+index 8bc6638..9a2c983 100644
 --- a/rts/Rendering/GL/StreamBuffer.cpp
 +++ b/rts/Rendering/GL/StreamBuffer.cpp
-@@ -8,6 +8,15 @@
+@@ -10,6 +10,15 @@
  #include "Rendering/GlobalRenderingInfo.h"
  
  #include "System/Misc/TracyDefs.h"
@@ -70,7 +70,7 @@ index 5216e10..2f13e10 100644
  
  //////////////////////////////////////////////////////////////////////
 diff --git a/rts/Rendering/GL/StreamBuffer.h b/rts/Rendering/GL/StreamBuffer.h
-index 8ede153..c435431 100644
+index 406f3ae..e0bb203 100644
 --- a/rts/Rendering/GL/StreamBuffer.h
 +++ b/rts/Rendering/GL/StreamBuffer.h
 @@ -6,7 +6,9 @@
@@ -96,15 +96,15 @@ index 8ede153..c435431 100644
  	static void PutBufferLocks();
  
  	IStreamBufferConcept(IStreamBufferConcept::StreamBufferCreationParams p, std::string_view bufferTypeName);
-@@ -107,6 +113,7 @@ public:
- 
- 	virtual void Unmap() = 0;
+@@ -125,6 +131,7 @@ public:
  	virtual void SwapBuffer() {};
+ 	// discards the contents, for users that upload everything again afterwards
+ 	virtual void Invalidate() {};
 +	virtual void NextFrame() {}; // perf-0002: the frame is over, its elements stay where they are
  
  	virtual bool HasClientPtr() const { return false; };
  	virtual uint32_t BufferElemOffset() const { return 0; };
-@@ -198,6 +205,7 @@ public:
+@@ -216,6 +223,7 @@ public:
  		: IStreamBuffer<T>(p, spring::TypeToCStr<decltype(*this)>())
  		, clientMem{ false }
  		, buffer{ nullptr }
@@ -112,7 +112,7 @@ index 8ede153..c435431 100644
  	{
  		Init();
  	}
-@@ -208,6 +216,8 @@ public:
+@@ -226,6 +234,8 @@ public:
  	void Init() override {
  		this->byteSize = this->GetAlignedByteSize(this->numElements * sizeof(T));;
  		this->CreateBuffer(this->byteSize, this->optimizeForStreaming ? GL_STREAM_DRAW : GL_STATIC_DRAW);
@@ -121,7 +121,7 @@ index 8ede153..c435431 100644
  	}
  
  	void Kill(bool deleteBuffer) override {
-@@ -234,11 +244,48 @@ public:
+@@ -252,11 +262,49 @@ public:
  			buffer = static_cast<T*>(recoil::aligned_alloc(256, this->byteSize));
  			assert(buffer);
  		}
@@ -150,6 +150,7 @@ index 8ede153..c435431 100644
 +		// frame reads, so the write needs no sync. glBufferSubData into a buffer the GPU
 +		// is using became a buffer copy on Zink, and a copy ends the render pass: a full
 +		// load and store of the frame on a tile-based GPU, for every font End().
++		// It never sets uploaded, so the per-frame orphaning in Invalidate() skips it.
 +		if (unsynced) {
 +			const uint32_t count = this->mapElemOffet + this->mapElemCount - uploadFrom;
 +			if (count == 0) {
@@ -170,7 +171,7 @@ index 8ede153..c435431 100644
  		// BufferSubDataImpl can upload only updated elements
  		glBufferSubData(
  			this->target,
-@@ -251,9 +298,21 @@ public:
+@@ -282,10 +330,22 @@ public:
  	}
  
  	bool HasClientPtr() const override { return clientMem; };
@@ -184,6 +185,7 @@ index 8ede153..c435431 100644
 +	uint32_t BufferElemOffset() const override { return ringBase; }
  private:
  	bool clientMem;
+ 	bool uploaded = false;
  	T* buffer;
 +	bool unsynced;
 +	uint32_t ringBase = 0;   // perf-0002: where this frame's element 0 sits in the buffer
