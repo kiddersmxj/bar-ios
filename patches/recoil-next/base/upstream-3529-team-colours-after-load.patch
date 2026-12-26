@@ -1,0 +1,14 @@
+diff --git a/rts/Sim/Objects/SolidObject.cpp b/rts/Sim/Objects/SolidObject.cpp
+index 750de80..8b7d5cd 100644
+--- a/rts/Sim/Objects/SolidObject.cpp
++++ b/rts/Sim/Objects/SolidObject.cpp
+@@ -94,6 +94,9 @@ CSolidObject::CSolidObject()
+ void CSolidObject::PostLoad()
+ {
+ 	RECOIL_DETAILED_TRACY_ZONE;
++	// not saved (custom palette colors are not either), so start from the team color again
++	paletteIndex = static_cast<uint16_t>(team);
++
+ 	if ((model = GetDef()->LoadModel()) == nullptr)
+ 		return;
+ 

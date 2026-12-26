@@ -1,0 +1,238 @@
+diff --git a/cont/LuaUI/widgets.lua b/cont/LuaUI/widgets.lua
+index bbed83d..8ad2448 100644
+--- a/cont/LuaUI/widgets.lua
++++ b/cont/LuaUI/widgets.lua
+@@ -104,6 +104,7 @@ widgetHandler = {
+ local flexCallIns = {
+   'GamePreload',
+   'GameStart',
++  'GameLoaded',
+   'GameOver',
+   'GamePaused',
+   'GameFrame',
+@@ -182,6 +183,7 @@ end
+ local callInLists = {
+   'GamePreload',
+   'GameStart',
++  'GameLoaded',
+   'Shutdown',
+   'Update',
+   'TextCommand',
+@@ -1702,6 +1704,13 @@ function widgetHandler:GameStart()
+   return
+ end
+ 
++function widgetHandler:GameLoaded()
++  for _,w in ipairs(self.GameLoadedList) do
++    w:GameLoaded()
++  end
++  return
++end
++
+ function widgetHandler:GameOver()
+   for _,w in ipairs(self.GameOverList) do
+     w:GameOver()
+diff --git a/rts/Game/Game.cpp b/rts/Game/Game.cpp
+index 63701b2..2981595 100644
+--- a/rts/Game/Game.cpp
++++ b/rts/Game/Game.cpp
+@@ -521,6 +521,9 @@ void CGame::Load(const std::string& mapFileName)
+ 		}
+ 	}
+ 
++	if (!forcedQuit && IsSavedGame())
++		saveFileHandler->PostLoad();
++
+ 	Watchdog::DeregisterThread(WDT_LOAD);
+ 	AddTimedJobs();
+ 
+diff --git a/rts/Lua/LuaHandle.cpp b/rts/Lua/LuaHandle.cpp
+index d09597d..114aa71 100644
+--- a/rts/Lua/LuaHandle.cpp
++++ b/rts/Lua/LuaHandle.cpp
+@@ -767,6 +767,28 @@ void CLuaHandle::GameStart()
+ }
+ 
+ 
++/*** Called once when a game finishes loading from a native save (`.ssf`), paused at the saved frame.
++ *
++ * Takes the place of `GameStart`. Not called for old style Lua saves, which use `GameStart` plus `Load`.
++ *
++ * @function Callins:GameLoaded
++ */
++void CLuaHandle::GameLoaded()
++{
++	RECOIL_DETAILED_TRACY_ZONE;
++	LUA_CALL_IN_CHECK(L);
++	luaL_checkstack(L, 3, __func__);
++
++	const LuaUtils::ScopedDebugTraceBack traceBack(L);
++
++	static const LuaHashString cmdStr(__func__);
++	if (!cmdStr.GetGlobalFunc(L))
++		return;
++
++	RunCallInTraceback(L, cmdStr, 0, 0, traceBack.GetErrFuncIdx(), false);
++}
++
++
+ /*** Called when the game ends
+  *
+  * @function Callins:GameOver
+diff --git a/rts/Lua/LuaHandle.h b/rts/Lua/LuaHandle.h
+index e016400..2552f34 100644
+--- a/rts/Lua/LuaHandle.h
++++ b/rts/Lua/LuaHandle.h
+@@ -113,6 +113,7 @@ class CLuaHandle : public CEventClient
+ 
+ 		void GamePreload() override;
+ 		void GameStart() override;
++		void GameLoaded() override;
+ 		void GameOver(const std::vector<unsigned char>& winningAllyTeams) override;
+ 		void GamePaused(int playerID, bool paused) override;
+ 		void GameFrame(int frameNum) override;
+diff --git a/rts/Net/GameServer.cpp b/rts/Net/GameServer.cpp
+index a630a94..0c40bda 100644
+--- a/rts/Net/GameServer.cpp
++++ b/rts/Net/GameServer.cpp
+@@ -293,6 +293,13 @@ void CGameServer::PostLoad(int newServerFrameNum)
+ 	for (GameParticipant& p: players) {
+ 		p.lastFrameResponse = newServerFrameNum;
+ 	}
++
++	// a loaded save starts paused; any later and frames past the saved one are sent
++	isPaused = true;
++
++	// a regular pause message, so every client and its GamePaused callin agree
++	if (HasLocalClient())
++		Broadcast(CBaseNetProtocol::Get().SendPause(localClientNumber, true));
+ }
+ 
+ 
+diff --git a/rts/System/EventClient.h b/rts/System/EventClient.h
+index 122ca95..63ac339 100644
+--- a/rts/System/EventClient.h
++++ b/rts/System/EventClient.h
+@@ -117,6 +117,7 @@ class CEventClient
+ 
+ 		virtual void GamePreload() {}
+ 		virtual void GameStart() {}
++		virtual void GameLoaded() {}
+ 		virtual void GameOver(const std::vector<unsigned char>& winningAllyTeams) {}
+ 		virtual void GamePaused(int playerID, bool paused) {}
+ 		virtual void GameFrame(int gameFrame) {}
+diff --git a/rts/System/EventHandler.cpp b/rts/System/EventHandler.cpp
+index d58a650..64c13f5 100644
+--- a/rts/System/EventHandler.cpp
++++ b/rts/System/EventHandler.cpp
+@@ -538,6 +538,12 @@ void CEventHandler::GameStart()
+ 	ITERATE_EVENTCLIENTLIST_NA(GameStart);
+ }
+ 
++void CEventHandler::GameLoaded()
++{
++	ZoneScoped;
++	ITERATE_EVENTCLIENTLIST_NA(GameLoaded);
++}
++
+ void CEventHandler::GameOver(const std::vector<unsigned char>& winningAllyTeams)
+ {
+ 	ZoneScoped;
+diff --git a/rts/System/EventHandler.h b/rts/System/EventHandler.h
+index 8f90360..55fe2c2 100644
+--- a/rts/System/EventHandler.h
++++ b/rts/System/EventHandler.h
+@@ -55,6 +55,7 @@ class CEventHandler
+ 
+ 		void GamePreload();
+ 		void GameStart();
++		void GameLoaded();
+ 		void GameOver(const std::vector<unsigned char>& winningAllyTeams);
+ 		void GamePaused(int playerID, bool paused);
+ 		void GameFrame(int gameFrame);
+diff --git a/rts/System/Events.def b/rts/System/Events.def
+index ee93b45..d87265b 100644
+--- a/rts/System/Events.def
++++ b/rts/System/Events.def
+@@ -27,6 +27,7 @@
+ 
+ 	SETUP_EVENT(GamePreload,   MANAGED_BIT)
+ 	SETUP_EVENT(GameStart,     MANAGED_BIT)
++	SETUP_EVENT(GameLoaded,    MANAGED_BIT)
+ 	SETUP_EVENT(GameOver,      MANAGED_BIT)
+ 	SETUP_EVENT(GamePaused,    MANAGED_BIT)
+ 	SETUP_EVENT(GameFrame,     MANAGED_BIT)
+diff --git a/rts/System/LoadSave/CregLoadSaveHandler.cpp b/rts/System/LoadSave/CregLoadSaveHandler.cpp
+index a3ed63a..c418df8 100644
+--- a/rts/System/LoadSave/CregLoadSaveHandler.cpp
++++ b/rts/System/LoadSave/CregLoadSaveHandler.cpp
+@@ -39,6 +39,8 @@
+ #include "Sim/Units/Scripts/UnitScriptEngine.h"
+ #include "Sim/Units/Scripts/NullUnitScript.h"
+ #include "Sim/Weapons/PlasmaRepulser.h"
++#include "System/EventHandler.h"
++#include "System/LoadLock.h"
+ #include "System/SafeUtil.h"
+ #include "System/Platform/errorhandler.h"
+ #include "System/FileSystem/DataDirsAccess.h"
+@@ -424,14 +426,31 @@ void CCregLoadSaveHandler::LoadAIData()
+ 	// cleanup
+ 	iss.str("");
+ 
+-	gs->paused = false;
++	LEAVE_SYNCED_CODE();
++#else //USING_CREG
++	LOG_L(L_ERROR, "Load failed: creg is disabled");
++#endif //USING_CREG
++}
++
++void CCregLoadSaveHandler::PostLoad()
++{
++#ifdef USING_CREG
++	ENTER_SYNCED_CODE();
++
++	// keep the pause set in CGameServer::PostLoad
++	gs->paused = true;
++	game->paused = true;
++
+ 	if (gameServer != nullptr) {
+-		gameServer->isPaused = false;
++		gameServer->isPaused = true;
+ 		gameServer->syncErrorFrame = 0;
+ 	}
+ 
++	{
++		auto lock = CLoadLock::GetUniqueLock();
++		eventHandler.GameLoaded();
++	}
++
+ 	LEAVE_SYNCED_CODE();
+-#else //USING_CREG
+-	LOG_L(L_ERROR, "Load failed: creg is disabled");
+ #endif //USING_CREG
+ }
+diff --git a/rts/System/LoadSave/CregLoadSaveHandler.h b/rts/System/LoadSave/CregLoadSaveHandler.h
+index 41f22a6..88a120a 100644
+--- a/rts/System/LoadSave/CregLoadSaveHandler.h
++++ b/rts/System/LoadSave/CregLoadSaveHandler.h
+@@ -16,6 +16,7 @@ public:
+ 	bool LoadGameStartInfo(const std::string& path) override;
+ 	void LoadGame() override;
+ 	void LoadAIData() override;
++	void PostLoad() override;
+ 	void SaveGame(const std::string& path) override;
+ 
+ protected:
+diff --git a/rts/System/LoadSave/LoadSaveHandler.h b/rts/System/LoadSave/LoadSaveHandler.h
+index 6067a39..f2efb3b 100644
+--- a/rts/System/LoadSave/LoadSaveHandler.h
++++ b/rts/System/LoadSave/LoadSaveHandler.h
+@@ -35,6 +35,8 @@ public:
+ 	virtual bool LoadGameStartInfo(const std::string& file) = 0;
+ 	virtual void LoadGame() = 0;
+ 	virtual void LoadAIData() = 0;
++	/// after the AIs loaded, before the loading thread ends
++	virtual void PostLoad() {}
+ 
+ 	void SaveInfo(const std::string& _mapName, const std::string& _modName) {
+ 		mapName = _mapName;
