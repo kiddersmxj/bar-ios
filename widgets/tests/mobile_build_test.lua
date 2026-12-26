@@ -498,6 +498,11 @@ function widget:Update()
 		if not ok then
 			check("step " .. i .. " ran", false, tostring(err))
 		end
+		-- and so does a step that stalled while it ran: a screenshot waits for the one
+		-- before it to be written, which at 2556 x 1179 on Fallendell is up to a second,
+		-- so a tap sent after it would otherwise meet its check in the same frame (the
+		-- two cancel checks failed so on both engines, 2026-12-26)
+		lag = math.max(lag, Spring.DiffTimers(Spring.GetTimer(), timer) - step[1])
 		i = i + 1
 	end
 end
