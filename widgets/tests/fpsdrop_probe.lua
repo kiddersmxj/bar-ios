@@ -15,13 +15,18 @@
 --   debug=1      engine timers on (/debug 1 0) for the top lines (default 1)
 --   wprof=1      BAR's Widget Profiler on (default 1)
 --   quit=300     quit at this game second
+--   thermalAt=240 thermalEvery=90   from game second thermalAt, every thermalEvery s send
+--                "/qgov thermal 2" and "/qgov thermal 0" in turn, so the governor's thermal
+--                step stops and restarts the radar coverage sheet's animation (0.28t)
 
 function widget:GetInfo()
 	return { name = "FPS Drop Probe", desc = "test only", author = "kiddersmxj", layer = 100001, enabled = true }
 end
 
 local getTimer, diff = Spring.GetTimer, Spring.DiffTimers
-local plan = { touches = 0, touchFrom = 40, touchTo = 200, debug = 1, wprof = 1, quit = 0 }
+local plan = { touches = 0, touchFrom = 40, touchTo = 200, debug = 1, wprof = 1, quit = 0, thermalAt = 0,
+	thermalEvery = 90 }
+local nextThermal, thermalHot = nil, false
 local lastTick, lastFrame, draws = nil, 0, 0
 local profLast, topLast, topStart = {}, {}, nil
 local wcost, wcovered, wgen = {}, 0, -1
@@ -257,6 +262,15 @@ function widget:Update()
 			nextComboAt = t + 2
 		end
 	end
+	if plan.thermalAt > 0 and gs >= plan.thermalAt then
+		nextThermal = nextThermal or gs
+		if gs >= nextThermal then
+			thermalHot = not thermalHot
+			log("thermal f=%d send %d", f, thermalHot and 2 or 0)
+			Spring.SendCommands("qgov thermal " .. (thermalHot and 2 or 0))
+			nextThermal = gs + plan.thermalEvery
+		end
+	end
 	if plan.quit > 0 and gs >= plan.quit then
 		log("quit at game second %.0f", gs)
 		Spring.SendCommands("quitforce")
@@ -276,11 +290,13 @@ function widget:Update()
 	local secs = diff(getTimer(), lastTick)
 	if secs < 1 then return end
 	local gov = WG.qualityGovernor and WG.qualityGovernor.level or -1
-	log("sec f=%d gs=%.0f fps=%.1f sim=%.2f draw_ms=%.0f sim_ms=%.0f luau_ms=%.0f luas_ms=%.0f gc_ms=%.0f luamem=%.0f gov=%d units=%d sel=%d",
+	log("sec f=%d gs=%.0f fps=%.1f sim=%.2f draw_ms=%.0f sim_ms=%.0f luau_ms=%.0f luas_ms=%.0f gc_ms=%.0f luamem=%.0f gov=%d units=%d sel=%d anim=%d still=%s",
 		f, gs, draws / secs, (f - lastFrame) / secs / 30, rate("Draw", secs), rate("Sim", secs),
 		rate("Lua::Callins::Unsynced", secs), rate("Lua::Callins::Synced", secs),
 		rate("Lua::CollectGarbage::Unsynced", secs) + rate("Lua::CollectGarbage::Synced", secs),
-		collectgarbage("count") / 1024, gov, #Spring.GetAllUnits(), Spring.GetSelectedUnitsCount())
+		collectgarbage("count") / 1024, gov, #Spring.GetAllUnits(), Spring.GetSelectedUnitsCount(),
+		Spring.GetConfigInt("RadarPreviewAnimations", 1),
+		tostring(WG.qualityGovernor and WG.qualityGovernor.sheetStill))
 	draws, lastTick, lastFrame = 0, getTimer(), f
 	local ts = diff(getTimer(), topStart)
 	if ts >= 5 then
