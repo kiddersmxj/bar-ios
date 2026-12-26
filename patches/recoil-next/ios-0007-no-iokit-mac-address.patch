@@ -1,0 +1,57 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 2e6c400..5fe4068 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -93,9 +93,14 @@ if    (APPLE)
+ 	if    (MACOSX_BUNDLE)
+ 		add_definitions(-DMACOSX_BUNDLE)
+ 	endif (MACOSX_BUNDLE)
+-	find_library(IOKIT_FRAMEWORK IOKit REQUIRED)
+ 	find_library(COREFOUNDATION_FRAMEWORK CoreFoundation REQUIRED)
+-	link_libraries(${IOKIT_FRAMEWORK} ${COREFOUNDATION_FRAMEWORK})
++	if    (IOS)
++		# no IOKit for apps on iOS: the MAC address stays zero there (Platform/Misc.cpp)
++		link_libraries(${COREFOUNDATION_FRAMEWORK})
++	else  (IOS)
++		find_library(IOKIT_FRAMEWORK IOKit REQUIRED)
++		link_libraries(${IOKIT_FRAMEWORK} ${COREFOUNDATION_FRAMEWORK})
++	endif (IOS)
+ 	# Render through Mesa (EGL, Zink) -> Vulkan (KosmicKrisp/MoltenVK) -> Metal instead of Apple's GL 4.1
+ 	# iOS has no MacEGLBridge: the app supplies the GL context through SDL_GL_*.
+ 	if    (IOS)
+diff --git a/rts/System/Platform/Misc.cpp b/rts/System/Platform/Misc.cpp
+index 5bc5e95..c9e35e8 100644
+--- a/rts/System/Platform/Misc.cpp
++++ b/rts/System/Platform/Misc.cpp
+@@ -29,9 +29,12 @@
+ 	#include <climits> // for PATH_MAX
+ 
+ 	#include <mach-o/dyld.h>
++	#include <TargetConditionals.h>
++	#if !TARGET_OS_IPHONE
+ 	#include <IOKit/IOKitLib.h>
+ 	#include <IOKit/IOBSD.h>
+ 	#include <IOKit/network/IOEthernetController.h>
++	#endif
+ 
+ #elif defined( __FreeBSD__)
+ 	#include <sys/sysctl.h>
+@@ -768,6 +771,10 @@ namespace Platform
+ 	std::array<uint8_t, 6> GetRawMacAddr() {
+ 		std::array<uint8_t, 6> macAddr = {{0, 0, 0, 0, 0, 0}};
+ 
++	#if TARGET_OS_IPHONE
++		// iOS has no IOKit registry for apps and hides the hardware address
++		return macAddr;
++	#else
+ 		// getifaddrs() reports the per-network private Wi-Fi address, so ask IOKit for the hardware one
+ 		const io_service_t service = IOServiceGetMatchingService(kIOMainPortDefault, IOBSDNameMatching(kIOMainPortDefault, 0, "en0"));
+ 
+@@ -786,6 +793,7 @@ namespace Platform
+ 
+ 		IOObjectRelease(service);
+ 		return macAddr;
++	#endif
+ 	}
+ 
+ 	#else

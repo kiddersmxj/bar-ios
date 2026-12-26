@@ -1,0 +1,30 @@
+diff --git a/rts/System/Platform/Mac/Keyboard.cpp b/rts/System/Platform/Mac/Keyboard.cpp
+index 1b40399..321060b 100644
+--- a/rts/System/Platform/Mac/Keyboard.cpp
++++ b/rts/System/Platform/Mac/Keyboard.cpp
+@@ -2,6 +2,19 @@
+ 
+ #include "Keyboard.h"
+ 
++#include <TargetConditionals.h>
++#if TARGET_OS_IPHONE
++// iOS has no AppKit: keys and modifiers come through SDL as they are. Headless
++// builds link the SDL stubs, which lack what the macOS code below calls.
++namespace MacKeyboard {
++	void DisableAutoFill() {}
++	void Init() {}
++	void TranslateEvent(SDL_Event&) {}
++	SDL_Keymod TranslateMods(SDL_Keymod mods) { return mods; }
++	const std::vector<SDL_Scancode>& GetHeldKeys() { static const std::vector<SDL_Scancode> none; return none; }
++};
++#else
++
+ #include <algorithm>
+ #include <array>
+ #include <cstdint>
+@@ -303,3 +316,5 @@ const std::vector<SDL_Scancode>& GetHeldKeys()
+ }
+ 
+ };
++
++#endif // !TARGET_OS_IPHONE
