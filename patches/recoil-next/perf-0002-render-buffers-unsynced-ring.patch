@@ -70,7 +70,7 @@ index 8bc6638..9a2c983 100644
  
  //////////////////////////////////////////////////////////////////////
 diff --git a/rts/Rendering/GL/StreamBuffer.h b/rts/Rendering/GL/StreamBuffer.h
-index 406f3ae..8f85785 100644
+index 406f3ae..e0bb203 100644
 --- a/rts/Rendering/GL/StreamBuffer.h
 +++ b/rts/Rendering/GL/StreamBuffer.h
 @@ -6,7 +6,9 @@
@@ -104,29 +104,7 @@ index 406f3ae..8f85785 100644
  
  	virtual bool HasClientPtr() const { return false; };
  	virtual uint32_t BufferElemOffset() const { return 0; };
-@@ -204,9 +211,21 @@ public:
- 	}
- 
- 	bool HasClientPtr() const override { return clientMem; };
-+
-+	// perf-0002: the next frame starts after this one's elements, so it never writes
-+	// over data the GPU may still read for an earlier frame.
-+	void NextFrame() override {
-+		ringBase += frameEnd;
-+		frameEnd = 0;
-+	}
-+	uint32_t BufferElemOffset() const override { return ringBase; }
- private:
- 	bool clientMem;
- 	T* buffer;
-+	bool unsynced;
-+	uint32_t ringBase = 0;   // perf-0002: where this frame's element 0 sits in the buffer
-+	uint32_t frameEnd = 0;   // elements this frame has written
-+	uint32_t uploadFrom = 0; // first element the pending Unmap writes
- };
- 
- template<typename T>
-@@ -216,6 +235,7 @@ public:
+@@ -216,6 +223,7 @@ public:
  		: IStreamBuffer<T>(p, spring::TypeToCStr<decltype(*this)>())
  		, clientMem{ false }
  		, buffer{ nullptr }
@@ -134,7 +112,7 @@ index 406f3ae..8f85785 100644
  	{
  		Init();
  	}
-@@ -226,6 +246,8 @@ public:
+@@ -226,6 +234,8 @@ public:
  	void Init() override {
  		this->byteSize = this->GetAlignedByteSize(this->numElements * sizeof(T));;
  		this->CreateBuffer(this->byteSize, this->optimizeForStreaming ? GL_STREAM_DRAW : GL_STATIC_DRAW);
@@ -143,7 +121,7 @@ index 406f3ae..8f85785 100644
  	}
  
  	void Kill(bool deleteBuffer) override {
-@@ -252,11 +274,49 @@ public:
+@@ -252,11 +262,49 @@ public:
  			buffer = static_cast<T*>(recoil::aligned_alloc(256, this->byteSize));
  			assert(buffer);
  		}
@@ -193,3 +171,26 @@ index 406f3ae..8f85785 100644
  		// BufferSubDataImpl can upload only updated elements
  		glBufferSubData(
  			this->target,
+@@ -282,10 +330,22 @@ public:
+ 	}
+ 
+ 	bool HasClientPtr() const override { return clientMem; };
++
++	// perf-0002: the next frame starts after this one's elements, so it never writes
++	// over data the GPU may still read for an earlier frame.
++	void NextFrame() override {
++		ringBase += frameEnd;
++		frameEnd = 0;
++	}
++	uint32_t BufferElemOffset() const override { return ringBase; }
+ private:
+ 	bool clientMem;
+ 	bool uploaded = false;
+ 	T* buffer;
++	bool unsynced;
++	uint32_t ringBase = 0;   // perf-0002: where this frame's element 0 sits in the buffer
++	uint32_t frameEnd = 0;   // elements this frame has written
++	uint32_t uploadFrom = 0; // first element the pending Unmap writes
+ };
+ 
+ template<typename T>

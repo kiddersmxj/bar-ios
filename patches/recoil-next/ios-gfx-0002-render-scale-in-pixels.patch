@@ -99,51 +99,6 @@ index 1bb46f6..7272cc6 100644
  	//enforce >=0 https://github.com/beyond-all-reason/spring/issues/23
  	//winPosX = std::max(winPosX, 0);
  	//winPosY = std::max(winPosY, 0);
-diff --git a/rts/Rendering/GlobalRendering.cpp.rej b/rts/Rendering/GlobalRendering.cpp.rej
-new file mode 100644
-index 0000000..ac0dace
---- /dev/null
-+++ b/rts/Rendering/GlobalRendering.cpp.rej
-@@ -0,0 +1,39 @@
-+diff a/rts/Rendering/GlobalRendering.cpp b/rts/Rendering/GlobalRendering.cpp	(rejected hunks)
-+@@ -425,6 +433,12 @@ SDL_Window* CGlobalRendering::CreateSDLWindow(const char* title) const
-+ 	//   SDL_WINDOW_FULLSCREEN_DESKTOP for "fake" fullscreen that takes the size of the desktop;
-+ 	//   and 0 for windowed mode.
-+ 
-++#if defined(__APPLE__) && TARGET_OS_IPHONE
-++	// The GL provider (the app's EGL surface on a CAMetalLayer) sizes the
-++	// drawable as the window's points times native scale times this.
-++	SDL_SetHint("RECOIL_RENDER_SCALE", std::to_string(configHandler->GetFloat("RenderScale")).c_str());
-++#endif
-++
-+ 	uint32_t sdlFlags  = (SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE);
-+ 	         sdlFlags |= (borderless_ ? SDL_WINDOW_FULLSCREEN_DESKTOP : SDL_WINDOW_FULLSCREEN) * fullScreen_;
-+ 	         sdlFlags |= (SDL_WINDOW_BORDERLESS * borderless_);
-+@@ -1577,6 +1591,24 @@ void CGlobalRendering::ReadWindowPosAndSize()
-+ 	SDL_GetWindowSize(sdlWindow, &winSizeX, &winSizeY);
-+ 	SDL_GetWindowPosition(sdlWindow, &winPosX, &winPosY);
-+ 
-++#if defined(__APPLE__) && TARGET_OS_IPHONE
-++	// SDL's window size is in points here. Everything downstream (viewport,
-++	// UI layout, mouse) works in the drawable's pixels instead.
-++	int pxX = 0, pxY = 0;
-++	SDL_GL_GetDrawableSize(sdlWindow, &pxX, &pxY);
-++	if (pxX > 0 && pxY > 0 && winSizeX > 0 && winSizeY > 0) {
-++		pixelsPerPointX = float(pxX) / winSizeX;
-++		pixelsPerPointY = float(pxY) / winSizeY;
-++		screenSizeX = int(screenSizeX * pixelsPerPointX + 0.5f);
-++		screenSizeY = int(screenSizeY * pixelsPerPointY + 0.5f);
-++		winSizeX = pxX;
-++		winSizeY = pxY;
-++		winPosX = 0;
-++		winPosY = 0;
-++		LOG("[GR::%s] window %dx%d px, %.3fx%.3f px per point", __func__, winSizeX, winSizeY, pixelsPerPointX, pixelsPerPointY);
-++	}
-++#endif
-++
-+ 	//enforce >=0 https://github.com/beyond-all-reason/spring/issues/23
-+ 	//winPosX = std::max(winPosX, 0);
-+ 	//winPosY = std::max(winPosY, 0);
 diff --git a/rts/Rendering/GlobalRendering.h b/rts/Rendering/GlobalRendering.h
 index 2a4296a..aa3ab4c 100644
 --- a/rts/Rendering/GlobalRendering.h
@@ -169,19 +124,3 @@ index 2a4296a..aa3ab4c 100644
  	float minViewRange;
  	float maxViewRange;
  	/**
-diff --git a/rts/System/Input/MouseInput.cpp.rej b/rts/System/Input/MouseInput.cpp.rej
-new file mode 100644
-index 0000000..6e1697c
---- /dev/null
-+++ b/rts/System/Input/MouseInput.cpp.rej
-@@ -0,0 +1,10 @@
-+diff a/rts/System/Input/MouseInput.cpp b/rts/System/Input/MouseInput.cpp	(rejected hunks)
-+@@ -218,7 +226,7 @@ bool IMouseInput::WarpPos(int2 pos)
-+ 		SDL_ShowCursor(SDL_DISABLE);
-+ 	#endif
-+ 
-+-	SDL_WarpMouseInWindow(globalRendering->GetWindow(), pos.x, pos.y);
-++	SDL_WarpMouseInWindow(globalRendering->GetWindow(), int(pos.x / globalRendering->pixelsPerPointX), int(pos.y / globalRendering->pixelsPerPointY));
-+ 
-+ 	// SDL_WarpMouse generates SDL_MOUSEMOTION events
-+ 	// in `middle click scrolling` those SDL generated ones would point into
