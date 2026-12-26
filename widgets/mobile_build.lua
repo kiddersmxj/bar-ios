@@ -1344,10 +1344,7 @@ local function drawCell(r, udid, selected)
 	})
 end
 
-function widget:DrawScreen()
-	if not panel then
-		return
-	end
+local function drawGrid()
 	ui.panel(panel.x0, panel.y0, panel.x1, panel.y1)
 	for _, r in ipairs(rects) do
 		local state = isPressed(r) and "pressed" or nil
@@ -1398,6 +1395,49 @@ function widget:DrawScreen()
 		end
 	end
 	gl.Color(1, 1, 1, 1)
+end
+
+-- What the grid shows, as one string: the layout, the page, each cell's unit, whether it
+-- can be built and its queue count, what is armed, the pressed cell and the switches. The
+-- grid is drawn into a display list and only redrawn when this changes. Drawn cell by cell
+-- every frame it cost 56 to 61 ms of Lua a second on the iPhone 12 with a builder selected
+-- (quality.md, The 2.5 min drop).
+local sigParts = {}
+local function gridSig()
+	local n = 0
+	local function add(v)
+		n = n + 1
+		sigParts[n] = v
+	end
+	add(panel.x0) add(panel.y0) add(panel.x1) add(panel.y1)
+	add(tab) add(builderDefID or 0) add(armedDefID or 0) add(areaMex and 1 or 0)
+	add(queueOn() and 1 or 0) add(snapOn and 1 or 0)
+	for i, r in ipairs(rects) do
+		add(r.kind) add(r.x0) add(r.y0)
+		if isPressed(r) then add("p") end
+		if r.kind == "cell" then
+			local udid = cells[r.index]
+			if udid then
+				add(udid) add(enabled[udid] and 1 or 0) add(queued[udid] or 0)
+			else
+				add("-")
+			end
+		elseif r.kind == "strip" then
+			add(r.what)
+			if r.what == "armed" and armedDefID then add(queued[armedDefID] or 0) add(enabled[armedDefID] and 1 or 0) end
+		end
+	end
+	for i = n + 1, #sigParts do
+		sigParts[i] = nil
+	end
+	return table.concat(sigParts, ",")
+end
+
+function widget:DrawScreen()
+	if not panel then
+		return
+	end
+	ui.cached("build.grid", gridSig(), drawGrid)
 end
 
 -- ghosts: BAR's own model preview (DrawUnitShapeGL4, as pregame build uses) over a
@@ -1815,6 +1855,7 @@ function widget:Shutdown()
 		end
 		shapes[key] = nil
 	end
+	ui.uncache("build.grid")
 	ui.unregisterPanel("build")
 	ui.clearBanner("build")
 	WG.mobileBuild = nil
