@@ -360,8 +360,20 @@ local function run()
 
 	-- 10 (0.29) labels at 9 pt or more; the player list clear of the order row and closed
 	-- by a map tap; a formation line started past the map edge clamped onto it
+	local function selState(when)
+		local spec, full = Spring.GetSpectatingState()
+		local alive = 0
+		for _, u in ipairs(pawns) do
+			if Spring.ValidUnitID(u) and Spring.GetUnitTeam(u) == Spring.GetMyTeamID() then alive = alive + 1 end
+		end
+		log("state %s: %d selected, spec %s %s, my team %d, own pawns %d, lab %s team %s, active %s", when,
+			#Spring.GetSelectedUnits(), tostring(spec), tostring(full), Spring.GetMyTeamID(), alive,
+			tostring(Spring.ValidUnitID(lab)), tostring(Spring.GetUnitTeam(lab)), tostring(Spring.GetActiveCommand()))
+	end
+	selState("after rally")
 	Spring.SelectUnitArray(pawns)
 	wait(1.2)
+	selState("pawns selected")
 	local small = {}
 	local okInfo = orders().columnInfo ~= nil
 	for _, c in ipairs(okInfo and orders().columnInfo() or {}) do
