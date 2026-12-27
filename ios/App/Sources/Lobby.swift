@@ -45,8 +45,13 @@ enum Lobby {
             AppLog.write("LOBBY: \(o.host):\(o.port) (\(live ? "LIVE lobby" : "not the live lobby")\(Settings.isSimulator ? ", Simulator" : ""))")
         }
         o.agent = "BAR-iOS \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0")"
-        // The sync bit: unsynced while the room's map is not on the phone.
-        o.hasContent = { map, _ in MapFiles.shared.has(mapNamed: map) }
+        // The sync bit: unsynced while the room's map is not on the phone, and in BAR's
+        // rooms also its exact game (OfficialFiles).
+        if official {
+            o.hasContent = { map, game in OfficialFiles.shared.has(map: map, game: game) }
+        } else {
+            o.hasContent = { map, _ in MapFiles.shared.has(mapNamed: map) }
+        }
         return SpringLobby(options: o)
     }
 
@@ -77,6 +82,15 @@ final class MapFiles: @unchecked Sendable {
         let archive = archives[name]
         lock.unlock()
         return archive.map(has(archive:)) ?? true
+    }
+
+    /// Only a map the lobby data names and the content dir holds; BAR's rooms use maps
+    /// our server has never heard of.
+    func hasKnown(mapNamed name: String) -> Bool {
+        lock.lock()
+        let archive = archives[name]
+        lock.unlock()
+        return archive.map(has(archive:)) ?? false
     }
 
     func has(_ m: GameMap) -> Bool { has(archive: m.archive) }
