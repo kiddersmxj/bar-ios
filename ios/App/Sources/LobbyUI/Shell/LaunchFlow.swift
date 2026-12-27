@@ -5,8 +5,10 @@ import Observation
 import UIKit
 
 /// The launch steps under BAR's loading art (mockup 1): Tailscale, the lobby server, the
-/// game content. Replaces the old content screen; the sync itself is BarContent's, as
-/// before (docs/ios-app.md, docs/content.md). docs/lobby-ui.md, Launch.
+/// game content; on BAR's official lobby the server, the BAR account (sign in, make an
+/// account, the email code) and the game content (mockups lobby-signin-*). Replaces the
+/// old content screen; the sync itself is BarContent's, as before (docs/ios-app.md,
+/// docs/content.md). docs/lobby-ui.md, Launch and BAR sign-in.
 @MainActor @Observable
 final class LaunchFlow {
     enum State: Equatable { case waiting, working, done, failed }
@@ -19,6 +21,8 @@ final class LaunchFlow {
 
     var tailscale = Step(title: "Tailscale")
     var server = Step(title: "Server")
+    /// BAR's official lobby only, in place of Tailscale.
+    var account = Step(title: "Account")
     var content = Step(title: "Game content")
 
     /// While downloading: the block with the bar.
@@ -43,6 +47,29 @@ final class LaunchFlow {
     var name = Settings.playerName
     var nameError: String?
 
+    // BAR's official lobby (docs/lobby-ui.md, BAR sign-in).
+
+    /// First launch, or Change server: the server choice fills the window.
+    var chooseServer = false
+    var serverPick: LobbyServerMode = .official
+    enum AccountScreen: Equatable { case none, signIn, register, code }
+    var accountScreen: AccountScreen = .none
+    var barName = BarAccount.name ?? ""
+    var barPassword = ""
+    var barPassword2 = ""
+    var barEmail = ""
+    var code = ""
+    /// BAR's answer (DENIED, REGISTRATIONDENIED, a wrong code) or our own check, under
+    /// the form. A ban hides Sign in.
+    var accountError: String?
+    /// The error is BAR's answer, not our own check.
+    var errorIsBARs = false
+    var banned = false
+    var accountBusy = false
+
+    /// Signing in with a BAR account: the official lobby, not stood in for by LocalLobby.
+    var official: Bool { Settings.lobbyServer == .official && LobbyApp.shared.service is SpringLobby }
+
     let tip: String = LaunchFlow.randomTip()
 
     private var task: Task<Void, Never>?
@@ -52,6 +79,25 @@ final class LaunchFlow {
     private var running = false
 
     static let nameKey = "BarNameConfirmed"
+
+    /// Test hooks, as the Simulator takes no taps: `-BarTestBarName`, `-BarTestBarPassword`
+    /// and `-BarTestBarEmail` fill the forms, `-BarTestBarScreen register` opens Make an
+    /// account, `-BarTestBarCode 481` fills the code, `-BarTestBarSubmit YES` presses the
+    /// form's button once, `-BarTestForgetAccount YES` empties the Keychain's name and
+    /// password at launch.
+    private let testSubmit = UserDefaults.standard.bool(forKey: "BarTestBarSubmit")
+    private var testSubmitted = false
+
+    init() {
+        let d = UserDefaults.standard
+        if d.bool(forKey: "BarTestForgetAccount") {
+            BarAccount.forgetAll()
+            barName = ""
+        }
+        if let n = d.string(forKey: "BarTestBarName") { barName = n }
+        if let p = d.string(forKey: "BarTestBarPassword") { barPassword = p; barPassword2 = p }
+        if let e = d.string(forKey: "BarTestBarEmail") { barEmail = e }
+    }
 
     func start() {
         guard !running, elsewhere == nil else { return }
@@ -64,7 +110,7 @@ final class LaunchFlow {
 
     func retry() {
         running = false
-        for s in [\LaunchFlow.tailscale, \LaunchFlow.server, \LaunchFlow.content] where self[keyPath: s].state == .failed {
+        for s in [\LaunchFlow.tailscale, \LaunchFlow.server, \LaunchFlow.account, \LaunchFlow.content] where self[keyPath: s].state == .failed {
             self[keyPath: s].state = .waiting
         }
         start()
@@ -75,7 +121,7 @@ final class LaunchFlow {
         task?.cancel()
         running = false
         failure = nil
-        for s in [\LaunchFlow.tailscale, \LaunchFlow.server, \LaunchFlow.content] {
+        for s in [\LaunchFlow.tailscale, \LaunchFlow.server, \LaunchFlow.account, \LaunchFlow.content] {
             self[keyPath: s].state = .waiting
             self[keyPath: s].detail = ""
         }
@@ -88,6 +134,16 @@ final class LaunchFlow {
         running = false
         elsewhere = device
         askName = false
+        if official {
+            // Mockup 5: its own block, and nothing retries by itself.
+            account.state = .failed
+            account.detail = BarAccount.name ?? ""
+            accountScreen = .none
+            failure = nil
+            offerTailscale = false
+            AppLog.write("launch: BAR account signed in on \(device)")
+            return
+        }
         server.state = .failed
         server.detail = "Signed in on \(device)"
         failure = "Your name \(Settings.playerName) is signed in on \(device)."
@@ -101,6 +157,21 @@ final class LaunchFlow {
     func signInHere() {
         elsewhere = nil
         retry()
+    }
+
+    /// BAR's Not now: leave the other session be; play on the phone if the game is here,
+    /// else the sign-in form, so nothing signs in until the player asks.
+    func notNow() {
+        elsewhere = nil
+        if OfflinePlay.contentReady {
+            LobbyApp.shared.enterOffline()
+        } else {
+            barName = BarAccount.name ?? barName
+            barPassword = BarAccount.password ?? ""
+            account.state = .working
+            account.detail = "sign in"
+            accountScreen = .signIn
+        }
     }
 
     /// Back to the name prompt after a refusal.
@@ -143,6 +214,19 @@ final class LaunchFlow {
 
     private func run() async {
         let app = LobbyApp.shared
+        // 0. First launch: which server. Test launches keep our server.
+        if !Settings.serverChosen && !Settings.autoJoin && !Settings.useLocalLobby {
+            if !chooseServer {
+                serverPick = UserDefaults.standard.bool(forKey: LaunchFlow.nameKey) ? .own : .official
+            }
+            chooseServer = true
+            running = false
+            return
+        }
+        if official {
+            await runOfficial()
+            return
+        }
         // 1. Tailscale: the server answers only over the tailnet.
         if tailscale.state != .done {
             tailscale.state = .working
@@ -202,7 +286,13 @@ final class LaunchFlow {
                 return
             }
         }
-        // 3. Game content. Test hook: -BarSkipContent YES (lobby screenshots without 2 GB).
+        await finish(me: me)
+    }
+
+    /// 3. Game content, then the lobby. Test hook: -BarSkipContent YES (lobby
+    /// screenshots without 2 GB).
+    private func finish(me: User?) async {
+        let app = LobbyApp.shared
         if UserDefaults.standard.bool(forKey: "BarSkipContent") {
             content.state = .done
             content.detail = "Skipped (test)"
@@ -218,6 +308,284 @@ final class LaunchFlow {
             return
         }
         if let me { app.enterLobby(me: me) }
+    }
+
+    // MARK: BAR's official lobby
+
+    /// The server choice's Continue: a new lobby for the pick, and the steps again.
+    func confirmServer() {
+        chooseServer = false
+        LobbyApp.shared.switchServer(to: serverPick)
+    }
+
+    /// The sign-in form's Change server.
+    func changeServer() {
+        task?.cancel()
+        running = false
+        serverPick = Settings.lobbyServer
+        accountScreen = .none
+        accountError = nil
+        chooseServer = true
+    }
+
+    /// A new lobby (server switched, signed out): every step but the content again.
+    func serverSwitched() {
+        task?.cancel()
+        running = false
+        failure = nil
+        offerTailscale = false
+        offerChangeName = false
+        suggestedName = nil
+        elsewhere = nil
+        askName = false
+        chooseServer = false
+        accountScreen = .none
+        accountError = nil
+        banned = false
+        barName = BarAccount.name ?? barName
+        for s in [\LaunchFlow.tailscale, \LaunchFlow.server, \LaunchFlow.account] {
+            self[keyPath: s].state = .waiting
+            self[keyPath: s].detail = ""
+        }
+        start()
+    }
+
+    /// Server, Account, Game content (mockup 2). The game content still comes from our
+    /// content server over the tailnet; with the game already on the phone, BAR needs
+    /// no tailnet.
+    private func runOfficial() async {
+        server.state = .done
+        server.detail = LobbyServerMode.official.serverName
+        if content.state != .done, !UserDefaults.standard.bool(forKey: "BarSkipContent"),
+           let why = await LaunchFlow.probe(Settings.contentURL) {
+            if OfflinePlay.contentReady {
+                content.state = .done
+                content.detail = GameInfo.load().summary
+                AppLog.write("launch: can't reach \(Settings.contentURL.host ?? "the content server") (\(why)), the game is on the phone")
+            } else {
+                content.state = .failed
+                content.detail = "Not reachable"
+                fail("Can't reach \(Settings.contentURL.host ?? "the content server"): \(why). Is Tailscale on? "
+                     + "The first start downloads the game from our server over Tailscale.", tailscale: true)
+                return
+            }
+        }
+        if account.state != .done {
+            guard let saved = BarAccount.saved else {
+                showSignIn()
+                return
+            }
+            guard let me = await signInBar(saved.name, saved.password) else { return }
+            await finish(me: me)
+            return
+        }
+        await finish(me: LobbyApp.shared.me)
+    }
+
+    private func showSignIn() {
+        running = false
+        account.state = .working
+        account.detail = "sign in"
+        if barName.isEmpty { barName = BarAccount.name ?? "" }
+        let wantsRegister = UserDefaults.standard.string(forKey: "BarTestBarScreen") == "register"
+        accountScreen = wantsRegister && !testSubmitted ? .register : .signIn
+        if accountScreen == .register { account.detail = "new account" }
+        if testSubmit, !testSubmitted {
+            testSubmitted = true
+            if accountScreen == .register { submitRegister() } else { submitSignIn() }
+        }
+    }
+
+    /// The form's Sign in.
+    func submitSignIn() {
+        let n = barName.trimmingCharacters(in: .whitespaces)
+        guard !n.isEmpty else { accountError = "Enter your BAR name"; errorIsBARs = false; return }
+        guard !barPassword.isEmpty else { accountError = "Enter your password"; errorIsBARs = false; return }
+        accountError = nil
+        banned = false
+        let pw = barPassword
+        task?.cancel()
+        task = Task {
+            guard let me = await signInBar(n, pw) else { return }
+            await finish(me: me)
+        }
+    }
+
+    /// Make an account (in place of the mockup's website link): the form, then the code.
+    func openRegister() {
+        accountError = nil
+        banned = false
+        barPassword2 = ""
+        account.detail = "new account"
+        accountScreen = .register
+    }
+
+    func closeRegister() {
+        accountError = nil
+        account.detail = "sign in"
+        accountScreen = .signIn
+    }
+
+    /// Make account: REGISTER, then sign in, which asks for the email code.
+    func submitRegister() {
+        let n = barName.trimmingCharacters(in: .whitespaces)
+        let email = barEmail.trimmingCharacters(in: .whitespaces)
+        banned = false
+        guard SpringLobby.validBarName(n) else { accountError = SpringLobby.barNameRule; errorIsBARs = false; return }
+        guard !barPassword.isEmpty else { accountError = "Choose a password"; errorIsBARs = false; return }
+        guard barPassword == barPassword2 else { accountError = "The passwords are not the same"; errorIsBARs = false; return }
+        guard email.contains("@"), email.contains("."), !email.contains(" ") else { accountError = "Enter your email address"; errorIsBARs = false; return }
+        guard let lobby = LobbyApp.shared.service as? SpringLobby else { accountError = "Not on this lobby"; errorIsBARs = false; return }
+        accountError = nil
+        let pw = barPassword
+        task?.cancel()
+        task = Task {
+            accountBusy = true
+            do {
+                try await lobby.register(name: n, password: pw, email: email)
+            } catch LobbyError.denied(let why) {
+                accountBusy = false
+                accountError = why
+                errorIsBARs = true
+                AppLog.write("launch: BAR refused the new account \(n): \(why)")
+                return
+            } catch {
+                accountBusy = false
+                errorIsBARs = false
+                accountError = "Can't reach BAR's lobby: \((error as? LobbyError)?.description ?? error.localizedDescription)"
+                return
+            }
+            AppLog.write("launch: BAR account \(n) made")
+            BarAccount.name = n
+            BarAccount.password = pw
+            guard let me = await signInBar(n, pw) else { return }
+            await finish(me: me)
+        }
+    }
+
+    /// The email code's Confirm. A wrong code keeps the line for another try.
+    func confirmCode() {
+        guard code.count == 6, let lobby = LobbyApp.shared.service as? SpringLobby else { return }
+        let c = code
+        task?.cancel()
+        task = Task {
+            accountBusy = true
+            do {
+                let me = try await lobby.confirmAgreement(code: c)
+                accountBusy = false
+                signedIn(me)
+                await finish(me: me)
+            } catch LobbyError.denied(let why) {
+                accountBusy = false
+                accountError = why
+                errorIsBARs = true
+                code = ""
+            } catch {
+                accountBusy = false
+                accountScreen = .none
+                account.state = .failed
+                account.detail = "not signed in"
+                fail("BAR's lobby said: \((error as? LobbyError)?.description ?? error.localizedDescription)", tailscale: false)
+            }
+        }
+    }
+
+    /// The email code's Cancel: back to the sign-in form, line closed.
+    func cancelCode() {
+        task?.cancel()
+        let svc = LobbyApp.shared.service
+        Task { await svc.signOut() }
+        code = ""
+        accountError = nil
+        account.state = .working
+        account.detail = "sign in"
+        accountScreen = .signIn
+    }
+
+    /// Signs in to BAR; nil when the window now shows a form, the code or a failure.
+    private func signInBar(_ name: String, _ password: String) async -> User? {
+        let app = LobbyApp.shared
+        let svc = app.service
+        accountBusy = true
+        defer { accountBusy = false }
+        account.state = .working
+        account.detail = name
+        app.social.start()
+        // BAR's login queue: say so while it lasts.
+        let events = svc.events()
+        let watch = Task {
+            for await e in events {
+                if case .loginQueued = e { account.detail = "\(name), in BAR's queue" }
+            }
+        }
+        defer { watch.cancel() }
+        do {
+            let me = try await svc.signIn(name: name, password: password)
+            BarAccount.name = name
+            BarAccount.password = password
+            signedIn(me)
+            return me
+        } catch LobbyError.emailCodeNeeded {
+            // The password is right: keep it. The line stays open for the code.
+            BarAccount.name = name
+            BarAccount.password = password
+            account.detail = "\(name), not verified"
+            accountError = nil
+            code = UserDefaults.standard.string(forKey: "BarTestBarCode") ?? ""
+            accountScreen = .code
+            AppLog.write("launch: BAR wants the email code for \(name)")
+            if testSubmit, code.count == 6 { confirmCode() }
+            return nil
+        } catch LobbyError.denied(let why) {
+            // Never retried by itself: BAR allows 4 tries a minute.
+            BarAccount.name = name
+            BarAccount.forgetPassword()
+            barName = name
+            account.state = .failed
+            account.detail = "not signed in"
+            accountError = why
+            errorIsBARs = true
+            banned = LaunchFlow.isBan(why)
+            accountScreen = .signIn
+            AppLog.write("launch: BAR refused \(name): \(why)")
+            return nil
+        } catch is CancellationError {
+            return nil
+        } catch {
+            let said = (error as? LobbyError)?.description ?? error.localizedDescription
+            server.state = .failed
+            server.detail = "Not reachable"
+            if BarAccount.saved == nil {
+                // Typed in the form: say so under it, the form stays.
+                account.state = .working
+                account.detail = "sign in"
+                accountError = "Can't reach BAR's lobby"
+                errorIsBARs = false
+                banned = false
+                accountScreen = .signIn
+                AppLog.write("launch: can't reach BAR's lobby: \(said)")
+                return nil
+            }
+            accountScreen = .none
+            account.state = .waiting
+            account.detail = ""
+            fail("Can't reach BAR's lobby: \(said)", tailscale: false)
+            return nil
+        }
+    }
+
+    private func signedIn(_ me: User) {
+        account.state = .done
+        account.detail = me.name
+        accountScreen = .none
+        accountError = nil
+        LobbyApp.shared.me = me
+    }
+
+    /// DENIED for a banned or suspended account: no Sign in button, only BAR's words.
+    nonisolated static func isBan(_ reason: String) -> Bool {
+        let r = reason.lowercased()
+        return r.contains("banned") || r.contains("suspended")
     }
 
     /// "Your Tailscale login already has the name 'x'. ..." gives x.

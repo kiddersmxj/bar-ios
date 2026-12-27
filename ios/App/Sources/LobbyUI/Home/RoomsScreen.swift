@@ -26,7 +26,11 @@ struct RoomsScreen: View {
                         }
                     }
                     if shown.isEmpty { EmptyRooms(model: model) }
-                    if !model.env.mode.canCreateRooms {
+                    if model.env.mode == .official {
+                        Text("BAR does not say who is in other rooms. Join one to see.")
+                            .barText(12, .regular, Bar.grey).fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4).padding(.top, 4)
+                    } else if !model.env.mode.canCreateRooms {
                         Text("Rooms here are opened by BAR's autohosts. Join one to play.")
                             .barText(11, .regular, Bar.grey).padding(.top, 10)
                     }
@@ -45,7 +49,9 @@ struct RoomsScreen: View {
 
     private func subLine(_ shown: Int) -> String {
         let all = model.rooms.count, running = model.rooms.filter(\.summary.inGame).count
-        let base = "\(all) open" + (running > 0 ? ", \(running) running" : "")
+        var base = "\(all) open" + (running > 0 ? ", \(running) running" : "")
+        // BAR's lobby (mockup lobby-signin-6): which server, then the counts.
+        if model.env.mode == .official { base = "\(model.env.serverName), \(all) open" }
         return shown == all ? base : base + ", \(shown) shown"
     }
 }
@@ -120,27 +126,57 @@ struct RoomRow: View {
             }
             .padding(.leading, 9)
             Spacer(minLength: 6)
-            VStack(alignment: .trailing, spacing: 4) {
-                HStack(spacing: 4) {
-                    if s.passworded { BarIcon(.key, size: 16) }
-                    if s.locked { BarIcon(.lock, size: 16) }
-                    BarIcon(stateIcon, size: 22)
-                }
-                HStack(spacing: 8) {
-                    if s.inGame {
-                        TimelineView(.periodic(from: .now, by: 1)) { _ in
-                            Text(runningLine).barText(10.5, .regular, Bar.orange)
-                        }
+            if model.env.mode == .official {
+                officialColumn(s)
+            } else {
+                VStack(alignment: .trailing, spacing: 4) {
+                    HStack(spacing: 4) {
+                        if s.passworded { BarIcon(.key, size: 16) }
+                        if s.locked { BarIcon(.lock, size: 16) }
+                        BarIcon(stateIcon, size: 22)
                     }
-                    HStack(spacing: 2) {
-                        // BAR's lobby may not say who is in other rooms: "?" rather than 0.
-                        Text("\(s.playersKnown ? String(s.players) : "?")/\(s.maxPlayers)").barText(13, .medium)
-                        if s.spectators > 0 { Text("+\(s.spectators)").barText(10, .regular, Bar.grey) }
+                    HStack(spacing: 8) {
+                        if s.inGame {
+                            TimelineView(.periodic(from: .now, by: 1)) { _ in
+                                Text(runningLine).barText(10.5, .regular, Bar.orange)
+                            }
+                        }
+                        HStack(spacing: 2) {
+                            // BAR's lobby may not say who is in other rooms: "?" rather than 0.
+                            Text("\(s.playersKnown ? String(s.players) : "?")/\(s.maxPlayers)").barText(13, .medium)
+                            if s.spectators > 0 { Text("+\(s.spectators)").barText(10, .regular, Bar.grey) }
+                        }
                     }
                 }
             }
         }
         .accessibilityHint(room.actionLabel)
+    }
+
+    /// BAR's lobby (mockup lobby-signin-6): open or the running time, the key and state
+    /// icons; below, who is watching and the room's shape, as BAR does not say who plays.
+    private func officialColumn(_ s: BattleSummary) -> some View {
+        VStack(alignment: .trailing, spacing: 6) {
+            HStack(spacing: 6) {
+                if s.inGame {
+                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                        Text(runningLine).barText(11.5, .regular, Bar.orange)
+                    }
+                } else {
+                    Text("open").barText(12, .medium, Bar.green)
+                }
+                if s.passworded { BarIcon(.key, size: 18) }
+                if s.locked { BarIcon(.lock, size: 16) }
+                BarIcon(stateIcon, size: 22)
+            }
+            HStack(spacing: 3) {
+                if s.spectators > 0 {
+                    BarIcon(.spectating, size: 16, alpha: 0.85)
+                    Text("\(s.spectators)").barText(12.5, .medium, Bar.grey).padding(.trailing, 7)
+                }
+                Text(room.shape).barText(16, .heading)
+            }
+        }
     }
 
     @ViewBuilder private func mapPicture(_ name: String) -> some View {

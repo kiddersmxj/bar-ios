@@ -2,14 +2,15 @@ import BarLobby
 import SwiftUI
 
 /// Settings, from the gear on Home (docs/lobby-design.md, Settings). Holds what exists
-/// today: graphics tier, name, the account as the server sees it, build and content, and
-/// the hidden direct join.
+/// today: graphics tier, the server (BAR's official lobby or ours), name or BAR account,
+/// the account as the server sees it, build and content, and the hidden direct join.
 struct SettingsScreen: View {
     @Environment(LobbyApp.self) private var app
     @State private var quality = Quality.choice.map { $0.rawValue } ?? "auto"
     @State private var name = Settings.playerName
     @State private var contentSize = ""
     @State private var renaming = false
+    @State private var server = Settings.lobbyServer
 
     var body: some View {
         BarScreen(background: .room) {
@@ -27,21 +28,23 @@ struct SettingsScreen: View {
                     }
                     .padding(12).frame(maxWidth: .infinity, alignment: .leading).barPanel()
 
-                    BarHeading("Account").padding(.top, 10)
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Display name").barText(11, .regular, Bar.grey)
-                        HStack(spacing: 8) {
-                            BarEditBox("Name", text: $name) { saveName() }
-                            BarButton(renaming ? "..." : "Rename", kind: .link, size: 12, height: 34) { saveName() }
-                                .frame(width: 82).disabled(renaming)
-                        }
-                        Text("Your one name on this server, on phones and PCs. Renaming frees the old one.")
+                    BarHeading("Server").padding(.top, 10)
+                    VStack(alignment: .leading, spacing: 8) {
+                        BarSegment(selection: $server,
+                                   items: [(LobbyServerMode.official, LobbyServerMode.official.serverName, 0),
+                                           (LobbyServerMode.own, LobbyServerMode.own.serverName, 0)],
+                                   scrolls: false)
+                        Text(server == .official ? "Everyone, PC and phone, with a BAR account." : "Friends on Tailscale, no password.")
                             .barText(10.5, .regular, Bar.grey)
-                        BarLine()
-                        row("Tailscale", app.me?.login.map { $0 + (app.me?.device.map { " on \($0)" } ?? "") } ?? "on the tailnet")
-                        row("Server", Settings.contentURL.host ?? "")
                     }
-                    .padding(12).barPanel()
+                    .padding(12).frame(maxWidth: .infinity, alignment: .leading).barPanel()
+
+                    BarHeading("Account").padding(.top, 10)
+                    if Settings.lobbyServer == .official {
+                        barAccount
+                    } else {
+                        ownServerAccount
+                    }
 
                     BarHeading("About").padding(.top, 10)
                     VStack(alignment: .leading, spacing: 10) {
@@ -62,7 +65,40 @@ struct SettingsScreen: View {
             .scrollIndicators(.hidden)
         }
         .onChange(of: quality) { _, v in Quality.choice = QualityTier(rawValue: v) }
+        .onChange(of: server) { _, v in if v != Settings.lobbyServer { app.switchServer(to: v) } }
         .task { contentSize = await Task.detached { SettingsScreen.size(AppPaths.contentDir) }.value }
+    }
+
+    /// Our lobby: the display name, renamed on the lobby, and the Tailscale login.
+    private var ownServerAccount: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Display name").barText(11, .regular, Bar.grey)
+            HStack(spacing: 8) {
+                BarEditBox("Name", text: $name) { saveName() }
+                BarButton(renaming ? "..." : "Rename", kind: .link, size: 12, height: 34) { saveName() }
+                    .frame(width: 82).disabled(renaming)
+            }
+            Text("Your one name on this server, on phones and PCs. Renaming frees the old one.")
+                .barText(10.5, .regular, Bar.grey)
+            BarLine()
+            row("Tailscale", app.me?.login.map { $0 + (app.me?.device.map { " on \($0)" } ?? "") } ?? "on the tailnet")
+            row("Server", Settings.contentURL.host ?? "")
+        }
+        .padding(12).barPanel()
+    }
+
+    /// BAR's lobby: the account is BAR's; name and password changes are on its website.
+    private var barAccount: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            row("BAR account", app.me?.name ?? BarAccount.name ?? "")
+            row("Kept in", "this phone's Keychain")
+            Text("Rename or change the password on BAR's website.").barText(10.5, .regular, Bar.grey)
+            BarButton("Sign out", kind: .simple, size: 12.5, height: 40) {
+                BarAccount.forgetPassword()
+                app.switchServer(to: .official)
+            }
+        }
+        .padding(12).barPanel()
     }
 
     private func row(_ k: String, _ v: String) -> some View {

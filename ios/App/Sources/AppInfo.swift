@@ -1,3 +1,4 @@
+import BarLobby
 import Foundation
 import MachO
 import os
@@ -155,10 +156,23 @@ enum Settings {
         }
         return v.isEmpty ? nil : URL(string: v)
     }
+    /// Which lobby the app signs in to (docs/lobby-client.md, In the app): BAR's official
+    /// one with a BAR account, or our own lobby. Picked on the first launch, changed in
+    /// Settings; `-BarLobbyServer official|own` for test runs.
+    static var lobbyServer: LobbyServerMode {
+        get { d.string(forKey: "BarLobbyServer").flatMap(LobbyServerMode.init(rawValue:)) ?? .own }
+        set { d.set(newValue.rawValue, forKey: "BarLobbyServer") }
+    }
+    /// False until the first launch's server choice (or a launch argument) named one.
+    static var serverChosen: Bool { d.string(forKey: "BarLobbyServer") != nil }
     /// The lobby server (Spring protocol, docs/lobby-protocol.md).
     static let liveLobbyHost = "lobby.example.invalid"
+    /// BAR's own lobby (Teiserver), as `SpringLobby.Options.bar` names it.
+    static let barLobbyHost = SpringLobby.Options.bar(userID: "").host
+    /// `-BarLobbyHost` points either server at a test lobby.
     static var lobbyHost: String {
-        d.string(forKey: "BarLobbyHost").flatMap { $0.isEmpty ? nil : $0 } ?? liveLobbyHost
+        d.string(forKey: "BarLobbyHost").flatMap { $0.isEmpty ? nil : $0 }
+            ?? (lobbyServer == .official ? barLobbyHost : liveLobbyHost)
     }
     /// Opt-in for a Simulator build to use the live lobby (`-BarAllowLiveLobby YES`).
     static var allowLiveLobby: Bool { d.bool(forKey: "BarAllowLiveLobby") }
@@ -169,14 +183,24 @@ enum Settings {
         return false
         #endif
     }
-    /// True in the Simulator when the lobby host is the live one and there is no
-    /// opt-in. A test client that lost its launch arguments would otherwise register
-    /// test names on a real login in the live database (2026-11-30, operations.md).
-    /// Device builds never refuse.
-    static let liveLobbyRefused: Bool = {
+    /// True in the Simulator when the lobby host is the live one (ours, or BAR's) and
+    /// there is no opt-in. A test client that lost its launch arguments would otherwise
+    /// register test names on a real login in the live database (2026-11-30,
+    /// operations.md), or sign in to BAR's real server. Device builds never refuse.
+    static var liveLobbyRefused: Bool {
         guard isSimulator, !allowLiveLobby else { return false }
-        return isLiveLobby(lobbyHost)
-    }()
+        return lobbyServer == .official ? isBarLobby(lobbyHost) : isLiveLobby(lobbyHost)
+    }
+
+    /// BAR's real lobby by name (any beyondallreason.info host) or, with `resolve`, by
+    /// address (a blocking lookup, so the device skips it).
+    static func isBarLobby(_ host: String, resolve: Bool = true) -> Bool {
+        var h = host.lowercased()
+        if h.hasSuffix(".") { h.removeLast() }
+        if h == "beyondallreason.info" || h.hasSuffix(".beyondallreason.info") { return true }
+        guard resolve else { return false }
+        return !addresses(barLobbyHost).isDisjoint(with: addresses(h))
+    }
 
     /// The live lobby by name (full or short) or, with `resolve`, by any address it
     /// resolves to (a blocking lookup, so the device skips it).

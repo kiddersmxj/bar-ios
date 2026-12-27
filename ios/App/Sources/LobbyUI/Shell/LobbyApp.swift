@@ -11,7 +11,10 @@ import UIKit
 final class LobbyApp {
     static let shared = LobbyApp()
 
-    let service: LobbyService = Lobby.service
+    /// The lobby for `Settings.lobbyServer`; a new one when Settings switches server.
+    @ObservationIgnored private(set) var service: LobbyService = Lobby.makeService()
+    /// Counts service switches, so the old service's event loop stops.
+    @ObservationIgnored private var serviceGeneration = 0
     let launch = LaunchFlow()
 
     /// `offline`: no server, the content on the phone: the skirmish screen is home
@@ -43,24 +46,33 @@ final class LobbyApp {
 
     // MARK: Screen models (Home and Rooms; Friends, Chat, party, invites; the room)
 
-    @ObservationIgnored lazy var social: SocialModel = SocialModel(env: SocialEnvironment(
-        service: service,
-        openRoom: { [weak self] b in self?.openRoom(b) },
-        openChat: { [weak self] t in self?.openChat(t) },
-        appActive: { [weak self] in
-            UIApplication.shared.applicationState == .active && !GameSession.shared.inGame && self?.phase == .lobby
-        }))
+    @ObservationIgnored lazy var social: SocialModel = makeSocial()
 
-    @ObservationIgnored lazy var home: HomeModel = HomeModel(env: HomeEnvironment(
-        service: service,
-        gameData: { await Lobby.loadGameData() },
-        serverName: "our server",
-        tier: tier,
-        openRoom: { [weak self] b in self?.openRoom(b) },
-        openSettings: { [weak self] in self?.open(.settings) },
-        openFriends: { [weak self] in self?.pages.removeAll(); self?.tab = .friends },
-        openSkirmish: { [weak self] in self?.open(.skirmish) },
-        say: { [weak self] t in self?.say(t) }))
+    private func makeSocial() -> SocialModel {
+        SocialModel(env: SocialEnvironment(
+            service: service,
+            openRoom: { [weak self] b in self?.openRoom(b) },
+            openChat: { [weak self] t in self?.openChat(t) },
+            appActive: { [weak self] in
+                UIApplication.shared.applicationState == .active && !GameSession.shared.inGame && self?.phase == .lobby
+            }))
+    }
+
+    @ObservationIgnored lazy var home: HomeModel = makeHome()
+
+    private func makeHome() -> HomeModel {
+        HomeModel(env: HomeEnvironment(
+            service: service,
+            gameData: { await Lobby.loadGameData() },
+            mode: Settings.lobbyServer,
+            serverName: Settings.lobbyServer.serverName,
+            tier: tier,
+            openRoom: { [weak self] b in self?.openRoom(b) },
+            openSettings: { [weak self] in self?.open(.settings) },
+            openFriends: { [weak self] in self?.pages.removeAll(); self?.tab = .friends },
+            openSkirmish: { [weak self] in self?.open(.skirmish) },
+            say: { [weak self] t in self?.say(t) }))
+    }
 
     /// Skirmish against BARb on the phone, online (a page) and offline (home).
     @ObservationIgnored lazy var skirmish: SkirmishModel = {
@@ -139,6 +151,32 @@ final class LobbyApp {
         say((error as? LobbyError)?.description ?? error.localizedDescription)
     }
 
+    // MARK: Server
+
+    /// Settings' server switch, or the launch window's Change server: sign out of the
+    /// old lobby, make the new one, and run the launch steps against it.
+    func switchServer(to mode: LobbyServerMode) {
+        Settings.lobbyServer = mode
+        let old = service
+        Task { await old.signOut() }
+        home.stop()
+        social.stop()
+        closeRoom()
+        pages.removeAll()
+        battle = nil
+        me = nil
+        badges = [:]
+        tab = .play
+        serviceGeneration += 1
+        listening = false
+        service = Lobby.makeService()
+        home = makeHome()
+        social = makeSocial()
+        AppLog.write("lobby: server now \(mode.serverName)")
+        phase = .launching
+        launch.serverSwitched()
+    }
+
     // MARK: Launch done
 
     /// The launch steps passed: start listening, go to Home, run a waiting deep link.
@@ -201,9 +239,10 @@ final class LobbyApp {
         guard !listening else { return }
         listening = true
         let stream = service.events()
+        let generation = serviceGeneration
         Task { [weak self] in
             for await e in stream {
-                guard let self else { return }
+                guard let self, self.serviceGeneration == generation else { return }
                 self.apply(e)
             }
         }

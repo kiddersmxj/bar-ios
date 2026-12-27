@@ -11,6 +11,8 @@ enum LobbyServerMode: String, Sendable {
     var canQuickPlay: Bool { self == .own }
     /// The rooms list starts on "fits a phone" where most rooms would not.
     var defaultFitsPhone: Bool { self == .official }
+    /// As the server choice and the rooms header name it.
+    var serverName: String { self == .official ? "BAR official lobby" : "our server" }
 }
 
 /// PvE game mode of a room, from the Lua AI in it.
@@ -57,6 +59,18 @@ struct Room: Identifiable, Sendable, Hashable {
     var id: BattleID { summary.id }
 
     var isFull: Bool { summary.playersKnown && summary.players >= summary.maxPlayers }
+    /// The room's shape, for BAR's lobby where players are not known: "2 v 2", "4 FFA",
+    /// "up to 6" (PvE rooms, or no team layout).
+    var shape: String {
+        let s = summary
+        if extras.pve == nil, let size = s.teamSize, let n = s.teamCount, size > 0, n > 1 {
+            if n == 2 { return "\(size) v \(size)" }
+            if size == 1 { return "\(n) FFA" }
+            if n <= 4 { return Array(repeating: String(size), count: n).joined(separator: " v ") }
+            return "\(n) x \(size)"
+        }
+        return "up to \(s.maxPlayers)"
+    }
     var kind: RoomKind {
         if extras.pve != nil { return .pve }
         return extras.botCount > 0 ? .ai : .pvp

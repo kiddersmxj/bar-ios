@@ -3,20 +3,23 @@ import BarLobby
 import Foundation
 
 /// What the lobby screens share: the game data from the content server and the lobby
-/// service: our lobby over the tailnet (SpringLobby), or with `-BarLocalLobby YES` the
-/// in-memory one with made-up players (docs/lobby-client.md).
+/// service: BAR's official lobby or ours over the tailnet (SpringLobby, by
+/// `Settings.lobbyServer`), or with `-BarLocalLobby YES` the in-memory one with made-up
+/// players (docs/lobby-client.md).
 enum Lobby {
     /// https://<content host>/lobby/, next to the manifest.
     static let gameData = GameDataClient(
         base: Settings.contentURL.deletingLastPathComponent().appendingPathComponent("lobby", isDirectory: true),
         cacheDir: AppPaths.writeDir.appendingPathComponent("lobby-cache", isDirectory: true))
 
-    static let service: LobbyService = {
+    /// A new service for the chosen server; LobbyApp makes another when Settings changes it.
+    static func makeService() -> LobbyService {
+        let official = Settings.lobbyServer == .official
         // Autojoin test launches (live-test.sh, device-test.sh, perf-run.sh) join a game
         // host directly and need no lobby: they never sign in to the live one unless
         // asked with -BarAllowLiveLobby YES, on the Simulator and on phones alike.
         let autoJoinLocal = Settings.autoJoin && !Settings.allowLiveLobby
-            && Settings.isLiveLobby(Settings.lobbyHost, resolve: Settings.isSimulator)
+            && (official || Settings.isLiveLobby(Settings.lobbyHost, resolve: Settings.isSimulator))
         if autoJoinLocal {
             AppLog.write("LOBBY: autojoin test launch, the in-memory lobby instead of the live \(Settings.lobbyHost) (-BarAllowLiveLobby YES to sign in there)")
         }
@@ -27,14 +30,16 @@ enum Lobby {
             o.launchPort = Settings.port
             return LocalLobby(options: o)
         }
-        var o = SpringLobby.Options()
+        var o = official ? SpringLobby.Options.bar(userID: BarAccount.userID) : SpringLobby.Options()
         o.host = Settings.lobbyHost
         o.port = Settings.lobbyPort
         if Settings.liveLobbyRefused {
             // A name that never resolves (RFC 6761), so the app shows the lobby as
             // unreachable and nothing is sent.
             o.host = "live-lobby-refused.invalid"
-            AppLog.write("LOBBY REFUSED: \(Settings.lobbyHost):\(Settings.lobbyPort) is the LIVE lobby and this is a Simulator build. Pass -BarLobbyHost and -BarLobbyPort for a test lobby, or -BarAllowLiveLobby YES to use the live one on purpose")
+            AppLog.write("LOBBY REFUSED: \(Settings.lobbyHost):\(Settings.lobbyPort) is the LIVE \(official ? "BAR" : "own") lobby and this is a Simulator build. Pass -BarLobbyHost and -BarLobbyPort for a test lobby, or -BarAllowLiveLobby YES to use the live one on purpose")
+        } else if official {
+            AppLog.write("LOBBY: BAR \(o.host):\(o.port) (\(Settings.isBarLobby(o.host, resolve: Settings.isSimulator) ? "BAR's real lobby" : "not BAR's lobby")\(Settings.isSimulator ? ", Simulator" : ""))")
         } else {
             let live = Settings.isLiveLobby(o.host, resolve: Settings.isSimulator)
             AppLog.write("LOBBY: \(o.host):\(o.port) (\(live ? "LIVE lobby" : "not the live lobby")\(Settings.isSimulator ? ", Simulator" : ""))")
@@ -43,7 +48,7 @@ enum Lobby {
         // The sync bit: unsynced while the room's map is not on the phone.
         o.hasContent = { map, _ in MapFiles.shared.has(mapNamed: map) }
         return SpringLobby(options: o)
-    }()
+    }
 
     /// The lobby data, and the map archives it names for MapFiles.
     static func loadGameData() async -> GameData? {
