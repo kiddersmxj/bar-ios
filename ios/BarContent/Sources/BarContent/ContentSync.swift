@@ -114,7 +114,7 @@ public final class ContentSync: Sendable {
         excludeFromBackup(cfg.contentDirectory)
         excludeFromBackup(cfg.stateDirectory)
 
-        let tracker = ProgressTracker(callback: progress)
+        let tracker = ProgressTracker(SyncProgress(), callback: progress)
         tracker.update(force: true) { $0.phase = .manifest }
         let (manifest, cached) = try await fetchManifest()
 
@@ -207,7 +207,7 @@ public final class ContentSync: Sendable {
         let fm = FileManager.default
         try fm.createDirectory(at: cfg.contentDirectory, withIntermediateDirectories: true)
         try fm.createDirectory(at: partialDir, withIntermediateDirectories: true)
-        let tracker = ProgressTracker(callback: progress)
+        let tracker = ProgressTracker(SyncProgress(), callback: progress)
         tracker.update(force: true) { $0.phase = .manifest }
         let (manifest, _) = try await fetchManifest()
         let wanted = manifest.files.filter { paths.contains($0.path) }
@@ -249,7 +249,7 @@ public final class ContentSync: Sendable {
 
     // MARK: Verify
 
-    private func verifyAll(_ files: [Manifest.File], book: StateBook, tracker: ProgressTracker) async throws -> [Manifest.File] {
+    private func verifyAll(_ files: [Manifest.File], book: StateBook, tracker: ProgressTracker<SyncProgress>) async throws -> [Manifest.File] {
         let root = configuration.contentDirectory
         let width = max(2, min(ProcessInfo.processInfo.activeProcessorCount, 8))
         return try await withThrowingTaskGroup(of: Manifest.File?.self) { group in
@@ -279,7 +279,7 @@ public final class ContentSync: Sendable {
 
     // MARK: Download
 
-    private func downloadAll(_ files: [Manifest.File], book: StateBook, tracker: ProgressTracker) async throws -> [String: String] {
+    private func downloadAll(_ files: [Manifest.File], book: StateBook, tracker: ProgressTracker<SyncProgress>) async throws -> [String: String] {
         let width = max(configuration.concurrency, 1)
         return try await withThrowingTaskGroup(of: (String, String?).self) { group in
             var failed: [String: String] = [:]
@@ -310,7 +310,7 @@ public final class ContentSync: Sendable {
         }
     }
 
-    private func fetchWithRetries(_ f: Manifest.File, book: StateBook, tracker: ProgressTracker) async throws {
+    private func fetchWithRetries(_ f: Manifest.File, book: StateBook, tracker: ProgressTracker<SyncProgress>) async throws {
         var attempt = 0
         while true {
             try Task.checkCancellation()
@@ -333,7 +333,7 @@ public final class ContentSync: Sendable {
         return partialDir.appendingPathComponent("\(f.sha256)-\(ph)")
     }
 
-    private func fetchOnce(_ f: Manifest.File, book: StateBook, tracker: ProgressTracker) async throws {
+    private func fetchOnce(_ f: Manifest.File, book: StateBook, tracker: ProgressTracker<SyncProgress>) async throws {
         let fm = FileManager.default
         let partial = partialURL(f)
         let final = configuration.contentDirectory.appendingPathComponent(f.path)
@@ -416,19 +416,22 @@ public final class ContentSync: Sendable {
 
 /// Progress counters shared by every download, with the callback throttled to five a
 /// second unless forced.
-final class ProgressTracker: @unchecked Sendable {
+final class ProgressTracker<P: Sendable>: @unchecked Sendable {
     private let lock = NSLock()
-    private var p = SyncProgress()
+    private var p: P
     private var last: TimeInterval = 0
-    private let callback: (@Sendable (SyncProgress) -> Void)?
+    private let callback: (@Sendable (P) -> Void)?
 
-    init(callback: (@Sendable (SyncProgress) -> Void)?) { self.callback = callback }
+    init(_ initial: P, callback: (@Sendable (P) -> Void)?) {
+        p = initial
+        self.callback = callback
+    }
 
-    func update(force: Bool = false, _ body: (inout SyncProgress) -> Void) {
+    func update(force: Bool = false, _ body: (inout P) -> Void) {
         lock.lock()
         body(&p)
         let now = ProcessInfo.processInfo.systemUptime
-        var emit: SyncProgress?
+        var emit: P?
         if force || now - last >= 0.2 {
             last = now
             emit = p

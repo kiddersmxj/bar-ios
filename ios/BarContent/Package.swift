@@ -7,10 +7,12 @@ let package = Package(
     products: [
         .library(name: "BarContent", targets: ["BarContent"]),
         .executable(name: "bar-content-sync", targets: ["bar-content-sync"]),
+        .executable(name: "bar-official-fetch", targets: ["bar-official-fetch"]),
     ],
     targets: [
         .target(name: "BarContent"),
         .executableTarget(name: "bar-content-sync", dependencies: ["BarContent"]),
+        .executableTarget(name: "bar-official-fetch", dependencies: ["BarContent"]),
         .testTarget(name: "BarContentTests", dependencies: ["BarContent"]),
     ]
 )
