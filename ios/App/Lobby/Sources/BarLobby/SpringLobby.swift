@@ -164,6 +164,8 @@ public actor SpringLobby: LobbyService {
     private var seesAllMembers = false
     private var teams: [BattleID: Teams] = [:]
     private var sentAt: [Date] = []
+    /// Lines no case handles, by command, since sign-in (the live test reports them).
+    private var unhandled: [String: Int] = [:]
 
     private var bar: Bool { options.server == .bar }
 
@@ -358,6 +360,7 @@ public actor SpringLobby: LobbyService {
         users = [:]; rawStatus = [:]; rooms = [:]; loginDone = false
         friendList = [:]; friendsPending = [:]
         seesAllMembers = false; teams = [:]; agreementLines = []; disconnectReason = nil
+        unhandled = [:]
     }
 
     /// BAR's login queue: heartbeats until the queue lets us in.
@@ -1136,7 +1139,7 @@ public actor SpringLobby: LobbyService {
                 hub.send(.signedInElsewhere(device: device))
             }
         default:
-            break
+            unhandled[cmd, default: 0] += 1
         }
         settle(line)
     }
@@ -1495,6 +1498,22 @@ public actor SpringLobby: LobbyService {
                              players: players, maxPlayers: b.maxPlayers, spectators: max(0, r.spectatorCount - 1),
                              passworded: b.passworded, locked: b.locked, inGame: b.inGame,
                              playersKnown: seesAllMembers)
+    }
+
+    /// What the server sent beyond the summaries, for the live test against BAR.
+    struct Diagnostics {
+        var users: Int
+        var bots: Int
+        var engines: [BattleID: String]
+        /// Rooms whose max players came from `s.battle.teams` or BarManager.
+        var teamsKnown: Set<BattleID>
+        var unhandled: [String: Int]
+    }
+
+    func diagnostics() -> Diagnostics {
+        Diagnostics(users: users.count, bots: users.values.filter(\.isBot).count,
+                    engines: rooms.mapValues(\.battle.engine),
+                    teamsKnown: Set(teams.filter { rooms[$0.key] != nil && $0.value.size != nil && $0.value.count != nil }.keys), unhandled: unhandled)
     }
 
     private func changed(_ id: BattleID) {
