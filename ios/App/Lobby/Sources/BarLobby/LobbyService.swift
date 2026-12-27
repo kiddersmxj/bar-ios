@@ -13,6 +13,18 @@ import Foundation
 public typealias UserID = String
 public typealias BattleID = Int
 
+/// The engine this app runs: Recoil 2026.09.03, rebased onto tomjn's
+/// macos/release-2026.09.03 (docs/ios-build.md). The one place its version is written;
+/// a game needs the same engine on every machine, so BAR rooms on another are hidden.
+public enum PhoneEngine {
+    public static let version = "2026.09.03"
+
+    /// Whether a room's engine ("spring 2026.09.03", "recoil_2026.09.03") is this one.
+    public static func runs(_ engine: String, version: String = PhoneEngine.version) -> Bool {
+        engine.split(whereSeparator: { $0 == " " || $0 == "_" }).last.map(String.init) == version
+    }
+}
+
 /// A lobby account (Spring protocol: a "client"; autohosts are users with `isBot`).
 public struct User: Codable, Sendable, Hashable, Identifiable {
     public var id: UserID
@@ -115,7 +127,8 @@ public struct BattleBot: Codable, Sendable, Hashable, Identifiable {
 /// An open vote in a room (SPADS: !cv, !vote): who called it, who said yes and no, how
 /// many yes votes pass it and when it runs out.
 public struct RoomVote: Codable, Sendable, Hashable {
-    /// What passes: "start" or "forcestart".
+    /// What passes: "start" or "forcestart" on our lobby; on BAR's, SPADS's own words for
+    /// the command ("set map Comet Catcher Remake 1.8", "boss alice", "bKick bob").
     public var command: String
     public var by: UserID
     public var yes: [UserID]
@@ -325,6 +338,9 @@ public enum LobbyEvent: Sendable {
     /// BAR's lobby wants the code from its verification email before the first sign-in,
     /// with the agreement text to show. Answer with `SpringLobby.confirmAgreement(code:)`.
     case emailCodeNeeded(agreement: String)
+    /// Someone in our room called a vote (BAR: SPADS's "<name> called a vote for command
+    /// ..."); the vote itself shows in `Battle.vote`.
+    case voteStarted(command: String, by: UserID)
 }
 
 public enum LobbyError: Error, Sendable, Equatable, CustomStringConvertible {
@@ -334,6 +350,9 @@ public enum LobbyError: Error, Sendable, Equatable, CustomStringConvertible {
     case denied(String)
     /// The account needs the code from BAR's verification email.
     case emailCodeNeeded
+    /// The ask went to a vote of the room's players instead of being done (BAR's SPADS
+    /// opens one when others are in the room), with SPADS's words for the command.
+    case voteStarted(String)
     public var description: String {
         switch self {
         case .notSignedIn: return "Not signed in"
@@ -351,6 +370,7 @@ public enum LobbyError: Error, Sendable, Equatable, CustomStringConvertible {
         case .refused(let why): return why
         case .denied(let why): return "Sign-in refused: \(why)"
         case .emailCodeNeeded: return "Enter the code BAR emailed you"
+        case .voteStarted(let what): return "Vote started: \(what)"
         }
     }
 }
@@ -372,6 +392,8 @@ public protocol LobbyService: AnyObject, Sendable {
 
     // Battles
     func battles() async throws -> [BattleSummary]
+    /// Rooms left out of `battles()` because the phone cannot run them (BAR: another engine).
+    var hiddenRooms: Int { get async }
     /// Asks for an autohost to open a battle for us and make us its boss (BAR: a free
     /// SPADS room taken with !boss; our own host: bar-host).
     func hostBattle(title: String, password: String?) async throws -> Battle
@@ -438,6 +460,7 @@ public extension LobbyService {
     func callStartVote(force: Bool) async throws { throw LobbyError.notBoss }
     func vote(_ yes: Bool) async throws { throw LobbyError.refused("No vote is running") }
     func rejoinGame() async throws { throw LobbyError.refused("No game to rejoin") }
+    var hiddenRooms: Int { get async { 0 } }
 
     /// A backend without renames: sign out and in again with the new name.
     func rename(to name: String) async throws -> User {

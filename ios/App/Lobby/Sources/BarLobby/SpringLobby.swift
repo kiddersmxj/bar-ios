@@ -26,6 +26,9 @@ public actor SpringLobby: LobbyService {
     public static let barClientName = "BAR Mobile"
     /// Commands a minute this client sends BAR at most; Teiserver cuts the line at 200.
     static let barCommandCap = 150
+    /// Seconds at least between commands to a SPADS room: SPADS ignores a player for a
+    /// minute after 20 in 5 s (spads_cluster.conf cmdFloodAutoIgnore).
+    static let spadsSpacing = 0.3
 
     public struct Options: Sendable {
         public var server = Server.own
@@ -52,6 +55,8 @@ public actor SpringLobby: LobbyService {
         public var reconnectSpacing: Double = 20
         /// BAR only: seconds between heartbeats while the sign-in is queued.
         public var queueHeartbeat: Double = 20
+        /// BAR only: the engine version this phone runs; rooms on another are hidden.
+        public var engineVersion = PhoneEngine.version
         public init() {}
 
         /// BAR's official lobby, server4, plain TCP 8200.
@@ -164,6 +169,10 @@ public actor SpringLobby: LobbyService {
     private var seesAllMembers = false
     private var teams: [BattleID: Teams] = [:]
     private var sentAt: [Date] = []
+    /// When the last command went to a SPADS room, to keep them spaced.
+    private var lastSpads = Date.distantPast
+    /// The open vote's yes count needed came from SPADS's own line, not an estimate.
+    private var voteNeedKnown = false
     /// Lines no case handles, by command, since sign-in (the live test reports them).
     private var unhandled: [String: Int] = [:]
 
@@ -521,11 +530,22 @@ public actor SpringLobby: LobbyService {
         return summaries()
     }
 
+    /// BAR: rooms on another engine version, left out of the list as Chobby leaves them out.
+    public var hiddenRooms: Int {
+        bar ? rooms.values.filter { !runsHere($0.battle) && $0.battle.id != myBattle }.count : 0
+    }
+
+    /// The phone can play in this room: on our server always, on BAR only on our engine.
+    private func runsHere(_ b: Battle) -> Bool {
+        !bar || PhoneEngine.runs(b.engine, version: options.engineVersion)
+    }
+
     /// Our lobby has autohost rooms only: take the lowest numbered empty one (a bot's
     /// room nobody is in, not in game, no password), or the one we are alone in, and
     /// become its boss. With a password the room gets it (`!password`), which makes it
     /// private: only those who know it, and those invited, get in. The title is the room's own.
     public func hostBattle(title: String, password: String?) async throws -> Battle {
+        if bar { return try await hostSpadsRoom(password: password) }
         let me = try signedIn()
         let free = rooms.values.filter { r in
             let b = r.battle
@@ -545,9 +565,46 @@ public actor SpringLobby: LobbyService {
         return try currentRoom().battle
     }
 
+    /// BAR: an empty SPADS room on our engine, taken with `!boss` as Chobby's quick host
+    /// does. Other rooms' members are not sent, so a room whose spectator count is the
+    /// founder alone counts as empty; once inside, the members are checked, and a room
+    /// that is not empty after all is left for the next, three at most.
+    private func hostSpadsRoom(password: String?) async throws -> Battle {
+        let me = try signedIn()
+        // SPADS's `!password` sets the player's own SPADS password, not the room's;
+        // private rooms on BAR come from its cluster managers (not built).
+        if let password, !password.isEmpty { throw LobbyError.refused("BAR's rooms take no password from the phone") }
+        func alone(_ b: Battle) -> Bool { b.users.allSatisfy { $0.id == me.id } && !b.inGame }
+        if let id = myBattle, let b = rooms[id]?.battle, alone(b) {
+            if !b.bosses.contains(me.id) {
+                try await spadsCommand("boss \(me.name)", inBattle: true, ok: { $0.hasPrefix("Boss mode enabled for \(me.name)") })
+            }
+            return try currentRoom().battle
+        }
+        let free = rooms.values.filter { r in
+            let b = r.battle
+            return users[b.founder]?.isBot == true && runsHere(b) && !b.inGame && !b.passworded && !b.locked
+                && r.spectatorCount <= 1 && (!seesAllMembers || b.users.isEmpty)
+        }.map(\.battle.id).sorted()
+        for id in free.prefix(3) where rooms[id] != nil {
+            let b = try await joinBattle(id, password: nil)
+            if alone(b), b.bosses.isEmpty {
+                do {
+                    try await spadsCommand("boss \(me.name)", inBattle: true, ok: { $0.hasPrefix("Boss mode enabled for \(me.name)") })
+                    return try currentRoom().battle
+                } catch LobbyError.refused, LobbyError.voteStarted {
+                    // Someone came in, or SPADS had a boss already: the next room.
+                }
+            }
+            try await leaveBattle()
+        }
+        throw LobbyError.refused("No free room: every BAR room on this engine is in use")
+    }
+
     /// The room's password (`!password`); nil opens the room again. Boss only. Not in
     /// LobbyService: hostBattle sets it.
     public func setRoomPassword(_ password: String?) async throws {
+        if bar { throw LobbyError.refused("BAR's rooms take no password from the phone") }
         try requireBossOrOpen()
         if let password, !password.isEmpty {
             try await roomCommand("password \(password)", ok: { $0 == "The room has a password now" })
@@ -562,6 +619,7 @@ public actor SpringLobby: LobbyService {
         if myBattle == id { return room.battle }
         if myBattle != nil { try await leaveBattle() }
         if room.battle.locked { throw LobbyError.battleLocked }
+        guard runsHere(room.battle) else { throw LobbyError.refused("This room runs another engine (\(room.battle.engine))") }
         scriptPassword = Self.newScriptPassword()
         let pw = (password ?? "").isEmpty ? "empty" : password!
         let done = expect { l in
@@ -570,6 +628,7 @@ public actor SpringLobby: LobbyService {
                 let why = String(l.dropFirst("JOINBATTLEFAILED ".count))
                 if why.localizedCaseInsensitiveContains("full") { return .fail(.battleFull) }
                 if why.localizedCaseInsensitiveContains("password") { return .fail(.wrongPassword) }
+                if why == "Battle locked" { return .fail(.battleLocked) }
                 return .fail(.refused(why))
             }
             return nil
@@ -665,12 +724,26 @@ public actor SpringLobby: LobbyService {
 
     public func setMap(_ map: String) async throws {
         try requireBossOrOpen()
+        if bar {
+            try await spadsCommand("map \(map)", ok: { $0.hasPrefix("Map changed") || $0.hasPrefix("Map is already set to ") })
+            return
+        }
         try await roomCommand("map \(map)", ok: { $0.hasPrefix("Map is now ") })
     }
 
     public func setModOptions(_ opts: [String: String]) async throws {
         try requireBossOrOpen()
         for (k, v) in opts.sorted(by: { $0.key < $1.key }) {
+            if bar {
+                // "Battle setting changed (k=v)", or by name in the room; SPADS lowercases k.
+                let key = k.lowercased()
+                try await spadsCommand("bset \(k) \(v)", ok: {
+                    let t = $0.lowercased()
+                    return t.hasPrefix("battle setting changed") && t.contains("(\(key)=")
+                        || t.hasPrefix("battle setting \"\(key)\" is already set")
+                })
+                continue
+            }
             try await roomCommand("bset \(k) \(v)", ok: { $0 == "\(k.lowercased()) = \(v)" })
         }
     }
@@ -678,6 +751,17 @@ public actor SpringLobby: LobbyService {
     public func setStartBox(_ box: StartBox?, allyTeam: Int) async throws {
         try requireBossOrOpen()
         let team = allyTeam + 1
+        if bar {
+            // SPADS says nothing on success, only the start box lines.
+            if let box {
+                func c(_ v: Double) -> Int { Int((min(1, max(0, v)) * 200).rounded()) }
+                try await spadsCommand("addbox \(c(box.left)) \(c(box.top)) \(c(box.right)) \(c(box.bottom)) \(team)",
+                                       okLine: { $0.hasPrefix("ADDSTARTRECT \(allyTeam) ") })
+            } else {
+                try await spadsCommand("clearbox \(team)", okLine: { $0 == "REMOVESTARTRECT \(allyTeam)" })
+            }
+            return
+        }
         if let box {
             func c(_ v: Double) -> Int { Int((min(1, max(0, v)) * 200).rounded()) }
             try await roomCommand("addbox \(c(box.left)) \(c(box.top)) \(c(box.right)) \(c(box.bottom)) \(team)",
@@ -717,6 +801,11 @@ public actor SpringLobby: LobbyService {
         try requireBossOrOpen()
         let b = try currentRoom().battle
         guard b.user(name) != nil else { throw LobbyError.noSuchUser }
+        if bar {
+            // SPADS takes !kick in the room only ("cannot be used in private").
+            try await spadsCommand("kick \(name)", inBattle: true, okLine: { $0 == "LEFTBATTLE \(b.id) \(name)" })
+            return
+        }
         try await roomCommand("kick \(name)", okLine: { $0 == "LEFTBATTLE \(b.id) \(name)" })
     }
 
@@ -727,6 +816,10 @@ public actor SpringLobby: LobbyService {
         func names(_ why: String) -> [String] {
             let list = why.drop { $0 != ":" }.dropFirst().split(separator: ".").first ?? ""
             return list.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        }
+        if bar {
+            try await spadsStart("start")
+            return
         }
         do {
             try await roomCommand("start", ok: { $0.hasPrefix("Starting ") }, timeout: 30)
@@ -740,6 +833,7 @@ public actor SpringLobby: LobbyService {
     /// `!forcestart`: starts with players who are not ready or not synced.
     public func forceStart() async throws {
         try requireBossOrOpen()
+        if bar { try await spadsStart("forcestart"); return }
         try await roomCommand("forcestart", ok: { $0.hasPrefix("Starting ") }, timeout: 30)
     }
 
@@ -750,6 +844,11 @@ public actor SpringLobby: LobbyService {
         func names(_ why: String) -> [String] {
             let list = why.drop { $0 != ":" }.dropFirst().split(separator: ".").first ?? ""
             return list.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        }
+        if bar {
+            // SPADS's own vote is the outcome asked for here; a lone player starts at once.
+            do { try await spadsStart("cv \(force ? "forcestart" : "start")") } catch LobbyError.voteStarted {}
+            return
         }
         do {
             try await roomCommand("cv \(force ? "forcestart" : "start")", ok: {
@@ -765,6 +864,11 @@ public actor SpringLobby: LobbyService {
     /// `!vote y` or `!vote n` on the room's open vote.
     public func vote(_ yes: Bool) async throws {
         let me = try signedIn()
+        if bar {
+            // SPADS answers a vote with the vote's state, or its end.
+            try await spadsCommand("vote \(yes ? "y" : "n")", ok: { $0.hasPrefix("Vote in progress") || $0.hasPrefix("Vote for command") })
+            return
+        }
         try await roomCommand("vote \(yes ? "y" : "n")", ok: { $0.hasPrefix("\(me.name) votes ") })
     }
 
@@ -780,6 +884,16 @@ public actor SpringLobby: LobbyService {
     /// `!boss <name>` hands the room over; `!unboss` leaves it with no boss.
     public func setBoss(_ user: UserID?) async throws {
         try requireBossOrOpen()
+        if bar {
+            // SPADS takes these in the room only, from a player. `!unboss *` ends boss mode.
+            if let user {
+                guard try currentRoom().battle.user(user) != nil else { throw LobbyError.noSuchUser }
+                try await spadsCommand("boss \(user)", inBattle: true, ok: { $0.hasPrefix("Boss mode enabled for \(user)") })
+            } else {
+                try await spadsCommand("unboss *", inBattle: true, ok: { $0.hasPrefix("Boss mode disabled") })
+            }
+            return
+        }
         if let user {
             guard try currentRoom().battle.user(user) != nil else { throw LobbyError.noSuchUser }
             try await roomCommand("boss \(user)", ok: { $0 == "\(user) is now boss" })
@@ -791,6 +905,7 @@ public actor SpringLobby: LobbyService {
     /// Ends the room's running game (`!stop`). Not in LobbyService: our room only.
     public func stopGame() async throws {
         _ = try currentRoom()
+        if bar { throw LobbyError.refused("Only our own rooms stop from the phone") }
         try await roomCommand("stop", ok: { $0.hasPrefix("Game ended") }, timeout: 30)
     }
 
@@ -918,6 +1033,7 @@ public actor SpringLobby: LobbyService {
     public func invite(_ user: UserID, to target: Invite.Target) async throws {
         _ = try signedIn()
         guard case .battle(let id) = target else { throw LobbyError.refused("This lobby has no parties") }
+        if bar { throw LobbyError.refused("BAR's rooms have no invites") }
         guard let room = rooms[id] else { throw LobbyError.noSuchBattle }
         try await roomCommand("invite \(user)", founder: room.battle.founder, privateOK: { $0.hasPrefix("Invited ") })
     }
@@ -1089,7 +1205,7 @@ public actor SpringLobby: LobbyService {
             rooms[id]?.battle.startBoxes[ally] = nil
             changed(id)
         case "SAIDBATTLE", "SAIDBATTLEEX":
-            let (from, text) = Self.split(rest)
+            var (from, text) = Self.split(rest)
             guard let id = myBattle else { break }
             let isRoom = from == rooms[id]?.battle.founder
             if bar {
@@ -1097,6 +1213,11 @@ public actor SpringLobby: LobbyService {
                 if isRoom, cmd == "SAIDBATTLEEX", text.hasPrefix("* BarManager|") {
                     barManager(String(text.dropFirst("* BarManager|".count)), in: id)
                     break
+                }
+                // SPADS says everything as `* <text>`.
+                if isRoom, cmd == "SAIDBATTLEEX", text.hasPrefix("* ") {
+                    text = String(text.dropFirst(2))
+                    spadsSaid(text, in: id)
                 }
             } else if isRoom {
                 roomSaid(text, in: id)
@@ -1313,8 +1434,16 @@ public actor SpringLobby: LobbyService {
     /// joined by commas, empty for none), locked, teamSize, nbTeams.
     private func barManager(_ json: String, in id: BattleID) {
         guard let raw = json.data(using: .utf8),
-              let all = try? JSONSerialization.jsonObject(with: raw) as? [String: Any],
-              let st = all["BattleStateChanged"] as? [String: Any] else { return }
+              let all = try? JSONSerialization.jsonObject(with: raw) as? [String: Any] else { return }
+        // The open vote: on start, after each `!vote` and when anyone joins; then its end.
+        for key in ["onVoteStart", "currentVote"] {
+            if let v = all[key] as? [String: Any] { spadsVote(v, in: id) }
+        }
+        if all["onVoteStop"] != nil {
+            rooms[id]?.battle.vote = nil
+            changed(id)
+        }
+        guard let st = all["BattleStateChanged"] as? [String: Any] else { return }
         if let boss = st["boss"] as? String {
             rooms[id]?.battle.bosses = boss.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
                 .filter { !$0.isEmpty }
@@ -1329,6 +1458,70 @@ public actor SpringLobby: LobbyService {
             applyTeams(id)
         }
         changed(id)
+    }
+
+    /// BAR: what SPADS says in our room (without its `* `): votes and boss changes.
+    private func spadsSaid(_ text: String, in id: BattleID) {
+        if let m = text.wholeMatch(of: #/(\S+) called a vote for command "(.*)" \[!vote y, !vote n, !vote b\]/#) {
+            let command = String(m.2), by = String(m.1)
+            // BarManager's onVoteStart may have come first, with who voted.
+            if rooms[id]?.battle.vote?.command != command {
+                let need = estimatedNeed(in: id)
+                rooms[id]?.battle.vote = RoomVote(command: command, by: by, yes: [by], no: [], need: need,
+                                                  ends: Date().addingTimeInterval(Self.voteTime(command)))
+                voteNeedKnown = false
+            }
+            hub.send(.voteStarted(command: command, by: by))
+        } else if let m = text.firstMatch(of: #/^Vote in progress: "(.*)" \[y:(\d+)\/(\d+)(?:\(\d+\))?, n:(\d+)\/(\d+)(?:\(\d+\))?\] \((\d+)s remaining\)/#) {
+            var v = rooms[id]?.battle.vote ?? RoomVote(command: String(m.1), by: "", yes: [], no: [], need: 1, ends: Date())
+            v.need = Int(m.3) ?? v.need
+            v.ends = Date().addingTimeInterval(Double(m.6) ?? 0)
+            rooms[id]?.battle.vote = v
+            voteNeedKnown = true
+        } else if text.hasPrefix("Vote for command ") || text.hasPrefix("Vote cancelled") || text.hasPrefix("Cancelling \"") {
+            rooms[id]?.battle.vote = nil
+        } else if let m = text.wholeMatch(of: #/Boss mode enabled for (\S+)(?: \(by .*\))?/#) {
+            if rooms[id]?.battle.bosses.contains(String(m.1)) == false { rooms[id]?.battle.bosses.append(String(m.1)) }
+        } else if text.hasPrefix("Boss mode disabled by ") {
+            rooms[id]?.battle.bosses = []
+        } else {
+            return
+        }
+        changed(id)
+    }
+
+    /// BAR: SPADS's vote as BarManager sends it: command (words), user, manualVoters
+    /// (name: yes, no or blank), remainingVoters.
+    private func spadsVote(_ v: [String: Any], in id: BattleID) {
+        let command = ((v["command"] as? [Any]) ?? []).map { "\($0)" }.joined(separator: " ")
+        guard !command.isEmpty else {
+            if rooms[id]?.battle.vote != nil { rooms[id]?.battle.vote = nil; changed(id) }
+            return
+        }
+        let manual = v["manualVoters"] as? [String: String] ?? [:]
+        let remaining = (v["remainingVoters"] as? [String: Any])?.count ?? 0
+        let by = v["user"] as? String ?? ""
+        if rooms[id]?.battle.vote == nil { voteNeedKnown = false }
+        var vote = rooms[id]?.battle.vote
+            ?? RoomVote(command: command, by: by, yes: [], no: [], need: 1, ends: Date().addingTimeInterval(Self.voteTime(command)))
+        vote.command = command
+        if !by.isEmpty { vote.by = by }
+        vote.yes = manual.filter { $0.value == "yes" }.keys.sorted()
+        vote.no = manual.filter { $0.value == "no" }.keys.sorted()
+        // SPADS's exact figure comes with "Vote in progress"; till then, a majority of voters.
+        if !voteNeedKnown { vote.need = (manual.count + remaining) / 2 + 1 }
+        rooms[id]?.battle.vote = vote
+        changed(id)
+    }
+
+    /// A majority of the room's players: SPADS counts players, not spectators.
+    private func estimatedNeed(in id: BattleID) -> Int {
+        (rooms[id]?.battle.players.count ?? 1) / 2 + 1
+    }
+
+    /// SPADS's vote time on BAR: 60 s for `!boss`, else 30 (spads_cluster.conf, commands_default.conf).
+    private static func voteTime(_ command: String) -> Double {
+        command.hasPrefix("boss ") || command.hasPrefix("unboss") ? 60 : 30
     }
 
     /// A team size or count, as a number or a string, 1 to 255 (Chobby's bounds).
@@ -1428,7 +1621,73 @@ public actor SpringLobby: LobbyService {
     }
 
     private func forceAndWait(_ command: String, update prefix: String) async throws {
+        // SPADS says nothing on success, only the status line.
+        if bar { try await spadsCommand(command, okLine: { $0.hasPrefix(prefix) }); return }
         try await roomCommand(command, okLine: { $0.hasPrefix(prefix) })
+    }
+
+    /// BAR: `!start`, `!forcestart` or `!cv ...` to SPADS. "Launching game..." is success;
+    /// its "not ready" and "unsynced" refusals name who holds the start up.
+    private func spadsStart(_ command: String) async throws {
+        do {
+            try await spadsCommand(command, ok: {
+                $0.hasPrefix("Launching game") || $0.hasPrefix("Preparing to launch game") || $0.hasPrefix("Forcing game start")
+            }, timeout: 30)
+        } catch LobbyError.refused(let why) where why.hasPrefix("Unable to start game, ") {
+            let rest = why.dropFirst("Unable to start game, ".count)
+            for (state, error) in [("not ready", LobbyError.notReady), ("unsynced", LobbyError.unsynced)] {
+                if let m = rest.wholeMatch(of: #/following players are (.+): (.+)/#), m.1 == state {
+                    throw error(m.2.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
+                }
+                if rest.hasSuffix(" is \(state)") { throw error([String(rest.dropLast(" is \(state)".count))]) }
+            }
+            throw LobbyError.refused(why)
+        }
+    }
+
+    /// BAR: a command to the room's SPADS autohost (docs/cross-play.md, SPADS replies).
+    /// Sent privately, SPADS answers privately; `inBattle` says it in the room's chat, for
+    /// what SPADS takes only there (`!boss`, `!unboss`, `!kick`), and it answers there.
+    /// What changed is said in the room as `* <text>` either way. `ok` matches SPADS's
+    /// text, private or in the room; `okLine` any other line. A vote SPADS opens for it
+    /// throws `voteStarted`; any other answer to us is the refusal, in SPADS's words.
+    private func spadsCommand(_ command: String, inBattle: Bool = false, ok: ((String) -> Bool)? = nil,
+                              okLine: ((String) -> Bool)? = nil, timeout: Double? = nil) async throws {
+        let host = try currentRoom().battle.founder
+        guard let me = myself?.name else { throw LobbyError.notSignedIn }
+        let gap = lastSpads.addingTimeInterval(Self.spadsSpacing).timeIntervalSinceNow
+        if gap > 0 { try? await Task.sleep(nanoseconds: UInt64(gap * 1e9)) }
+        lastSpads = Date()
+        let pub = "SAIDBATTLEEX \(host) * ", priv = "SAIDPRIVATE \(host) "
+        let done = expect(timeout: timeout) { l in
+            if let okLine, okLine(l) { return .ok }
+            let text: String, isPrivate: Bool
+            if l.hasPrefix(pub) { text = String(l.dropFirst(pub.count)); isPrivate = false }
+            else if l.hasPrefix(priv) { text = String(l.dropFirst(priv.count)); isPrivate = true }
+            else { return nil }
+            if text.hasPrefix("BarManager|") { return nil }
+            if let ok, ok(text) { return .ok }
+            if let m = text.wholeMatch(of: #/(\S+) called a vote for command "(.*)" \[!vote y, !vote n, !vote b\]/#), m.1 == me {
+                return .fail(.voteStarted(String(m.2)))
+            }
+            if isPrivate || Self.spadsRefusal(text, me: me) { return .fail(.refused(Self.spadsWords(text, me: me))) }
+            return nil
+        }
+        send(inBattle ? "SAYBATTLE !\(command)" : "SAYPRIVATE \(host) !\(command)")
+        _ = try await wait(done)
+    }
+
+    /// SPADS's refusals said in the room: to us by name, or its "Unable to ..." family.
+    static func spadsRefusal(_ text: String, me: String) -> Bool {
+        text.hasPrefix("\(me), ") || ["Unable to ", "Invalid ", "Ambiguous ", "Could not find", "Boss mode already",
+                                     "Cannot force", "Nice try"].contains { text.hasPrefix($0) }
+    }
+
+    /// SPADS's words without our name in front: "You are not allowed to ...".
+    static func spadsWords(_ text: String, me: String) -> String {
+        guard text.hasPrefix("\(me), ") else { return text }
+        let rest = text.dropFirst(me.count + 2)
+        return rest.prefix(1).uppercased() + rest.dropFirst()
     }
 
     // MARK: Helpers
@@ -1521,7 +1780,8 @@ public actor SpringLobby: LobbyService {
     }
 
     private func summaries() -> [BattleSummary] {
-        rooms.values.sorted { $0.battle.id < $1.battle.id }.map { r in
+        rooms.values.filter { runsHere($0.battle) || $0.battle.id == myBattle }
+            .sorted { $0.battle.id < $1.battle.id }.map { r in
             let b = r.battle
             // The room we are in: from what we hold. Others: from the room's list line.
             if b.id == myBattle {

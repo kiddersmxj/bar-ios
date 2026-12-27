@@ -35,7 +35,7 @@ public actor LocalLobby: LobbyService {
         public var launchHost = "bar.example.invalid"
         public var launchPort = 8452
         public var game = "BAR Mobile 0.18 (test-32096-66fbac2)"
-        public var engine = "recoil_2026.09.03"
+        public var engine = "recoil_" + PhoneEngine.version
         public var map = "Red Comet Remake 1.8 Mobile"
         public init() {}
     }

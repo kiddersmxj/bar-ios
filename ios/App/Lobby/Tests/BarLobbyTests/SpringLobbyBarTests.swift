@@ -23,6 +23,15 @@ final class FakeTeiserver: @unchecked Sendable {
     var fullData = false
     /// Heartbeats before the login queue lets us in.
     var queueBeats = 4
+    /// Room 101's boss when we join (BarManager's line).
+    var room101Boss = "alice"
+    /// Adds rooms 104 (looks empty, carol inside), 105 (empty) and 106 (password `letmein`).
+    var spadsRooms = false
+    // The scripted SPADS founder's state for our room.
+    private var room = 0
+    private var ready = false
+    private var bosses: [String] = []
+    private var vote: String?
     var port: Int { Int(listener.port?.rawValue ?? 0) }
 
     init() throws {
@@ -86,18 +95,120 @@ final class FakeTeiserver: @unchecked Sendable {
         var l = ["ACCEPTED \(name)", "SERVERMSG @PROTOCOL_EXTENSIONS@ {\"ring:originator\":1}",
                  "MOTD Welcome to BAR", "MOTD Use 8201 for TLS",
                  "ADDUSER [teh]host1 GB 101 SPADS", "ADDUSER [teh]host2 GB 102 SPADS",
-                 "ADDUSER alice DE 201 LuaLobby Chobby", "ADDUSER bob ?? 202 LuaLobby Chobby",
-                 "ADDUSER phonefriend ?? 203 BAR Mobile", "ADDUSER \(name) ?? 300 BAR Mobile",
+                 "ADDUSER [teh]host3 GB 103 SPADS", "ADDUSER alice DE 201 LuaLobby Chobby", "ADDUSER bob ?? 202 LuaLobby Chobby",
+                 "ADDUSER phonefriend ?? 203 BAR Mobile", "ADDUSER carol FR 204 LuaLobby Chobby",
+                 "ADDUSER \(name) ?? 300 BAR Mobile",
                  "BATTLEOPENED 101 0 0 [teh]host1 1.2.3.4 8452 16 0 0 0 Spring\t2026.09.03\t\(Self.map)\t8v8 | All Welcome\tBeyond All Reason test-29000-abc",
                  "UPDATEBATTLEINFO 101 2 0 0 \(Self.map)"]
         if fullData { l += ["JOINEDBATTLE 101 alice", "JOINEDBATTLE 101 bob"] }
         l += ["BATTLEOPENED 102 0 0 [teh]host2 1.2.3.5 8453 16 0 0 0 Spring\t2026.09.03\tGlacier Pass\t1v1\tBeyond All Reason test-29000-abc",
               "UPDATEBATTLEINFO 102 1 0 0 Glacier Pass",
+              // The engine test group: another engine than the phone's, so hidden.
+              "BATTLEOPENED 103 0 0 [teh]host3 1.2.3.6 8454 16 0 0 0 Spring\t2026.11.06\tGlacier Pass\tEngine test\tBeyond All Reason test-29000-abc",
+              "UPDATEBATTLEINFO 103 1 0 0 Glacier Pass",
               "s.battle.teams \(Self.teams)",
-              "CLIENTSTATUS [teh]host1 64", "CLIENTSTATUS [teh]host2 65",
-              "s.user.list_relationships e30", "c.something.new 1",
-              "LOGININFOEND"]
-        return l
+              "CLIENTSTATUS [teh]host1 64", "CLIENTSTATUS [teh]host2 65", "CLIENTSTATUS [teh]host3 64",
+              "s.user.list_relationships e30", "c.something.new 1"]
+        if spadsRooms {
+            // UPDATEBATTLEINFO's spectator count is the founder alone in each.
+            for (id, pw) in [(104, 0), (105, 0), (106, 1)] {
+                l += ["ADDUSER [teh]host\(id - 100) GB \(id) SPADS",
+                      "BATTLEOPENED \(id) 0 0 [teh]host\(id - 100) 1.2.3.\(id - 100) \(8350 + id) 16 \(pw) 0 0 Spring\t2026.09.03\tGlacier Pass\tRoom \(id)\tBeyond All Reason test-29000-abc",
+                      "UPDATEBATTLEINFO \(id) 1 0 0 Glacier Pass", "CLIENTSTATUS [teh]host\(id - 100) 64"]
+            }
+        }
+        return l + ["LOGININFOEND"]
+    }
+
+    static func barManager(_ json: String) -> String { "* BarManager|" + json }
+
+    /// What room `room`'s SPADS host says, as SAIDBATTLEEX from it (`* <text>`) or privately.
+    private func spads(_ c: NWConnection, battle text: String) {
+        send(c, "SAIDBATTLEEX [teh]host\(room - 100) * \(text)")
+    }
+    private func spads(_ c: NWConnection, privately text: String) {
+        send(c, "SAIDPRIVATE [teh]host\(room - 100) \(text)")
+    }
+    private func stateLine(_ c: NWConnection) {
+        spads(c, battle: "BarManager|{\"BattleStateChanged\": {\"locked\": \"unlocked\", \"teamSize\": \"1\", \"nbTeams\": \"2\", "
+              + "\"boss\": \"\(bosses.joined(separator: ","))\"}}")
+    }
+
+    /// A SPADS command from us, answered as BAR's SPADS answers it (strings from spads.pl
+    /// and barmanager.py, docs/cross-play.md, SPADS replies). Room 101 has alice playing,
+    /// so asks there go to a vote; 105 is ours alone, so they are done at once.
+    private func spadsCommand(_ c: NWConnection, _ text: String, inBattle: Bool) {
+        let w = text.dropFirst().split(separator: " ", maxSplits: 1).map(String.init)
+        let arg = w.count > 1 ? w[1] : ""
+        let crowded = room == 101
+        func callVote(_ command: String) {
+            vote = command
+            spads(c, battle: "\(name) called a vote for command \"\(command)\" [!vote y, !vote n, !vote b]")
+            let words = command.split(separator: " ").map { "\"\($0)\"" }.joined(separator: ", ")
+            spads(c, battle: "BarManager|{\"onVoteStart\": {\"user\": \"\(name)\", \"command\": [\(words)], "
+                  + "\"manualVoters\": {\"\(name)\": \"yes\"}, \"remainingVoters\": {\"alice\": {}}}}")
+        }
+        switch w[0] {
+        case "boss" where inBattle:
+            if crowded {
+                spads(c, battle: "\(name), you are not allowed to call command \"callvote boss\" in current context (there is more than one player in the lobby)")
+            } else {
+                bosses = [arg]
+                spads(c, battle: "Boss mode enabled for \(arg)")
+                stateLine(c)
+            }
+        case "unboss" where inBattle:
+            bosses = []
+            spads(c, battle: "Boss mode disabled by \(name)")
+            stateLine(c)
+        case "map":
+            if arg == "Nowhere" {
+                spads(c, privately: "Could not find matching map for \"\(arg)\" in current map list")
+            } else if crowded {
+                callVote("set map \(arg)")
+            } else {
+                spads(c, privately: "Map changed: \(arg)")
+                spads(c, battle: "Map changed by \(name): \(arg)")
+                send(c, "UPDATEBATTLEINFO \(room) 1 0 0 \(arg)")
+            }
+        case "bset":
+            let kv = arg.split(separator: " ").map(String.init)
+            spads(c, privately: "Battle setting changed (\(kv[0].lowercased())=\(kv[1]))")
+            spads(c, battle: "Battle setting changed by \(name) (\(kv[0].lowercased())=\(kv[1]))")
+            send(c, "SETSCRIPTTAGS game/modoptions/\(kv[0].lowercased())=\(kv[1])")
+        case "start":
+            if !ready {
+                spads(c, privately: "Unable to start game, \(name) is not ready")
+            } else {
+                spads(c, battle: "Launching game...")
+                send(c, "CLIENTSTATUS [teh]host\(room - 100) 65")
+            }
+        case "vote":
+            guard let v = vote else {
+                spads(c, privately: "\(name), you cannot vote currently, there is no vote in progress.")
+                return
+            }
+            spads(c, battle: "Vote in progress: \"\(v)\" [y:2/2, n:0/2] (24s remaining)")
+        case "password":
+            spads(c, privately: "Your password has been set to \"\(arg)\"")
+        default:
+            spads(c, privately: "Invalid command \"\(w[0])\"")
+        }
+    }
+
+    /// Alice votes yes: the vote passes and SPADS does what was asked.
+    func alicePassesVote() {
+        queue.sync {
+            guard let c = clients.first, let v = vote else { return }
+            vote = nil
+            spads(c, battle: "Vote for command \"\(v)\" passed.")
+            spads(c, battle: "BarManager|{\"onVoteStop\": {\"voteResult\": 1}}")
+            if v.hasPrefix("set map ") {
+                let map = String(v.dropFirst(8))
+                spads(c, battle: "Map changed by \(name): \(map)")
+                send(c, "UPDATEBATTLEINFO 101 2 0 0 \(map)")
+            }
+        }
     }
 
     private func answer(_ c: NWConnection, _ line: String) {
@@ -124,18 +235,45 @@ final class FakeTeiserver: @unchecked Sendable {
             beats += 1
             send(c, beats >= queueBeats ? loginLines() : ["QUEUED"])
         case "JOINBATTLE":
-            let pw = rest.split(separator: " ").last.map(String.init) ?? ""
+            // JOINBATTLE <id> <password or empty> <script password>, as Teiserver needs all three.
+            let p = rest.split(separator: " ").map(String.init)
+            guard p.count == 3, let id = Int(p[0]) else { send(c, "SERVERMSG No incoming command match"); return }
+            let pw = p[2]
+            if id == 106, p[1] != "letmein" { send(c, "JOINBATTLEFAILED Invalid password"); return }
+            room = id
+            ready = false
+            vote = nil
             let player = 1024 | 1 << 22, spec = 1 << 22
-            send(c, "JOINBATTLE 101 0", "JOINEDBATTLE 101 \(name) \(pw)",
-                 "SETSCRIPTTAGS game/modoptions/maxunits=2000",
-                 "CLIENTBATTLESTATUS [teh]host1 0 0", "CLIENTBATTLESTATUS alice \(player) 255",
-                 "CLIENTBATTLESTATUS bob \(spec) 255", "REQUESTBATTLESTATUS",
-                 "SAIDBATTLEEX [teh]host1 * BarManager|{\"BattleStateChanged\": {\"locked\": \"unlocked\", "
-                 + "\"autoBalance\": \"advanced\", \"teamSize\": \"3\", \"nbTeams\": \"2\", \"preset\": \"team\", \"boss\": \"alice\"}}")
+            if id == 101 {
+                bosses = room101Boss.isEmpty ? [] : [room101Boss]
+                send(c, "JOINBATTLE 101 0", "JOINEDBATTLE 101 \(name) \(pw)",
+                     "SETSCRIPTTAGS game/modoptions/maxunits=2000",
+                     "CLIENTBATTLESTATUS [teh]host1 0 0", "CLIENTBATTLESTATUS alice \(player) 255",
+                     "CLIENTBATTLESTATUS bob \(spec) 255", "REQUESTBATTLESTATUS",
+                     "SAIDBATTLEEX [teh]host1 * BarManager|{\"BattleStateChanged\": {\"locked\": \"unlocked\", "
+                     + "\"autoBalance\": \"advanced\", \"teamSize\": \"3\", \"nbTeams\": \"2\", \"preset\": \"team\", \"boss\": \"\(room101Boss)\"}}")
+            } else {
+                bosses = []
+                let host = "[teh]host\(id - 100)"
+                send(c, "JOINBATTLE \(id) 0", "JOINEDBATTLE \(id) \(name) \(pw)", "CLIENTBATTLESTATUS \(host) 0 0")
+                if id == 104 { send(c, "CLIENTBATTLESTATUS carol \(player) 255") }
+                send(c, "REQUESTBATTLESTATUS")
+                stateLine(c)
+            }
         case "MYBATTLESTATUS":
             let p = rest.split(separator: " ")
+            ready = (Int(p[0]) ?? 0) & 2 != 0
             send(c, "CLIENTBATTLESTATUS \(name) \(p[0]) \(p[1])")
-        case "LEAVEBATTLE": send(c, "LEFTBATTLE 101 \(name)")
+        case "LEAVEBATTLE":
+            send(c, "LEFTBATTLE \(room) \(name)")
+            room = 0
+        case "SAYBATTLE":
+            // Teiserver echoes battle chat to everyone in the room, us too.
+            send(c, "SAIDBATTLE \(name) \(rest)")
+            if rest.hasPrefix("!") { spadsCommand(c, rest, inBattle: true) }
+        case "SAYPRIVATE":
+            let (to, text) = SpringLobby.split(rest)
+            if to == "[teh]host\(room - 100)", text.hasPrefix("!") { spadsCommand(c, text, inBattle: false) }
         case "FRIENDLIST": send(c, "FRIENDLISTBEGIN", "FRIENDLIST userName=alice", "FRIENDLISTEND")
         case "FRIENDREQUESTLIST": send(c, "FRIENDREQUESTLISTBEGIN", "FRIENDREQUESTLISTEND")
         default: break
@@ -214,6 +352,8 @@ final class SpringLobbyBarTests: XCTestCase {
         guard case .battle(let room)? = state else { return XCTFail("no BarManager state") }
         XCTAssertEqual(room.maxPlayers, 6)
         XCTAssertFalse(room.locked)
+        // The summary follows the room event.
+        _ = await log.wait { _ in self.lastRooms(log).first { $0.id == 101 }?.bosses == ["alice"] }
         let own = lastRooms(log).first { $0.id == 101 }
         XCTAssertEqual(own?.playersKnown, true)
         XCTAssertEqual(own?.players, 2)
@@ -263,6 +403,149 @@ final class SpringLobbyBarTests: XCTestCase {
         XCTAssertTrue(r.playersKnown)
         XCTAssertEqual(r.players, 1)
         XCTAssertEqual(r.spectators, 1)
+        await l.signOut()
+    }
+
+    /// Rooms on another engine than the phone's are left out of the list and cannot be
+    /// joined, as Chobby hides them; the count is kept for the header.
+    func testEngineFilter() async throws {
+        XCTAssertTrue(PhoneEngine.runs("spring 2026.09.03"))
+        XCTAssertTrue(PhoneEngine.runs("recoil_2026.09.03"))
+        XCTAssertFalse(PhoneEngine.runs("spring 2026.11.06"))
+        let (f, l) = try fake()
+        let log = Log(l.events())
+        _ = try await l.signIn(name: "kestrel", password: "secret")
+        _ = await log.wait { _ in self.lastRooms(log).first?.maxPlayers == 8 }
+        let ids = try await l.battles().map(\.id)
+        XCTAssertEqual(ids, [101, 102])
+        let hidden = await l.hiddenRooms
+        XCTAssertEqual(hidden, 1)
+        do { _ = try await l.joinBattle(103, password: nil); XCTFail() } catch {
+            XCTAssertEqual(error as? LobbyError, .refused("This room runs another engine (Spring 2026.11.06)"))
+        }
+        XCTAssertFalse(f.lines().contains { $0.hasPrefix("JOINBATTLE") })
+        await l.signOut()
+        // A phone on the other engine sees the other way round.
+        let (f2, other) = try fake { $0.engineVersion = "2026.11.06" }
+        _ = try await other.signIn(name: "kestrel", password: "secret")
+        XCTAssertFalse(f2.logins().isEmpty)
+        let otherIDs = try await other.battles().map(\.id)
+        XCTAssertEqual(otherIDs, [103])
+        await other.signOut()
+    }
+
+    func lastRoom(_ log: Log) -> Battle? {
+        log.all.compactMap { e -> Battle? in if case .battle(let b) = e { return b }; return nil }.last
+    }
+
+    /// hostBattle takes an empty SPADS room with !boss: room 104 looks empty from outside
+    /// but carol is in it, so it moves on to 105. Then map, an option, a refusal, start
+    /// refused while not ready, start to gameStarting with the room's address and our
+    /// script password, unboss, leave. Nothing ever says !password to SPADS.
+    func testSpadsHostAndStart() async throws {
+        let (f, l) = try fake()
+        f.spadsRooms = true
+        let log = Log(l.events())
+        _ = try await l.signIn(name: "kestrel", password: "secret")
+        let b = try await l.hostBattle(title: "mine", password: nil)
+        XCTAssertEqual(b.id, 105)
+        XCTAssertEqual(b.bosses, ["kestrel"])
+        let sent = f.lines()
+        let joins = sent.filter { $0.hasPrefix("JOINBATTLE ") }
+        XCTAssertEqual(joins.map { $0.split(separator: " ")[1] }, ["104", "105"])
+        XCTAssertTrue(joins.allSatisfy { $0.split(separator: " ")[2] == "empty" })
+        XCTAssertEqual(sent.filter { $0 == "LEAVEBATTLE" }.count, 1)
+        XCTAssertTrue(sent.contains("SAYBATTLE !boss kestrel"))
+        do { _ = try await l.hostBattle(title: "mine", password: "pw"); XCTFail() } catch {
+            XCTAssertEqual(error as? LobbyError, .refused("BAR's rooms take no password from the phone"))
+        }
+
+        try await l.setMap("Comet Catcher Remake 1.8")
+        XCTAssertTrue(f.lines().contains("SAYPRIVATE [teh]host5 !map Comet Catcher Remake 1.8"))
+        _ = await log.wait { _ in self.lastRoom(log)?.map == "Comet Catcher Remake 1.8" }
+        XCTAssertEqual(lastRoom(log)?.map, "Comet Catcher Remake 1.8")
+        do { try await l.setMap("Nowhere"); XCTFail() } catch {
+            XCTAssertEqual(error as? LobbyError, .refused("Could not find matching map for \"Nowhere\" in current map list"))
+        }
+        try await l.setModOptions(["MaxUnits": "500"])
+        XCTAssertTrue(f.lines().contains("SAYPRIVATE [teh]host5 !bset MaxUnits 500"))
+        do { try await l.setRoomPassword("x"); XCTFail() } catch {
+            XCTAssertEqual(error as? LobbyError, .refused("BAR's rooms take no password from the phone"))
+        }
+
+        do { try await l.start(); XCTFail() } catch {
+            XCTAssertEqual(error as? LobbyError, .notReady(["kestrel"]))
+        }
+        let mine = try XCTUnwrap(lastRoom(log)?.user("kestrel"))
+        var st = mine.status
+        st.ready = true
+        try await l.setMyStatus(st, colour: nil)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        try await l.start()
+        let go = await log.wait { if case .gameStarting = $0 { return true }; return false }
+        guard case .gameStarting(let launch)? = go else { return XCTFail("no gameStarting") }
+        let script = try XCTUnwrap(joins.last?.split(separator: " ").last.map(String.init))
+        XCTAssertEqual(launch.host, "1.2.3.5")
+        XCTAssertEqual(launch.port, 8455)
+        XCTAssertEqual(launch.scriptPassword, script)
+        XCTAssertEqual(launch.playerName, "kestrel")
+        XCTAssertFalse(launch.spectator)
+
+        try await l.setBoss(nil)
+        XCTAssertTrue(f.lines().contains("SAYBATTLE !unboss *"))
+        try await l.leaveBattle()
+        let left = await log.wait { if case .leftBattle = $0 { return true }; return false }
+        XCTAssertNotNil(left)
+        XCTAssertFalse(f.lines().contains { $0.contains("!password") })
+        await l.signOut()
+    }
+
+    /// Room 101 has another player, so SPADS puts an ask to a vote: setMap throws
+    /// voteStarted, the vote shows in the room, our !vote is answered with its state, and
+    /// alice passing it changes the map. Refusals come back in SPADS's words.
+    func testSpadsVoteAndRefusals() async throws {
+        let (f, l) = try fake()
+        f.room101Boss = ""
+        f.spadsRooms = true
+        let log = Log(l.events())
+        _ = try await l.signIn(name: "kestrel", password: "secret")
+        do { _ = try await l.joinBattle(106, password: "nope"); XCTFail() } catch {
+            XCTAssertEqual(error as? LobbyError, .wrongPassword)
+        }
+        let pw = try await l.joinBattle(106, password: "letmein")
+        XCTAssertEqual(pw.id, 106)
+        _ = try await l.joinBattle(101, password: nil)
+        XCTAssertTrue(f.lines().contains("LEAVEBATTLE"))
+        do { try await l.setMap("Comet Catcher Remake 1.8"); XCTFail() } catch {
+            XCTAssertEqual(error as? LobbyError, .voteStarted("set map Comet Catcher Remake 1.8"))
+        }
+        let started = await log.wait { if case .voteStarted = $0 { return true }; return false }
+        guard case .voteStarted(let command, let by)? = started else { return XCTFail("no voteStarted") }
+        XCTAssertEqual(command, "set map Comet Catcher Remake 1.8")
+        XCTAssertEqual(by, "kestrel")
+        _ = await log.wait { _ in self.lastRoom(log)?.vote?.yes == ["kestrel"] }
+        let v = try XCTUnwrap(lastRoom(log)?.vote)
+        XCTAssertEqual(v.command, "set map Comet Catcher Remake 1.8")
+        XCTAssertEqual(v.need, 2)
+        XCTAssertGreaterThan(v.ends.timeIntervalSinceNow, 20)
+
+        try await l.vote(true)
+        _ = await log.wait { _ in (self.lastRoom(log)?.vote?.ends.timeIntervalSinceNow ?? 99) < 25 }
+        XCTAssertEqual(lastRoom(log)?.vote?.need, 2)
+        f.alicePassesVote()
+        _ = await log.wait { _ in self.lastRoom(log)?.map == "Comet Catcher Remake 1.8" }
+        XCTAssertNil(lastRoom(log)?.vote)
+        XCTAssertEqual(lastRoom(log)?.map, "Comet Catcher Remake 1.8")
+        let passed = log.all.contains { if case .chat(let m) = $0 { return m.isSystem && m.text.hasPrefix("Vote for command") }; return false }
+        XCTAssertTrue(passed, "SPADS's line shows without its * ")
+
+        do { try await l.setBoss("kestrel"); XCTFail() } catch {
+            XCTAssertEqual(error as? LobbyError, .refused(
+                "You are not allowed to call command \"callvote boss\" in current context (there is more than one player in the lobby)"))
+        }
+        do { try await l.vote(true); XCTFail() } catch {
+            XCTAssertEqual(error as? LobbyError, .refused("You cannot vote currently, there is no vote in progress."))
+        }
         await l.signOut()
     }
 
