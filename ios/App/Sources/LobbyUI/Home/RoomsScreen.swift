@@ -17,27 +17,36 @@ struct RoomsScreen: View {
             })
             BarEditBox("Search rooms, maps, players", text: $model.filter.search).padding(.top, 10)
             RoomFilterChips(filter: $model.filter).padding(.top, 8)
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 6) {
-                    ForEach(shown) { r in
-                        RoomRow(room: r, model: model, warning: true, pickMap: { model.filter.map = r.summary.map }) {
-                            if r.summary.passworded && r.joinAs == .player { asking = r }
-                            else { Task { await model.join(r) } }
+            ScrollViewReader { scroll in
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: 6) {
+                        ForEach(shown) { r in
+                            RoomRow(room: r, model: model, warning: true, pickMap: { model.filter.map = r.summary.map }) {
+                                if r.summary.passworded && r.joinAs == .player { asking = r }
+                                else { Task { await model.join(r) } }
+                            }
+                        }
+                        if shown.isEmpty { EmptyRooms(model: model) }
+                        if model.env.mode == .official {
+                            Text("BAR does not say who is in other rooms. Join one to see.")
+                                .barText(12, .regular, Bar.grey).fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4).padding(.top, 4)
+                        } else if !model.env.mode.canCreateRooms {
+                            Text("Rooms here are opened by BAR's autohosts. Join one to play.")
+                                .barText(11, .regular, Bar.grey).padding(.top, 10)
                         }
                     }
-                    if shown.isEmpty { EmptyRooms(model: model) }
-                    if model.env.mode == .official {
-                        Text("BAR does not say who is in other rooms. Join one to see.")
-                            .barText(12, .regular, Bar.grey).fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4).padding(.top, 4)
-                    } else if !model.env.mode.canCreateRooms {
-                        Text("Rooms here are opened by BAR's autohosts. Join one to play.")
-                            .barText(11, .regular, Bar.grey).padding(.top, 10)
-                    }
+                    .padding(.top, 8).padding(.bottom, 16)
+                    Color.clear.frame(height: 1).id("end")
                 }
-                .padding(.top, 8).padding(.bottom, 16)
+                .refreshable { await model.refresh() }
+                .task {
+                    // Test hook, as the Simulator takes no swipes: the list's end, a few seconds in.
+                    guard UserDefaults.standard.bool(forKey: "BarTestRoomsEnd") else { return }
+                    try? await Task.sleep(nanoseconds: 4_000_000_000)
+                    scroll.scrollTo("end", anchor: .bottom)
+                }
             }
-            .refreshable { await model.refresh() }
         }
         .overlay(alignment: .bottom) { BusyLine(text: model.busy) }
         .overlay { if model.showCreate { CreateRoomSheet(model: model, shown: $model.showCreate) } }
