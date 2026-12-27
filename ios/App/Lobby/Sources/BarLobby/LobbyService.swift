@@ -201,16 +201,22 @@ public struct BattleSummary: Codable, Sendable, Hashable, Identifiable {
     /// False when the server does not say who is in the room (BAR's lobby, for a client it
     /// does not send full data to): show the count as unknown, not as 0.
     public var playersKnown: Bool
+    /// Players a team and the number of teams, where the server says (BAR: `s.battle.teams`
+    /// or SPADS's BarManager line); nil when not known.
+    public var teamSize: Int?
+    public var teamCount: Int?
 
     public init(id: BattleID, title: String, founderName: String, map: String, game: String, players: Int,
                 maxPlayers: Int, spectators: Int, passworded: Bool, locked: Bool, inGame: Bool,
                 bosses: [String] = [], ranked: Bool = false, unitCap: Int? = nil, pveAI: String? = nil,
-                bots: Int = 0, startedAt: Date? = nil, playersKnown: Bool = true) {
+                bots: Int = 0, startedAt: Date? = nil, playersKnown: Bool = true,
+                teamSize: Int? = nil, teamCount: Int? = nil) {
         self.id = id; self.title = title; self.founderName = founderName; self.map = map; self.game = game
         self.players = players; self.maxPlayers = maxPlayers; self.spectators = spectators
         self.passworded = passworded; self.locked = locked; self.inGame = inGame
         self.bosses = bosses; self.ranked = ranked; self.unitCap = unitCap; self.pveAI = pveAI
         self.bots = bots; self.startedAt = startedAt; self.playersKnown = playersKnown
+        self.teamSize = teamSize; self.teamCount = teamCount
     }
 
     /// The fields a full Battle carries (the room the player is in, and LocalLobby).

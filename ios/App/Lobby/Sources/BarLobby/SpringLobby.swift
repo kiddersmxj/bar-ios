@@ -241,6 +241,53 @@ public actor SpringLobby: LobbyService {
         return myself!
     }
 
+    /// Teiserver's rule for a new name: letters, digits, `_ [ ]`, at most 20.
+    public static let barNameRule = "Use letters, digits, _ [ ] only, up to 20"
+
+    public static func validBarName(_ s: String) -> Bool {
+        !s.isEmpty && s.count <= 20 && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "_[]".contains($0)) }
+    }
+
+    /// BAR: makes an account with `REGISTER <name> <base64 MD5> <email>`, as Chobby and
+    /// `lobby/bin/bar-register` do, on a line of its own that closes after. Sign in next:
+    /// BAR then asks for the code it emailed (`emailCodeNeeded`). REGISTRATIONDENIED
+    /// throws `denied` with BAR's reason.
+    public func register(name: String, password: String, email: String) async throws {
+        guard bar else { throw LobbyError.refused("Accounts are made on BAR's lobby") }
+        guard Self.validBarName(name) else { throw LobbyError.refused(Self.barNameRule) }
+        guard !password.isEmpty else { throw LobbyError.refused("Choose a password") }
+        let mail = email.trimmingCharacters(in: .whitespaces)
+        guard mail.contains("@"), !mail.contains(where: \.isWhitespace) else { throw LobbyError.refused("Enter your email address") }
+        let c = LineConnection(host: options.host, port: options.port)
+        try await c.start(timeout: options.timeout)
+        defer { c.close() }
+        let line = "REGISTER \(name) \(Self.hash(password)) \(mail)", timeout = options.timeout
+        let answer = await withTaskGroup(of: Result<Void, Error>?.self) { g in
+            g.addTask {
+                for await l in c.lines {
+                    let (cmd, rest) = SpringLobby.split(l)
+                    switch cmd {
+                    case "TASSERVER": c.send(line)
+                    case "REGISTRATIONACCEPTED": return .success(())
+                    case "REGISTRATIONDENIED": return .failure(LobbyError.denied(rest))
+                    case "s.system.disconnect": return .failure(LobbyError.refused(rest))
+                    default: break
+                    }
+                }
+                return .failure(LobbyError.refused("Disconnected from the lobby"))
+            }
+            g.addTask {
+                try? await Task.sleep(nanoseconds: UInt64(timeout * 1e9))
+                return nil
+            }
+            let first = await g.next() ?? nil
+            g.cancelAll()
+            return first
+        }
+        guard let answer else { throw LobbyError.refused("No answer from the lobby") }
+        try answer.get()
+    }
+
     public func signOut() async {
         wantName = nil
         if myBattle != nil { connection?.send("LEAVEBATTLE") }
@@ -1472,7 +1519,12 @@ public actor SpringLobby: LobbyService {
         rooms.values.sorted { $0.battle.id < $1.battle.id }.map { r in
             let b = r.battle
             // The room we are in: from what we hold. Others: from the room's list line.
-            if b.id == myBattle { return BattleSummary(b, founderName: b.founder, userName: { $0 }) }
+            if b.id == myBattle {
+                var s = BattleSummary(b, founderName: b.founder, userName: { $0 })
+                s.teamSize = teams[b.id]?.size
+                s.teamCount = teams[b.id]?.count
+                return s
+            }
             if bar { return barSummary(r) }
             let people = b.users.count
             guard let i = r.info else {
@@ -1497,7 +1549,7 @@ public actor SpringLobby: LobbyService {
         return BattleSummary(id: b.id, title: b.title, founderName: b.founder, map: b.map, game: b.game,
                              players: players, maxPlayers: b.maxPlayers, spectators: max(0, r.spectatorCount - 1),
                              passworded: b.passworded, locked: b.locked, inGame: b.inGame,
-                             playersKnown: seesAllMembers)
+                             playersKnown: seesAllMembers, teamSize: teams[b.id]?.size, teamCount: teams[b.id]?.count)
     }
 
     /// What the server sent beyond the summaries, for the live test against BAR.

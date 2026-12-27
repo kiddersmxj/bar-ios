@@ -115,6 +115,9 @@ final class FakeTeiserver: @unchecked Sendable {
             case .queued: beats = 0; send(c, "QUEUED")
             case .flood: sendAndClose(c, "s.system.disconnect Flood protection")
             }
+        case "REGISTER":
+            let name = rest.split(separator: " ").first.map(String.init) ?? ""
+            send(c, name == "taken" ? "REGISTRATIONDENIED Username already taken" : "REGISTRATIONACCEPTED")
         case "CONFIRMAGREEMENT":
             if rest == "1234" { send(c, loginLines()) } else { send(c, "DENIED Incorrect code") }
         case "c.auth.login_queue_heartbeat":
@@ -184,6 +187,8 @@ final class SpringLobbyBarTests: XCTestCase {
         let rooms = lastRooms(log)
         XCTAssertEqual(rooms.map(\.id), [101, 102])
         XCTAssertEqual(rooms.map(\.maxPlayers), [8, 2])
+        XCTAssertEqual(rooms.map(\.teamSize), [4, 1])
+        XCTAssertEqual(rooms.map(\.teamCount), [2, 2])
         XCTAssertEqual(rooms.map(\.playersKnown), [false, false])
         XCTAssertEqual(rooms.map(\.players), [0, 0])
         // UPDATEBATTLEINFO's spectator count less the founder.
@@ -259,6 +264,52 @@ final class SpringLobbyBarTests: XCTestCase {
         let rooms = try await l.battles()
         XCTAssertEqual(rooms.count, 2)
         await l.signOut()
+    }
+
+    /// Make an account (REGISTER), then the first sign-in asks for the email code, as
+    /// bar-register found on the real server.
+    func testRegisterThenCode() async throws {
+        let (f, l) = try fake()
+        try await l.register(name: "new_one[x]", password: "secret", email: " me@example.com ")
+        XCTAssertTrue(f.lines().contains("REGISTER new_one[x] \(SpringLobby.hash("secret")) me@example.com"))
+        XCTAssertFalse(f.lines().contains { $0.hasPrefix("LOGIN ") }, "register only registers")
+        f.set(.agreement)
+        do { _ = try await l.signIn(name: "new_one[x]", password: "secret"); XCTFail() } catch {
+            XCTAssertEqual(error as? LobbyError, .emailCodeNeeded)
+        }
+        let u = try await l.confirmAgreement(code: "1234")
+        XCTAssertEqual(u.name, "new_one[x]")
+        await l.signOut()
+    }
+
+    func testRegisterDenied() async throws {
+        let (f, l) = try fake()
+        do { try await l.register(name: "taken", password: "secret", email: "me@example.com"); XCTFail() } catch {
+            XCTAssertEqual(error as? LobbyError, .denied("Username already taken"))
+        }
+        XCTAssertEqual(f.lines().count, 1)
+    }
+
+    /// Bad names, no password or no email are refused before connecting; our own lobby
+    /// has no REGISTER.
+    func testRegisterChecks() async throws {
+        let (f, l) = try fake()
+        for (n, p, e) in [("bad name", "x", "a@b.c"), (String(repeating: "a", count: 21), "x", "a@b.c"),
+                          ("a-b", "x", "a@b.c"), ("ok", "", "a@b.c"), ("ok", "x", "nope")] {
+            do { try await l.register(name: n, password: p, email: e); XCTFail(n) } catch {
+                guard case .refused? = error as? LobbyError else { return XCTFail("\(n): \(error)") }
+            }
+        }
+        XCTAssertTrue(SpringLobby.validBarName("Abc_[09]"))
+        XCTAssertTrue(SpringLobby.validBarName(String(repeating: "a", count: 20)))
+        XCTAssertFalse(SpringLobby.validBarName(""))
+        XCTAssertFalse(SpringLobby.validBarName("caf\u{E9}"))
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertTrue(f.lines().isEmpty)
+        let own = SpringLobby(options: SpringLobby.Options())
+        do { try await own.register(name: "ok", password: "x", email: "a@b.c"); XCTFail() } catch {
+            guard case .refused? = error as? LobbyError else { return XCTFail("\(error)") }
+        }
     }
 
     func testDeniedNeverRetries() async throws {
