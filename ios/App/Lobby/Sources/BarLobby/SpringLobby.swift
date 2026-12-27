@@ -1208,6 +1208,8 @@ public actor SpringLobby: LobbyService {
     }
 
     private func clientStatus(_ name: String, _ s: Int) {
+        // Seen before, after sign in: an in-game change now is the game starting now.
+        let watched = loginDone && rawStatus[name] != nil
         let old = rawStatus[name] ?? 0
         rawStatus[name] = s
         var u = users[name] ?? User(id: name, name: name)
@@ -1221,6 +1223,9 @@ public actor SpringLobby: LobbyService {
         if name == myself?.name { myself = u }
         for (id, r) in rooms where r.battle.founder == name {
             rooms[id]!.battle.inGame = u.inGame
+            // BAR sends no start time for other rooms: the moment we saw the founder go in
+            // game stands for it. Rooms already running at sign in have none.
+            if bar, old & 1 != s & 1 { rooms[id]!.battle.startedAt = u.inGame && watched ? Date() : nil }
             if id == myBattle, loginDone, old & 1 == 0, u.inGame, let me = myself {
                 // The room's game host is up: everyone who was in the room joins it.
                 hub.send(.gameStarting(GameLaunch(host: r.ip, port: r.port, playerName: me.name,
@@ -1548,7 +1553,7 @@ public actor SpringLobby: LobbyService {
         let players = seesAllMembers ? max(0, b.users.count + 1 - r.spectatorCount) : 0
         return BattleSummary(id: b.id, title: b.title, founderName: b.founder, map: b.map, game: b.game,
                              players: players, maxPlayers: b.maxPlayers, spectators: max(0, r.spectatorCount - 1),
-                             passworded: b.passworded, locked: b.locked, inGame: b.inGame,
+                             passworded: b.passworded, locked: b.locked, inGame: b.inGame, startedAt: b.startedAt,
                              playersKnown: seesAllMembers, teamSize: teams[b.id]?.size, teamCount: teams[b.id]?.count)
     }
 

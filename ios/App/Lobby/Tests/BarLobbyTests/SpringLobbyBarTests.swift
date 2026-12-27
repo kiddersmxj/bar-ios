@@ -229,6 +229,28 @@ final class SpringLobbyBarTests: XCTestCase {
         await l.signOut()
     }
 
+    /// BAR sends no start time: a room already running at sign in has none; one whose
+    /// founder we see go in game starts then, and loses it when the game ends.
+    func testStartSeenFromStatus() async throws {
+        let (f, l) = try fake()
+        let log = Log(l.events())
+        _ = try await l.signIn(name: "kestrel", password: "secret")
+        _ = await log.wait { _ in self.lastRooms(log).first?.maxPlayers == 8 }
+        XCTAssertEqual(lastRooms(log).map(\.inGame), [false, true])
+        XCTAssertEqual(lastRooms(log).map { $0.startedAt == nil }, [true, true])
+        let before = Date()
+        f.push("CLIENTSTATUS [teh]host1 65")
+        _ = await log.wait { _ in self.lastRooms(log).first?.inGame == true }
+        let started = try XCTUnwrap(lastRooms(log).first?.startedAt)
+        XCTAssertGreaterThanOrEqual(started.timeIntervalSince(before), 0)
+        XCTAssertLessThan(started.timeIntervalSince(before), 3)
+        XCTAssertNil(lastRooms(log).last?.startedAt, "running at sign in: not known")
+        f.push("CLIENTSTATUS [teh]host1 64")
+        _ = await log.wait { _ in self.lastRooms(log).first?.inGame == false }
+        XCTAssertNil(lastRooms(log).first?.startedAt)
+        await l.signOut()
+    }
+
     /// When the server does send everyone's rooms (JOINEDBATTLE for other rooms), counts
     /// are known: members with the founder, less spectators.
     func testFullDataCounts() async throws {
