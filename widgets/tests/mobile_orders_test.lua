@@ -46,6 +46,12 @@ local function sim(name, secs, fx, fy)
 	end
 	Spring.SendCommands(string.format("touchsim %s %.4f %.4f", name, fx, fy))
 	wait(secs or 0.8)
+	-- a frame stall can outlast the wait: check only once the finger has lifted (0.30)
+	local g = WG.touchGestures
+	local deadline = now() + 5
+	while g and g.simPending and g.simPending() > 0 and now() < deadline do
+		wait(0.05)
+	end
 end
 
 local function orders()
@@ -366,9 +372,13 @@ local function run()
 		for _, u in ipairs(pawns) do
 			if Spring.ValidUnitID(u) and Spring.GetUnitTeam(u) == Spring.GetMyTeamID() then alive = alive + 1 end
 		end
-		log("state %s: %d selected, spec %s %s, my team %d, own pawns %d, lab %s team %s, active %s", when,
+		local gr, nf = groups(), 0
+		for _ in pairs(WG.touchGestures.fingers and WG.touchGestures.fingers() or {}) do nf = nf + 1 end
+		log("state %s: %d selected, spec %s %s, my team %d, own pawns %d, lab %s team %s, active %s, "
+			.. "groups %s busy %s, gestures %s, %d finger(s) down", when,
 			#Spring.GetSelectedUnits(), tostring(spec), tostring(full), Spring.GetMyTeamID(), alive,
-			tostring(Spring.ValidUnitID(lab)), tostring(Spring.GetUnitTeam(lab)), tostring(Spring.GetActiveCommand()))
+			tostring(Spring.ValidUnitID(lab)), tostring(Spring.GetUnitTeam(lab)), tostring(Spring.GetActiveCommand()),
+			tostring(gr and gr.mode()), tostring(gr and gr.rightBusy()), tostring(WG.touchGestures.state()), nf)
 	end
 	selState("after rally")
 	Spring.SelectUnitArray(pawns)
@@ -433,6 +443,29 @@ local function run()
 	check("a line started past the map edge moves every pawn, onto the map", moved == #pawns and inside == #pawns,
 		moved .. " moved, " .. inside .. " inside")
 	shot("ui029-edge-line")
+
+	-- 11 (0.30) a /touchsim sent while the one before is still down waits for its lift.
+	-- Until 0.30 it replaced it: the held map finger never lifted, and the next map
+	-- touch's lift tapped where that one had landed (touch-controls.md, Orders flake)
+	local g = WG.touchGestures
+	local mx, my = orders().button("more")
+	if mx then
+		Spring.SendCommands("touchsim long 0.40 0.60")
+		wait(0.25)
+		Spring.SendCommands(string.format("touchsim tap %.4f %.4f", mx, my))
+		wait(1.5)
+		local nf = 0
+		for _ in pairs(g.fingers and g.fingers() or {}) do nf = nf + 1 end
+		check("a touch sent mid hold waits for the lift: More opens, no finger left down",
+			orders().moreOpen() and g.state() == "idle" and nf == 0,
+			string.format("More %s, gestures %s, %d finger(s) down", tostring(orders().moreOpen()), tostring(g.state()), nf))
+		if orders().moreOpen() then
+			sim("tap", nil, orders().button("more"))
+		end
+	else
+		log("FAIL no point for the back to back touches")
+		fail = fail + 1
+	end
 
 	Spring.SelectUnitArray({})
 	wait(0.5)

@@ -1245,6 +1245,25 @@ local scripts = {
 }
 
 local sim -- {steps, i, nextT}
+-- scripts sent while one is still playing (BAR Mobile 0.30): each waits for the one
+-- before it to lift. Until 0.30 a new /touchsim replaced the script in progress, so on a
+-- frame stall longer than a test's wait the old finger never lifted: the recogniser kept
+-- it down, and the next map touch's lift tapped where the old one had landed
+-- (docs/touch-controls.md, Orders flake)
+local simQueue = {}
+
+local function startSim(s)
+	s.i, s.nextT = 1, now() + s.steps[1][1]
+	sim = s
+end
+
+local function playSim(s)
+	if sim then
+		simQueue[#simQueue + 1] = s
+	else
+		startSim(s)
+	end
+end
 
 local function runSim(_, _, words)
 	local name = words and words[1]
@@ -1275,14 +1294,14 @@ local function runSim(_, _, words)
 			st[#st + 1] = { 0.05, "move", 1, fx + (tx - fx) * k, fy + (ty - fy) * k }
 		end
 		st[#st + 1] = { 0.15, words[6] == "cancel" and "cancel" or "up", 1, tx, ty }
-		sim = { steps = st, i = 1, nextT = now(), ox = 0, oy = 0 }
+		playSim({ steps = st, ox = 0, oy = 0 })
 		return true
 	end
 	local ox, oy = 0, 0
 	if fx and fy then
 		ox, oy = fx - steps[1][4], fy - steps[1][5]
 	end
-	sim = { steps = steps, i = 1, nextT = now() + steps[1][1], ox = ox, oy = oy }
+	playSim({ steps = steps, ox = ox, oy = oy })
 	return true
 end
 
@@ -1313,6 +1332,9 @@ local function stepSim()
 			sim.nextT = sim.nextT + nextStep[1]
 		else
 			sim = nil
+			if simQueue[1] then
+				startSim(table.remove(simQueue, 1))
+			end
 		end
 	end
 end
@@ -1395,6 +1417,11 @@ end
 
 function api.fingerDownCount()
 	return fingerDownCount
+end
+
+-- /touchsim scripts still to play, the one playing included (0.30, for the live tests)
+function api.simPending()
+	return (sim and 1 or 0) + #simQueue
 end
 
 --------------------------------------------------------------------------------
