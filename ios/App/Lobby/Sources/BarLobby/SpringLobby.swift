@@ -13,8 +13,22 @@ import CryptoKit
 ///
 /// Keeps itself connected: PING every 20 s, and when the line drops it signs in again
 /// (backing off to 30 s) and rejoins the channels and the battle it was in.
+///
+/// With `Options.server` set to `.bar` it speaks to BAR's own Teiserver instead, with a
+/// real BAR account (docs/lobby-client.md, BAR server mode).
 public actor SpringLobby: LobbyService {
+    /// Which lobby the line goes to. `.own` is our uberserver and bar-room; `.bar` is
+    /// BAR's Teiserver with its SPADS rooms.
+    public enum Server: Sendable { case own, bar }
+
+    /// The client name sent to BAR's lobby, shown to others. Honest, not another lobby's
+    /// name. Letters and spaces only: Teiserver keeps just the leading `[a-zA-Z ]+`.
+    public static let barClientName = "BAR Mobile"
+    /// Commands a minute this client sends BAR at most; Teiserver cuts the line at 200.
+    static let barCommandCap = 150
+
     public struct Options: Sendable {
+        public var server = Server.own
         public var host = "lobby.example.invalid"
         public var port = 8200
         /// Shown to others (ADDUSER).
@@ -29,7 +43,26 @@ public actor SpringLobby: LobbyService {
         public var hasContent: @Sendable (_ map: String, _ game: String) -> Bool = { _, _ in true }
         /// The channel where room bots say their room list line (bar-room's ROOMS_CHANNEL).
         public var roomsChannel = "bar_rooms"
+        /// BAR only: the client name in LOGIN.
+        public var clientName = SpringLobby.barClientName
+        /// BAR only: this install's user ID, `<uint32> <16 lowercase hex>`, made once with
+        /// `SpringLobby.newUserID()` and kept by the app. BAR links accounts that share one.
+        public var userID = ""
+        /// BAR only: seconds at least between automatic sign-ins after a drop.
+        public var reconnectSpacing: Double = 20
+        /// BAR only: seconds between heartbeats while the sign-in is queued.
+        public var queueHeartbeat: Double = 20
         public init() {}
+
+        /// BAR's official lobby, server4, plain TCP 8200.
+        public static func bar(userID: String) -> Options {
+            var o = Options()
+            o.server = .bar
+            o.host = "server4.beyondallreason.info"
+            o.port = 8200
+            o.userID = userID
+            return o
+        }
     }
 
     private struct Room {
@@ -40,6 +73,9 @@ public actor SpringLobby: LobbyService {
         /// The room bot's own list line, for rooms we are not in.
         var info: RoomInfo?
     }
+
+    /// BAR: a room's team layout, from `s.battle.teams` or SPADS's BarManager line.
+    private struct Teams { var size: Int?; var count: Int? }
 
     /// bar-room's "ROOM {json}" line in the rooms channel (docs/lobby-protocol.md, Room list).
     struct RoomInfo: Decodable, Equatable {
@@ -72,6 +108,10 @@ public actor SpringLobby: LobbyService {
         let match: (String) -> Match?
         var result: Result<String, Error>?
         var continuation: CheckedContinuation<String, Error>?
+        var timeout = 15.0
+        var silenceIsOK = false
+        /// Waits on past its timeout (BAR's login queue).
+        var hold = false
         init(match: @escaping (String) -> Match?) { self.match = match }
         func finish(_ r: Result<String, Error>) {
             guard result == nil else { return }
@@ -111,8 +151,36 @@ public actor SpringLobby: LobbyService {
     private var joining = false
     private var counter = 0
 
+    // BAR only.
+    private var loginWait: Pending?
+    private var queued = false
+    private var queueBeat: Task<Void, Never>?
+    private var agreementLines: [String] = []
+    /// Signed in, waiting for the email code on this line (CONFIRMAGREEMENT).
+    private var awaitingCode = false
+    /// The server's last `s.system.disconnect` reason.
+    private var disconnectReason: String?
+    /// A JOINEDBATTLE for a room we are not in came: the server sends everyone's rooms.
+    private var seesAllMembers = false
+    private var teams: [BattleID: Teams] = [:]
+    private var sentAt: [Date] = []
+
+    private var bar: Bool { options.server == .bar }
+
     public init(options: Options = Options()) {
         self.options = options
+    }
+
+    /// A new user ID for BAR, `<uint32 decimal> <16 lowercase hex>`, as Chobby's is shaped.
+    /// Random: made once per install and kept, so it says nothing about the phone.
+    public static func newUserID() -> String {
+        let hex = (0..<16).map { _ in String(Int.random(in: 0..<16), radix: 16) }.joined()
+        return "\(UInt32.random(in: 0...UInt32.max)) \(hex)"
+    }
+
+    static func validUserID(_ s: String) -> Bool {
+        guard let m = s.wholeMatch(of: #/(\d{1,10}) ([0-9a-f]{16})/#) else { return false }
+        return UInt32(m.1) != nil
     }
 
     public nonisolated func events() -> AsyncStream<LobbyEvent> { hub.stream() }
@@ -122,20 +190,52 @@ public actor SpringLobby: LobbyService {
     // MARK: Account
 
     public func signIn(name: String, password: String) async throws -> User {
-        guard LocalLobby.validName(name) else { throw LobbyError.badName }
+        if bar {
+            // BAR checks the name itself; a password is required, never the name instead.
+            guard !name.isEmpty, !name.contains(where: \.isWhitespace) else { throw LobbyError.refused("Enter your BAR name") }
+            guard !password.isEmpty else { throw LobbyError.refused("Enter your BAR password") }
+            guard Self.validUserID(options.userID) else { throw LobbyError.refused("This phone has no BAR user ID") }
+        } else {
+            guard LocalLobby.validName(name) else { throw LobbyError.badName }
+        }
         if let myself, myself.name == name, wantName == name, connection != nil { return myself }
         await disconnect()
         wantName = name
-        self.password = password.isEmpty ? name : password
+        self.password = bar || !password.isEmpty ? password : name
         hub.send(.connection(.connecting))
         do {
             try await connectAndLogin()
+        } catch LobbyError.emailCodeNeeded where bar && connection != nil {
+            // The line stays open: the code goes back on it.
+            awaitingCode = true
+            throw LobbyError.emailCodeNeeded
         } catch {
             wantName = nil
             await disconnect()
             hub.send(.connection(.signedOut))
             throw error
         }
+        return myself!
+    }
+
+    /// BAR: the code from BAR's verification email, after `signIn` threw
+    /// `emailCodeNeeded`. A wrong code throws `denied` and the line stays open for another try.
+    public func confirmAgreement(code: String) async throws -> User {
+        guard bar, awaitingCode, let c = connection, let name = wantName else { throw LobbyError.notSignedIn }
+        let login = loginWaiter()
+        send("CONFIRMAGREEMENT \(code.trimmingCharacters(in: .whitespacesAndNewlines))")
+        do {
+            _ = try await wait(login)
+        } catch LobbyError.denied(let why) where connection != nil {
+            throw LobbyError.denied(why)
+        } catch {
+            wantName = nil
+            await disconnect()
+            hub.send(.connection(.signedOut))
+            throw error
+        }
+        awaitingCode = false
+        loggedIn(c, name)
         return myself!
     }
 
@@ -152,6 +252,8 @@ public actor SpringLobby: LobbyService {
     /// RENAMEACCOUNT: the lobby renames the account (the Tailscale binding moves, the old
     /// name is free), closes the line, and we sign in again as the new name.
     public func rename(to name: String) async throws -> User {
+        // On BAR it would rename the real account: that is done on BAR's website.
+        if bar { throw LobbyError.refused("Rename your account on BAR's website") }
         let me = try signedIn()
         guard LocalLobby.validName(name) else { throw LobbyError.badName }
         if name == me.name { return me }
@@ -195,19 +297,47 @@ public actor SpringLobby: LobbyService {
             await self?.dropped(c)
         }
         _ = try await wait(greeting)
-        let login = expect(timeout: options.timeout) { l in
+        let login = loginWaiter()
+        if bar {
+            // No telemetry: the client name and the install's random user ID only.
+            send("LOGIN \(name) \(Self.hash(password)) 0 * \(options.clientName)\t\(options.userID)\tb sp")
+        } else {
+            c.send("LOGIN \(name) \(Self.hash(password)) 0 * \(options.agent)\t0\tb sp")
+        }
+        _ = try await wait(login)
+        loggedIn(c, name)
+    }
+
+    /// Waits for the end of the login replies, or the refusal.
+    private func loginWaiter() -> Pending {
+        let bar = self.bar
+        let p = expect(timeout: options.timeout) { l in
             if l.hasPrefix("LOGININFOEND") { return .ok }
-            if l.hasPrefix("DENIED ") { return .fail(.refused(String(l.dropFirst(7)))) }
+            if l.hasPrefix("DENIED") {
+                let why = String(l.dropFirst(7))
+                return .fail(bar ? .denied(why) : .refused(why))
+            }
+            if bar, l == "AGREEMENTEND" { return .fail(.emailCodeNeeded) }
+            if bar, l.hasPrefix("s.system.disconnect ") { return .fail(.refused(String(l.dropFirst(20)))) }
             return nil
         }
-        c.send("LOGIN \(name) \(Self.hash(password)) 0 * \(options.agent)\t0\tb sp")
-        _ = try await wait(login)
+        loginWait = p
+        return p
+    }
+
+    private func loggedIn(_ c: LineConnection, _ name: String) {
         myself = users[name] ?? User(id: name, name: name)
         loginDone = true
+        stopQueue()
         startPinger()
         hub.send(.connection(.online))
         hub.send(.battles(summaries()))
         hub.send(.people(peopleList()))
+        if bar {
+            send("FRIENDLIST")
+            send("FRIENDREQUESTLIST")
+            return
+        }
         c.send("FRIENDLIST")
         c.send("FRIENDREQUESTLIST")
         // The room bots' list lines; they say them again for whoever joins.
@@ -217,6 +347,8 @@ public actor SpringLobby: LobbyService {
     private func disconnect() async {
         pinger?.cancel(); pinger = nil
         reader?.cancel(); reader = nil
+        stopQueue()
+        awaitingCode = false
         connection?.close()
         connection = nil
         failWaiters(.refused("Disconnected from the lobby"))
@@ -225,6 +357,32 @@ public actor SpringLobby: LobbyService {
     private func resetState() {
         users = [:]; rawStatus = [:]; rooms = [:]; loginDone = false
         friendList = [:]; friendsPending = [:]
+        seesAllMembers = false; teams = [:]; agreementLines = []; disconnectReason = nil
+    }
+
+    /// BAR's login queue: heartbeats until the queue lets us in.
+    private func startQueue() {
+        loginWait?.hold = true
+        guard !queued else { return }
+        queued = true
+        hub.send(.loginQueued)
+        let every = options.queueHeartbeat
+        queueBeat = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: UInt64(every * 1e9))
+                guard let self, !Task.isCancelled else { return }
+                await self.queueHeartbeat()
+            }
+        }
+    }
+
+    private func queueHeartbeat() {
+        if queued, !loginDone { send("c.auth.login_queue_heartbeat") }
+    }
+
+    private func stopQueue() {
+        queued = false
+        queueBeat?.cancel(); queueBeat = nil
     }
 
     private func startPinger() {
@@ -245,7 +403,7 @@ public actor SpringLobby: LobbyService {
             connection?.close()
             return
         }
-        connection?.send("PING")
+        send("PING")
     }
 
     /// The line dropped: tell the screens, then sign in again while the player wants to be.
@@ -253,9 +411,16 @@ public actor SpringLobby: LobbyService {
         guard c === connection else { return }
         connection = nil
         pinger?.cancel()
+        stopQueue()
         failWaiters(.refused("Disconnected from the lobby"))
+        if awaitingCode {
+            awaitingCode = false
+            wantName = nil
+            hub.send(.connection(.signedOut))
+            return
+        }
         guard wantName != nil, options.reconnect, !reconnecting else {
-            if wantName != nil { hub.send(.connection(.offline("Disconnected from the lobby"))) }
+            if wantName != nil { hub.send(.connection(.offline(dropReason()))) }
             return
         }
         reconnecting = true
@@ -266,22 +431,37 @@ public actor SpringLobby: LobbyService {
             myBattle = nil
             hub.send(.leftBattle(reason: "Lost the connection to the lobby"))
         }
-        var wait = 1.0
+        // BAR: tries at least `reconnectSpacing` apart (its login flood limits), doubling to 5 min.
+        var wait = bar ? options.reconnectSpacing : 1.0
+        let most = bar ? max(options.reconnectSpacing, 300) : 30
         while wantName != nil {
-            hub.send(.connection(.offline("Reconnecting")))
+            hub.send(.connection(.offline(bar ? dropReason() : "Reconnecting")))
             try? await Task.sleep(nanoseconds: UInt64(wait * 1e9))
             guard wantName != nil else { return }
             do {
                 try await connectAndLogin()
-                for ch in joinedChannels { connection?.send("JOIN \(ch)") }
+                for ch in joinedChannels { send("JOIN \(ch)") }
                 if let battle, rooms[battle] != nil { _ = try? await joinBattle(battle, password: nil) }
+                return
+            } catch let e as LobbyError where bar && (e == .emailCodeNeeded || { if case .denied = e { return true }; return false }()) {
+                // Never again by itself: a refused sign-in waits for the player.
+                connection?.close()
+                connection = nil
+                wantName = nil
+                hub.send(.connection(.offline(e.description)))
+                hub.send(.connection(.signedOut))
                 return
             } catch {
                 connection?.close()
                 connection = nil
-                wait = min(30, wait * 2)
+                wait = min(most, wait * 2)
             }
         }
+    }
+
+    /// The server's last reason for closing the line, if it gave one (BAR).
+    private func dropReason() -> String {
+        disconnectReason.map { "Disconnected from the lobby: \($0)" } ?? "Disconnected from the lobby"
     }
 
     // MARK: Battles
@@ -356,8 +536,9 @@ public actor SpringLobby: LobbyService {
         myStatus = st
         myColour = freeColour(b)
         sendMyStatus()
-        // The room's boss and bot profiles, answered privately.
-        send("SAYPRIVATE \(b.founder) !status")
+        // The room's boss and bot profiles, answered privately. SPADS on BAR says its
+        // state in BarManager lines instead.
+        if !bar { send("SAYPRIVATE \(b.founder) !status") }
         updateMe(in: id)
         return try currentRoom().battle
     }
@@ -712,8 +893,9 @@ public actor SpringLobby: LobbyService {
             guard let name = w.first else { break }
             var u = users[name] ?? User(id: name, name: name)
             if w.count > 1 { u.country = w[1] }
-            // The agent: the phone app says BAR-iOS; anything else is a PC lobby.
-            if w.count > 3 { u.isPC = !w[3].hasPrefix("BAR-iOS") }
+            // The agent: the phone app says BAR-iOS (on BAR, its client name); anything
+            // else is a PC lobby.
+            if w.count > 3 { u.isPC = !w[3].hasPrefix(bar ? options.clientName : "BAR-iOS") }
             u.online = true
             u.since = Date()
             users[name] = u
@@ -754,6 +936,7 @@ public actor SpringLobby: LobbyService {
             let w = rest.split(separator: " ").map(String.init)
             guard w.count >= 2, let id = Int(w[0]), rooms[id] != nil else { break }
             let name = w[1]
+            if bar, id != myBattle, name != myself?.name { seesAllMembers = true }
             users[name, default: User(id: name, name: name)].battleID = id
             if name == myself?.name, w.count > 2 { scriptPassword = w[2] }
             if name != rooms[id]!.battle.founder, rooms[id]!.battle.user(name) == nil {
@@ -774,6 +957,8 @@ public actor SpringLobby: LobbyService {
         case "JOINBATTLE":
             guard let id = Int(rest.split(separator: " ").first ?? ""), rooms[id] != nil else { break }
             myBattle = id
+            // BAR without full data: the room's members come as CLIENTBATTLESTATUS next.
+            if bar, !seesAllMembers { rooms[id]!.battle.users = [] }
             rooms[id]!.battle.bots = []
             rooms[id]!.battle.modOptions = [:]
             rooms[id]!.battle.startBoxes = [:]
@@ -793,6 +978,12 @@ public actor SpringLobby: LobbyService {
             let w = rest.split(separator: " ")
             guard w.count >= 3, let id = myBattle, let s = Int(w[1]), let c = Int(w[2]) else { break }
             let name = String(w[0])
+            // BAR sends no JOINEDBATTLE for who was in the room before us, only their status.
+            if bar, rooms[id]?.battle.user(name) == nil, name != rooms[id]?.battle.founder {
+                users[name, default: User(id: name, name: name)].battleID = id
+                rooms[id]?.battle.users.append(BattleUser(user: users[name]!, status: BattleStatus(),
+                                                          colour: TeamColour(0.5, 0.5, 0.5)))
+            }
             if let i = rooms[id]?.battle.users.firstIndex(where: { $0.id == name }) {
                 rooms[id]!.battle.users[i].status = Self.decode(s)
                 rooms[id]!.battle.users[i].colour = Self.decodeColour(c)
@@ -851,7 +1042,15 @@ public actor SpringLobby: LobbyService {
             let (from, text) = Self.split(rest)
             guard let id = myBattle else { break }
             let isRoom = from == rooms[id]?.battle.founder
-            if isRoom { roomSaid(text, in: id) }
+            if bar {
+                // SPADS's room state; anyone else's line like it is plain chat.
+                if isRoom, cmd == "SAIDBATTLEEX", text.hasPrefix("* BarManager|") {
+                    barManager(String(text.dropFirst("* BarManager|".count)), in: id)
+                    break
+                }
+            } else if isRoom {
+                roomSaid(text, in: id)
+            }
             post(ChatMessage(id: nextID("m"), target: .battle(id), from: users[from] ?? User(id: from, name: from),
                              text: text, at: Date(), isAction: cmd == "SAIDBATTLEEX" && !isRoom, isSystem: isRoom))
         case "SAID", "SAIDEX":
@@ -903,7 +1102,31 @@ public actor SpringLobby: LobbyService {
             guard let name = Self.tag(rest, "userName") else { break }
             friendList[name] = nil
             hub.send(.friends(friendsSorted()))
-        case "SERVERMSG":
+        case "QUEUED" where bar && !loginDone:
+            startQueue()
+        case "AGREEMENT" where bar:
+            agreementLines.append(rest)
+        case "AGREEMENTEND" where bar:
+            let text = agreementLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+            agreementLines = []
+            hub.send(.emailCodeNeeded(agreement: text))
+        case "s.system.disconnect" where bar:
+            disconnectReason = rest
+            // Our account signed in elsewhere (newest wins): stop, or the two would take
+            // it back and forth.
+            if rest == "Logged out", loginDone {
+                wantName = nil
+                if myBattle != nil { myBattle = nil; hub.send(.leftBattle(reason: "")) }
+                hub.send(.signedInElsewhere(device: "another device"))
+            }
+        case "s.battle.teams" where bar:
+            battleTeams(rest)
+        case "s.battle.update_lobby_title" where bar:
+            let w = rest.split(separator: "\t", maxSplits: 1).map(String.init)
+            guard w.count == 2, let id = Int(w[0]), rooms[id] != nil else { break }
+            rooms[id]!.battle.title = w[1]
+            changed(id)
+        case "SERVERMSG" where !bar:
             // Newest sign-in wins: another device of ours took the name. Stop here, or
             // the two devices would take it back and forth.
             if rest.hasPrefix("Signed in on "), loginDone {
@@ -929,6 +1152,7 @@ public actor SpringLobby: LobbyService {
                        maxPlayers: Int(head[7]) ?? 16, passworded: head[8] != "0", locked: false,
                        inGame: users[founder]?.inGame ?? false, users: [], bots: [], modOptions: [:], startBoxes: [:])
         rooms[id] = Room(battle: b, ip: head[5], port: Int(head[6]) ?? 8452)
+        applyTeams(id)
         users[founder, default: User(id: founder, name: founder)].battleID = id
         if loginDone { hub.send(.battles(summaries())) }
     }
@@ -1016,6 +1240,54 @@ public actor SpringLobby: LobbyService {
         changed(info.id)
     }
 
+    /// BAR: `s.battle.teams <base64 JSON {lobbyId: {teamSize, nbTeams}}>`, unpadded.
+    private func battleTeams(_ data: String) {
+        var b64 = data.trimmingCharacters(in: .whitespaces)
+        while b64.count % 4 != 0 { b64 += "=" }
+        guard let raw = Data(base64Encoded: b64),
+              let all = try? JSONSerialization.jsonObject(with: raw) as? [String: Any] else { return }
+        for (key, value) in all {
+            guard let id = Int(key), let t = value as? [String: Any] else { continue }
+            teams[id] = Teams(size: Self.teamCount(t["teamSize"]), count: Self.teamCount(t["nbTeams"]))
+            applyTeams(id)
+            changed(id)
+        }
+    }
+
+    /// BAR: SPADS's `BarManager|{"BattleStateChanged": {...}}` in our room: boss (names
+    /// joined by commas, empty for none), locked, teamSize, nbTeams.
+    private func barManager(_ json: String, in id: BattleID) {
+        guard let raw = json.data(using: .utf8),
+              let all = try? JSONSerialization.jsonObject(with: raw) as? [String: Any],
+              let st = all["BattleStateChanged"] as? [String: Any] else { return }
+        if let boss = st["boss"] as? String {
+            rooms[id]?.battle.bosses = boss.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }
+        }
+        if let locked = st["locked"] as? String { rooms[id]?.battle.locked = locked == "locked" }
+        let size = Self.teamCount(st["teamSize"]), count = Self.teamCount(st["nbTeams"])
+        if size != nil || count != nil {
+            var t = teams[id] ?? Teams()
+            if let size { t.size = size }
+            if let count { t.count = count }
+            teams[id] = t
+            applyTeams(id)
+        }
+        changed(id)
+    }
+
+    /// A team size or count, as a number or a string, 1 to 255 (Chobby's bounds).
+    private static func teamCount(_ v: Any?) -> Int? {
+        let n = (v as? Int) ?? (v as? String).flatMap { Int($0) }
+        guard let n, (1...255).contains(n) else { return nil }
+        return n
+    }
+
+    private func applyTeams(_ id: BattleID) {
+        guard let t = teams[id], let size = t.size, let count = t.count, rooms[id] != nil else { return }
+        rooms[id]!.battle.maxPlayers = size * count
+    }
+
     private func setProfile(_ bot: String, _ profile: String, in id: BattleID) {
         botProfiles[bot] = profile
         if let i = rooms[id]?.battle.bots.firstIndex(where: { $0.name == bot }) {
@@ -1032,13 +1304,19 @@ public actor SpringLobby: LobbyService {
     private func expect(timeout: Double? = nil, silenceIsOK: Bool = false,
                         _ match: @escaping (String) -> Match?) -> Pending {
         let p = Pending(match: match)
+        p.timeout = timeout ?? options.timeout
+        p.silenceIsOK = silenceIsOK
         waiters[p.id] = p
-        let wait = timeout ?? options.timeout
+        arm(p)
+        return p
+    }
+
+    private func arm(_ p: Pending) {
+        let wait = p.timeout, id = p.id
         Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(wait * 1e9))
-            await self?.expire(p.id, ok: silenceIsOK)
+            await self?.expire(id)
         }
-        return p
     }
 
     private func wait(_ p: Pending) async throws -> String {
@@ -1046,9 +1324,11 @@ public actor SpringLobby: LobbyService {
         return try await withCheckedThrowingContinuation { p.continuation = $0 }
     }
 
-    private func expire(_ id: UUID, ok: Bool) {
-        guard let p = waiters.removeValue(forKey: id) else { return }
-        p.finish(ok ? .success("") : .failure(LobbyError.refused("No answer from the lobby")))
+    private func expire(_ id: UUID) {
+        guard let p = waiters[id] else { return }
+        if p.hold { arm(p); return }
+        waiters[id] = nil
+        p.finish(p.silenceIsOK ? .success("") : .failure(LobbyError.refused("No answer from the lobby")))
     }
 
     private func settle(_ line: String) {
@@ -1099,6 +1379,14 @@ public actor SpringLobby: LobbyService {
     // MARK: Helpers
 
     private func send(_ line: String) {
+        if bar {
+            // Well under Teiserver's 200 a minute, which ends the line; past the cap a
+            // line is dropped and its wait times out.
+            let now = Date()
+            sentAt.removeAll { now.timeIntervalSince($0) > 60 }
+            guard sentAt.count < Self.barCommandCap else { return }
+            sentAt.append(now)
+        }
         connection?.send(line)
     }
 
@@ -1182,6 +1470,7 @@ public actor SpringLobby: LobbyService {
             let b = r.battle
             // The room we are in: from what we hold. Others: from the room's list line.
             if b.id == myBattle { return BattleSummary(b, founderName: b.founder, userName: { $0 }) }
+            if bar { return barSummary(r) }
             let people = b.users.count
             guard let i = r.info else {
                 let specs = min(people, r.spectatorCount)
@@ -1195,6 +1484,17 @@ public actor SpringLobby: LobbyService {
                                  bosses: i.boss, ranked: i.ranked, unitCap: i.maxunits, pveAI: i.pve, bots: i.bots,
                                  startedAt: b.startedAt)
         }
+    }
+
+    /// BAR, a room we are not in. The founder (SPADS) counts as a member and a spectator,
+    /// as Chobby counts. Players only when the server sends who is in other rooms.
+    private func barSummary(_ r: Room) -> BattleSummary {
+        let b = r.battle
+        let players = seesAllMembers ? max(0, b.users.count + 1 - r.spectatorCount) : 0
+        return BattleSummary(id: b.id, title: b.title, founderName: b.founder, map: b.map, game: b.game,
+                             players: players, maxPlayers: b.maxPlayers, spectators: max(0, r.spectatorCount - 1),
+                             passworded: b.passworded, locked: b.locked, inGame: b.inGame,
+                             playersKnown: seesAllMembers)
     }
 
     private func changed(_ id: BattleID) {

@@ -180,7 +180,7 @@ public struct BattleSummary: Codable, Sendable, Hashable, Identifiable {
     public var founderName: String
     public var map: String
     public var game: String
-    /// Humans playing plus bots.
+    /// Humans playing plus bots. 0 when `playersKnown` is false.
     public var players: Int
     public var maxPlayers: Int
     public var spectators: Int
@@ -198,16 +198,19 @@ public struct BattleSummary: Codable, Sendable, Hashable, Identifiable {
     public var bots: Int
     /// When the running game started; nil in the lobby or when not known.
     public var startedAt: Date?
+    /// False when the server does not say who is in the room (BAR's lobby, for a client it
+    /// does not send full data to): show the count as unknown, not as 0.
+    public var playersKnown: Bool
 
     public init(id: BattleID, title: String, founderName: String, map: String, game: String, players: Int,
                 maxPlayers: Int, spectators: Int, passworded: Bool, locked: Bool, inGame: Bool,
                 bosses: [String] = [], ranked: Bool = false, unitCap: Int? = nil, pveAI: String? = nil,
-                bots: Int = 0, startedAt: Date? = nil) {
+                bots: Int = 0, startedAt: Date? = nil, playersKnown: Bool = true) {
         self.id = id; self.title = title; self.founderName = founderName; self.map = map; self.game = game
         self.players = players; self.maxPlayers = maxPlayers; self.spectators = spectators
         self.passworded = passworded; self.locked = locked; self.inGame = inGame
         self.bosses = bosses; self.ranked = ranked; self.unitCap = unitCap; self.pveAI = pveAI
-        self.bots = bots; self.startedAt = startedAt
+        self.bots = bots; self.startedAt = startedAt; self.playersKnown = playersKnown
     }
 
     /// The fields a full Battle carries (the room the player is in, and LocalLobby).
@@ -311,11 +314,20 @@ public enum LobbyEvent: Sendable {
     /// The name was signed in on another device (newest sign-in wins). The backend has
     /// stopped reconnecting; signing in again takes the name back.
     case signedInElsewhere(device: String)
+    /// BAR's lobby put the sign-in in its login queue; it finishes by itself.
+    case loginQueued
+    /// BAR's lobby wants the code from its verification email before the first sign-in,
+    /// with the agreement text to show. Answer with `SpringLobby.confirmAgreement(code:)`.
+    case emailCodeNeeded(agreement: String)
 }
 
 public enum LobbyError: Error, Sendable, Equatable, CustomStringConvertible {
     case notSignedIn, notInBattle, notBoss, noSuchBattle, battleFull, battleLocked, wrongPassword
     case noSuchUser, noSuchInvite, badName, notReady([String]), unsynced([String]), refused(String)
+    /// The server refused the sign-in (DENIED) and will not be asked again by itself.
+    case denied(String)
+    /// The account needs the code from BAR's verification email.
+    case emailCodeNeeded
     public var description: String {
         switch self {
         case .notSignedIn: return "Not signed in"
@@ -331,6 +343,8 @@ public enum LobbyError: Error, Sendable, Equatable, CustomStringConvertible {
         case .notReady(let names): return "Not ready: " + names.joined(separator: ", ")
         case .unsynced(let names): return "Missing the game or map: " + names.joined(separator: ", ")
         case .refused(let why): return why
+        case .denied(let why): return "Sign-in refused: \(why)"
+        case .emailCodeNeeded: return "Enter the code BAR emailed you"
         }
     }
 }
