@@ -641,7 +641,8 @@ public actor SpringLobby: LobbyService {
         let b = try currentRoom().battle
         var st = BattleStatus(ready: false, team: 0, allyTeam: emptiestAllyTeam(b, except: me.id), isPlayer: true,
                               sync: options.hasContent(b.map, b.game) ? .synced : .unsynced, side: myStatus.side)
-        if b.playerCount >= b.maxPlayers { st.isPlayer = false }
+        // Not counting us: our own JOINEDBATTLE entry has no status yet.
+        if b.players.filter({ $0.id != me.id }).count + b.bots.count >= b.maxPlayers { st.isPlayer = false }
         myStatus = st
         myColour = freeColour(b)
         sendMyStatus()
