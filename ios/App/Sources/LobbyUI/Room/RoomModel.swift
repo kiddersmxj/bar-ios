@@ -38,6 +38,8 @@ final class RoomModel {
     private(set) var chat: [ChatMessage] = []
     /// A line for the error strip; cleared after a few seconds.
     var error: String?
+    /// A line that is news, not a failure ("Vote started: set map ..."), in the same strip.
+    var notice: String?
     /// The team builder's choice; nil follows the room.
     var chosenTeams: Int?
     var chosenSlots: Int?
@@ -127,8 +129,8 @@ final class RoomModel {
             if case .battle(let id) = m.target, id == battle.id {
                 chat.append(m)
                 if !showingChat && !m.isSystem && m.from.id != me?.id { unreadChat += 1 }
-                if m.isSystem, m.text.hasPrefix("Vote passed") || m.text.hasPrefix("Vote failed") {
-                    let r = (text: m.text, passed: m.text.hasPrefix("Vote passed"))
+                if m.isSystem, let passed = RoomRules.voteEnd(m.text) {
+                    let r = (text: m.text, passed: passed)
                     voteResult = r
                     Task { [weak self] in
                         try? await Task.sleep(nanoseconds: 6_000_000_000)
@@ -374,6 +376,9 @@ final class RoomModel {
         }
     }
 
+    /// A map by name, without its start boxes (test hook `map=<name>`).
+    func setMap(named name: String) async { await run { try await self.env.service.setMap(name) } }
+
     /// Sends only what differs from what the room has.
     func setOptions(_ values: [String: String]) async {
         let diff = values.filter { k, v in battle.modOptions[k] != v }
@@ -412,7 +417,15 @@ final class RoomModel {
     func addFriend(_ u: User) async { await run { try await self.env.service.addFriend(name: u.name) } }
 
     private func run(_ body: @escaping @MainActor () async throws -> Void) async {
-        do { try await body() } catch {
+        do { try await body() } catch LobbyError.voteStarted(let what) {
+            // BAR's SPADS put the ask to the room's vote: news, not a failure.
+            let line = LobbyError.voteStarted(what).description
+            notice = line
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                if self?.notice == line { self?.notice = nil }
+            }
+        } catch {
             self.error = (error as? LobbyError)?.description ?? "\(error)"
             UINotificationFeedbackGenerator().notificationOccurred(.error)
             let shown = self.error

@@ -52,6 +52,31 @@ struct TeamBlock: Identifiable, Hashable {
 }
 
 enum RoomRules {
+    /// How a vote ended, from the room's line: our room bot's "Vote passed: ..." or
+    /// SPADS's "Vote for command "..." passed." (also "failed (delay expired)"); nil for
+    /// any other line.
+    static func voteEnd(_ text: String) -> Bool? {
+        if text.hasPrefix("Vote passed") { return true }
+        if text.hasPrefix("Vote failed") { return false }
+        guard text.hasPrefix("Vote for command \"") else { return nil }
+        if text.hasSuffix("\" passed.") || text.contains("\" passed (") { return true }
+        if text.hasSuffix("\" failed.") || text.contains("\" failed (") { return false }
+        return nil
+    }
+
+    /// The vote panel's title: START and FORCE START as before; SPADS's other commands
+    /// in short ("set map X" is MAP X, "bKick bob" is KICK BOB).
+    static func voteTitle(_ command: String) -> String {
+        switch command {
+        case "start": return "VOTE: START"
+        case "forcestart": return "VOTE: FORCE START"
+        default:
+            var c = command
+            for (long, short) in [("set map ", "map "), ("bKick ", "kick "), ("bSet ", "set "), ("bset ", "set ")]
+            where c.hasPrefix(long) { c = short + c.dropFirst(long.count) }
+            return "VOTE: " + c.uppercased()
+        }
+    }
     /// The Lua AIs BAR puts on an ally team of their own (ais.json `ownAllyTeam`).
     static let pveShortNames: Set<String> = ["RaptorsAI", "ScavengersAI"]
 

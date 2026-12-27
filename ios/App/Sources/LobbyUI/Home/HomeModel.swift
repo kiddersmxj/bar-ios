@@ -72,6 +72,8 @@ final class HomeModel {
     private(set) var connection: ConnectionState = .connecting
     private(set) var me: User?
     private(set) var rooms: [Room] = []
+    /// Rooms the lobby left out: BAR rooms on another engine than the phone's.
+    private(set) var hiddenRooms = 0
     private(set) var friends: [Friend] = []
     private(set) var people: [User] = []
     private(set) var party: Party?
@@ -150,6 +152,7 @@ final class HomeModel {
         var inRoom: [BattleID: [String]] = [:]
         for u in people where friendIDs.contains(u.id) { if let b = u.battleID { inRoom[b, default: []].append(u.name) } }
         rooms = s.map { Room(summary: $0, extras: RoomExtras($0, friendNames: inRoom[$0.id]?.sorted() ?? [])) }
+        Task { hiddenRooms = await env.service.hiddenRooms }
     }
 
     // MARK: What the screens show

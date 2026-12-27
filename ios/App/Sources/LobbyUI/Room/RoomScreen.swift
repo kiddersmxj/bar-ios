@@ -112,7 +112,7 @@ struct RoomScreen: View {
                     .allowsHitTesting(false)
             }
         }
-        .overlay(alignment: .bottom) { errorLine.padding(.bottom, 130) }
+        .overlay(alignment: .bottom) { errorLine.padding(.bottom, model.vote == nil ? 130 : 250) }
     }
 
     @ViewBuilder private var optionsButton: some View {
@@ -419,7 +419,7 @@ struct RoomScreen: View {
                 let left = max(0, Int(v.ends.timeIntervalSince(ctx.date).rounded()))
                 VStack(spacing: 7) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(v.command == "forcestart" ? "VOTE: FORCE START" : "VOTE: START").barText(13, .heading, Bar.gold)
+                        Text(RoomRules.voteTitle(v.command)).barText(13, .heading, Bar.gold).lineLimit(1)
                         Text("by \(v.by)").barText(11, .regular, Bar.grey).lineLimit(1)
                         Spacer(minLength: 0)
                         Text("\(left) s").barText(11.5, .medium, left <= 10 ? Bar.orange : Bar.grey)
@@ -519,6 +519,12 @@ struct RoomScreen: View {
             Text(e).barText(11.5, .medium, Bar.red).multilineTextAlignment(.center)
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .barPanel(SkinColour(0.12, 0.05, 0.05, 0.92))
+                .padding(.horizontal, Bar.margin)
+                .transition(.opacity)
+        } else if let n = model.notice {
+            Text(n).barText(11.5, .medium, Bar.gold).multilineTextAlignment(.center)
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .barPanel(SkinColour(0.10, 0.08, 0.03, 0.92))
                 .padding(.horizontal, Bar.margin)
                 .transition(.opacity)
         }

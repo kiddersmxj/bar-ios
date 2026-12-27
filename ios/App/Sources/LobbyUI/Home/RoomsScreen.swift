@@ -61,6 +61,8 @@ struct RoomsScreen: View {
         var base = "\(all) open" + (running > 0 ? ", \(running) running" : "")
         // BAR's lobby (mockup lobby-signin-6): which server, then the counts.
         if model.env.mode == .official { base = "\(model.env.serverName), \(all) open" }
+        // Rooms on another engine than the phone's are left out, as Chobby does.
+        if model.hiddenRooms > 0 { base += ", \(model.hiddenRooms) on other engines hidden" }
         return shown == all ? base : base + ", \(shown) shown"
     }
 }

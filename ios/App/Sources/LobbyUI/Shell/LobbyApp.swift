@@ -323,6 +323,7 @@ final class LobbyApp {
                     case "no": await r.vote(false)
                     case "chat": openChat(.battle(r.battle.id))
                     case "room": openRoom(r.battle); r.chatShown(false)
+                    case _ where a.hasPrefix("map="): await r.setMap(named: String(a.dropFirst(4)))
                     default: break
                     }
                 }
