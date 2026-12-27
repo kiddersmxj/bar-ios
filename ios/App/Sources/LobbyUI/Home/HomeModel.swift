@@ -195,7 +195,8 @@ final class HomeModel {
 
     /// nil when this phone keeps the room at full speed; else why it may not.
     func paceWarning(_ r: Room) -> String? {
-        Pace.warning(for: r, tier: env.tier, map: map(named: r.summary.map))
+        // BAR's lobby sends no unit cap for other rooms: not knowing it is no reason to warn.
+        Pace.warning(for: r, tier: env.tier, map: map(named: r.summary.map), capUnknownIsDefault: env.mode != .official)
     }
 
     // MARK: Actions
