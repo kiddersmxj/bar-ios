@@ -146,7 +146,7 @@ final class SocialModel {
         case .inviteGone(let id):
             invites.removeAll { $0.id == id }
             SocialPush.withdraw(id)
-        case .battles, .gameStarting, .signedInElsewhere: break
+        case .battles, .gameStarting, .signedInElsewhere, .loginQueued, .emailCodeNeeded: break
         }
     }
 

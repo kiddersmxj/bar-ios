@@ -56,7 +56,7 @@ struct Room: Identifiable, Sendable, Hashable {
     var extras: RoomExtras
     var id: BattleID { summary.id }
 
-    var isFull: Bool { summary.players >= summary.maxPlayers }
+    var isFull: Bool { summary.playersKnown && summary.players >= summary.maxPlayers }
     var kind: RoomKind {
         if extras.pve != nil { return .pve }
         return extras.botCount > 0 ? .ai : .pvp

@@ -28,7 +28,9 @@ enum Pace {
 
     /// The rooms list's warning; nil when this phone keeps up.
     static func warning(for room: Room, tier: String, map: GameMap?) -> String? {
-        let why = reasons(players: room.summary.players, unitCap: room.extras.unitCap, map: map, tier: tier)
+        // Players unknown (BAR's lobby, other rooms): judge the room at its size.
+        let s = room.summary
+        let why = reasons(players: s.playersKnown ? s.players : s.maxPlayers, unitCap: room.extras.unitCap, map: map, tier: tier)
         return why.isEmpty ? nil : why.joined(separator: ", ")
     }
 }

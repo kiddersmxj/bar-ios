@@ -133,7 +133,8 @@ struct RoomRow: View {
                         }
                     }
                     HStack(spacing: 2) {
-                        Text("\(s.players)/\(s.maxPlayers)").barText(13, .medium)
+                        // BAR's lobby may not say who is in other rooms: "?" rather than 0.
+                        Text("\(s.playersKnown ? String(s.players) : "?")/\(s.maxPlayers)").barText(13, .medium)
                         if s.spectators > 0 { Text("+\(s.spectators)").barText(10, .regular, Bar.grey) }
                     }
                 }
