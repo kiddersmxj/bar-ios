@@ -1,3 +1,4 @@
+import BarContent
 import BarLobby
 import Foundation
 import Observation
@@ -20,6 +21,26 @@ struct RoomEnvironment {
     /// Whether the map's archive is on the phone, and fetching it (Map download).
     var hasMap: (GameMap) -> Bool = { _ in true }
     var downloadMap: (GameMap, @escaping @Sendable (Double) -> Void) async throws -> Void = { _, _ in }
+    /// BAR's rooms: the room's exact game and map from BAR's mirrors in place of the
+    /// own server map download (BAR room download). nil on our server.
+    var official: OfficialRoomFiles?
+}
+
+/// What the room needs of OfficialFiles, so the harness can fake it.
+struct OfficialRoomFiles {
+    /// Which of the room's game and map are not on the phone.
+    var missing: (_ map: String, _ game: String) -> (game: Bool, map: Bool)
+    var download: (_ map: String, _ game: String, @escaping @Sendable (OfficialProgress) -> Void) async throws -> Void
+    /// A failed download in plain words.
+    var describe: (Error) -> String
+}
+
+/// A BAR room's game and map on this phone: there, offered, coming down, or failed.
+enum ContentState: Equatable {
+    case ready
+    case missing(game: Bool, map: Bool)
+    case downloading(OfficialProgress)
+    case failed(String)
 }
 
 /// The room's map on this phone: there, coming down (0 to 1), or the download failed.
@@ -54,6 +75,11 @@ final class RoomModel {
     /// How the last vote ended ("Vote passed: start"), shown for a few seconds.
     private(set) var voteResult: (text: String, passed: Bool)?
     private var mapTask: (name: String, task: Task<Void, Never>)?
+    /// A BAR room's game and map; Ready waits for them too.
+    private(set) var content: ContentState = .ready
+    private var contentTask: (id: UUID, key: String, task: Task<Void, Never>)?
+    /// The player tapped Download in this room: a new map or game comes down by itself.
+    private var wantsContent = false
     private var listening: Task<Void, Never>?
 
     init(env: RoomEnvironment, battle: Battle) {
@@ -74,6 +100,7 @@ final class RoomModel {
             // Status lines that arrived before we listened: joinBattle on the room we are
             // in only returns its current state.
             if let b = try? await env.service.joinBattle(battle.id, password: nil), b.id == battle.id { battle = b }
+            checkContent()
             gameData = await env.gameData()
             checkMap()
             if let h = try? await env.service.history(.battle(battle.id)) { chat = h }
@@ -81,11 +108,17 @@ final class RoomModel {
         }
     }
 
-    func stop() { listening?.cancel(); listening = nil; mapTask?.task.cancel(); mapTask = nil }
+    func stop() {
+        listening?.cancel(); listening = nil
+        mapTask?.task.cancel(); mapTask = nil
+        contentTask?.task.cancel(); contentTask = nil
+    }
 
     /// Fetches the room's map when the phone lacks it, as Chobby downloads before Ready,
     /// then sends our status again so the room sees us synced.
     func checkMap() {
+        // BAR's rooms fetch from BAR's mirrors instead (checkContent).
+        guard env.official == nil else { return }
         guard let m = map else { mapState = .ready; return }
         if env.hasMap(m) { mapState = .ready; return }
         if let t = mapTask, t.name == m.name { return }
@@ -116,11 +149,78 @@ final class RoomModel {
 
     func retryMap() { mapTask = nil; checkMap() }
 
+    /// BAR's rooms: whether the room's exact game and map are on the phone. Offers the
+    /// download, or starts it when the player already asked for one in this room.
+    func checkContent() {
+        guard let o = env.official else { return }
+        let key = battle.game + "\n" + battle.map
+        if let t = contentTask {
+            if t.key == key { return }
+            t.task.cancel()
+            contentTask = nil
+        }
+        let miss = o.missing(battle.map, battle.game)
+        if !miss.game && !miss.map { content = .ready; return }
+        content = .missing(game: miss.game, map: miss.map)
+        if wantsContent { downloadContent() }
+    }
+
+    /// Fetches what the room's game and map lack from BAR's mirrors, then sends our status
+    /// again so the room sees us synced.
+    func downloadContent() {
+        guard let o = env.official else { return }
+        wantsContent = true
+        contentTask?.task.cancel()
+        let map = battle.map, game = battle.game, id = UUID()
+        content = .downloading(OfficialProgress())
+        let task = Task { [weak self] in
+            do {
+                try await o.download(map, game) { p in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.contentTask?.id == id, case .downloading = self.content else { return }
+                        self.content = .downloading(p)
+                    }
+                }
+                guard !Task.isCancelled, let self else { return }
+                self.contentTask = nil
+                self.content = .ready
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                await self.env.service.refreshSync()
+            } catch {
+                guard !Task.isCancelled, !(error is CancellationError), let self else { return }
+                self.contentTask = nil
+                self.content = .failed(o.describe(error))
+            }
+        }
+        contentTask = (id, game + "\n" + map, task)
+    }
+
+    /// Which panel the download shows, for its animation (not every progress step).
+    var contentStage: Int {
+        switch content {
+        case .ready: return 0
+        case .missing: return 1
+        case .downloading: return 2
+        case .failed: return 3
+        }
+    }
+
+    /// Stops the download; what came down stays and the next one resumes it.
+    func cancelContent() {
+        contentTask?.task.cancel()
+        contentTask = nil
+        wantsContent = false
+        guard let o = env.official else { return }
+        let miss = o.missing(battle.map, battle.game)
+        content = miss.game || miss.map ? .missing(game: miss.game, map: miss.map) : .ready
+    }
+
     private func apply(_ e: LobbyEvent) {
         switch e {
         case .battle(let b) where b.id == battle.id:
-            let newMap = b.map != battle.map
+            let newMap = b.map != battle.map, newGame = b.game != battle.game
             battle = b
+            if newMap || newGame { checkContent() }
             if newMap { checkMap() }
         case .leftBattle(let why):
             stop()
@@ -244,7 +344,7 @@ final class RoomModel {
 
     func toggleReady() async {
         guard var s = mine?.status, s.isPlayer else { return }
-        guard mapState == .ready || s.ready else { return }
+        guard (mapState == .ready && content == .ready) || s.ready else { return }
         s.ready.toggle()
         UIImpactFeedbackGenerator(style: s.ready ? .heavy : .light).impactOccurred()
         await run { try await self.env.service.setMyStatus(s, colour: nil) }

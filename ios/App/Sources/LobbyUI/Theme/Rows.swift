@@ -61,6 +61,8 @@ struct PlayerRow: View {
     var teamColour: Color? = nil
     var you = false
     var pc = false
+    /// Lacks the room's game or map (Chobby's download mark).
+    var unsynced = false
     /// Spectators: dimmed.
     var dim = false
     /// Held for a drag: focus frame and shadow.
@@ -79,6 +81,7 @@ struct PlayerRow: View {
                     if you { Text("(you)").barText(10.5, .regular, Bar.grey) }
                     if boss { BarIcon(.boss, size: 16, alpha: a) }
                     if pc { Text("PC").barText(9.5, .medium, Bar.pc) }
+                    if unsynced { BarIcon(.download, size: 15, alpha: a).accessibilityLabel("Downloading the game") }
                 }
                 if let bot { Text(bot).barText(10, .regular, Bar.grey).lineLimit(1) }
             }

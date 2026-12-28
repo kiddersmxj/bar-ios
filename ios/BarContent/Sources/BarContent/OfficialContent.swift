@@ -9,6 +9,9 @@ public struct OfficialConfiguration: @unchecked Sendable {
     public var rapidRepo = URL(string: "https://repos-cdn.beyondallreason.dev/byar")!
     /// BAR's file search, the `PRD_HTTP_SEARCH_URL` its launcher gives pr-downloader.
     public var mapSearch = URL(string: "https://files-cdn.beyondallreason.dev/find")!
+    /// Schemes a map entry's mirror URLs may use. Only a test points this at plain http,
+    /// for a fake mirror on loopback.
+    public var mirrorSchemes: Set<String> = ["https"]
     /// A data dir the engine reads, where `packages/`, `pool/` and `maps/` are written:
     /// the engine's write dir on the phone. Not our server's content dir, whose syncer
     /// deletes what its manifest does not list.
@@ -59,6 +62,12 @@ public struct OfficialProgress: Sendable, Equatable {
     public var filesDone = 0
     public var filesTotal = 0
     public var filesFailed = 0
+
+    public init(phase: Phase = .index, bytesDone: Int64 = 0, bytesTotal: Int64 = 0,
+                filesDone: Int = 0, filesTotal: Int = 0, filesFailed: Int = 0) {
+        self.phase = phase; self.bytesDone = bytesDone; self.bytesTotal = bytesTotal
+        self.filesDone = filesDone; self.filesTotal = filesTotal; self.filesFailed = filesFailed
+    }
 
     /// 0 to 1 for a progress bar, by bytes; never 1 before the end.
     public var fraction: Double {
@@ -390,7 +399,7 @@ public final class OfficialContent: @unchecked Sendable {
         let partial = partialDir.appendingPathComponent("map-\(m.md5.lowercased())")
         var lastError: Error = OfficialError.badMapEntry(m.springname)
         for mirror in m.mirrors {
-            guard let url = URL(string: mirror), url.scheme == "https" else { continue }
+            guard let url = URL(string: mirror), configuration.mirrorSchemes.contains(url.scheme ?? "") else { continue }
             do {
                 try await withRetries {
                     let size = try await self.download(url, to: partial, label: m.filename, tracker: tracker)

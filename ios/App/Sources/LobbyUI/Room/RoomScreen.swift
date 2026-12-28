@@ -1,3 +1,4 @@
+import BarContent
 import BarLobby
 import SwiftUI
 import UIKit
@@ -94,6 +95,7 @@ struct RoomScreen: View {
                     .padding(.bottom, 8)
                 }
                 .scrollDisabled(drag != nil)
+                contentPanel
                 votePanel
                 chatStrip
                 bottomBar
@@ -101,6 +103,7 @@ struct RoomScreen: View {
         }
         .coordinateSpace(name: "room")
         .animation(.easeInOut(duration: 0.2), value: model.vote)
+        .animation(.easeInOut(duration: 0.2), value: model.contentStage)
         .animation(.easeInOut(duration: 0.2), value: model.voteResult?.text)
         .onPreferenceChange(DropFramesKey.self) { targets = $0 }
         .overlay {
@@ -226,7 +229,7 @@ struct RoomScreen: View {
         case .user(let u):
             return PlayerRow(name: u.user.name, rank: u.user.rank + 1, side: u.status.side, ready: u.isSpectator ? nil : u.status.ready,
                              boss: model.battle.bosses.contains(u.id), teamColour: u.isSpectator ? nil : Bar.team(u.status.allyTeam),
-                             you: model.isMe(m), pc: u.user.isPC, dim: u.isSpectator && !lifted, lifted: lifted,
+                             you: model.isMe(m), pc: u.user.isPC, unsynced: u.status.sync == .unsynced, dim: u.isSpectator && !lifted, lifted: lifted,
                              showHandle: model.canMove(m))
         case .bot(let b):
             let pve = RoomRules.isPvE(b)
@@ -359,6 +362,10 @@ struct RoomScreen: View {
         } else if case .failed(let why) = model.mapState {
             BarButton("Map failed: retry", kind: .negative, size: 12, height: Bar.primaryTouch) { model.retryMap() }
                 .accessibilityHint(why)
+        } else if model.content != .ready && !model.amReady {
+            // BAR's rooms: the game and map first (the panel above).
+            twoLine(icon: .ready(false), "NOT READY", "After the download", colour: Bar.white.opacity(0.5))
+                .barPanel()
         } else {
             let on = model.amReady
             Button { Task { await model.toggleReady() } } label: {
@@ -406,6 +413,89 @@ struct RoomScreen: View {
         .padding(.horizontal, 6)
         .frame(maxWidth: .infinity)
         .frame(height: Bar.primaryTouch)
+    }
+
+    // MARK: BAR room download
+
+    /// BAR's rooms: the room's game or map is not on the phone. Offer it, show it coming
+    /// down from BAR's mirror with Cancel, or say why it failed with Retry.
+    @ViewBuilder private var contentPanel: some View {
+        switch model.content {
+        case .ready:
+            EmptyView()
+        case .missing(let game, let map):
+            HStack(spacing: 10) {
+                BarIcon(.download, size: 26)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(game && map ? "Game and map missing" : game ? "Game missing" : "Map missing")
+                        .barText(13, .heading, Bar.gold).lineLimit(1)
+                    Text("Needed to play or watch. From BAR's mirror").barText(10.5, .regular, Bar.grey)
+                        .lineLimit(2)
+                }
+                Spacer(minLength: 0)
+                BarButton("Download", kind: .positive, size: 12.5, face: .heading, height: 38) { model.downloadContent() }
+                    .frame(width: 112)
+            }
+            .contentWindow()
+        case .downloading(let p):
+            VStack(spacing: 6) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(Self.phaseTitle(p)).barText(12.5, .heading, Bar.gold).lineLimit(1)
+                    Spacer(minLength: 0)
+                    Text("\(Int(p.fraction * 100))%").barText(11.5, .medium)
+                }
+                BarProgress(fraction: p.fraction, height: 14)
+                HStack(spacing: 8) {
+                    Text(Self.phaseDetail(p)).barText(10.5, .regular, p.filesFailed > 0 ? Bar.orange : Bar.grey)
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                    Spacer(minLength: 0)
+                    BarButton("Cancel", kind: .simple, size: 11.5, height: 30) { model.cancelContent() }
+                        .frame(width: 84)
+                }
+            }
+            .contentWindow()
+        case .failed(let why):
+            HStack(spacing: 10) {
+                BarIcon(.ready(false), size: 22)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Download failed").barText(13, .heading, Bar.red).lineLimit(1)
+                    Text(why).barText(10.5, .regular, Bar.grey).lineLimit(3)
+                }
+                Spacer(minLength: 0)
+                BarButton("Retry", kind: .negative, size: 12.5, face: .heading, height: 38) { model.downloadContent() }
+                    .frame(width: 88)
+            }
+            .contentWindow()
+        }
+    }
+
+    static func phaseTitle(_ p: OfficialProgress) -> String {
+        switch p.phase {
+        case .index, .package: return "Finding the game"
+        case .map: return "Downloading the map"
+        case .linking: return "Using game files already here"
+        case .game: return "Downloading the game"
+        case .done: return "Done"
+        }
+    }
+
+    static func phaseDetail(_ p: OfficialProgress) -> String {
+        switch p.phase {
+        case .index, .package: return "Asking BAR's mirror"
+        case .map: return "\(bytes(p.bytesDone)) of \(bytes(p.bytesTotal))"
+        case .linking: return "\(p.filesDone.formatted()) of \(p.filesTotal.formatted()) files"
+        case .game:
+            var line = "\(p.filesDone.formatted()) of \(p.filesTotal.formatted()) files, \(bytes(p.bytesDone)) of about \(bytes(p.bytesTotal))"
+            if p.filesFailed > 0 { line += ", \(p.filesFailed) failed" }
+            return line
+        case .done: return bytes(p.bytesDone)
+        }
+    }
+
+    static func bytes(_ n: Int64) -> String {
+        let mb = Double(n) / 1e6
+        if mb >= 1000 { return String(format: "%.2f GB", mb / 1000) }
+        return String(format: mb < 100 ? "%.1f MB" : "%.0f MB", mb)
     }
 
     // MARK: Votes
@@ -572,5 +662,14 @@ private struct DropFramesKey: PreferenceKey {
     static let defaultValue: [RoomScreen.DropTarget: CGRect] = [:]
     static func reduce(value: inout [RoomScreen.DropTarget: CGRect], nextValue: () -> [RoomScreen.DropTarget: CGRect]) {
         value.merge(nextValue()) { _, b in b }
+    }
+}
+
+private extension View {
+    /// The BAR room download panel's frame, as the vote panel's.
+    func contentWindow() -> some View {
+        padding(.horizontal, 12).padding(.vertical, 10)
+            .barWindow(small: true)
+            .padding(.top, 6)
     }
 }

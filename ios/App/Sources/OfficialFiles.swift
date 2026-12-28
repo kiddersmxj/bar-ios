@@ -7,12 +7,31 @@ import Foundation
 /// has are hard linked, so a phone with our server's game fetches only what changed.
 final class OfficialFiles: @unchecked Sendable {
     static let shared = OfficialFiles()
-    let content = OfficialContent(configuration: OfficialConfiguration(
-        dataDirectory: AppPaths.writeDir, otherDataDirectories: [AppPaths.contentDir]))
+    let content: OfficialContent = {
+        var c = OfficialConfiguration(dataDirectory: AppPaths.writeDir, otherDataDirectories: [AppPaths.contentDir])
+        if let m = Settings.testMirror {
+            // A fake mirror on the Mac's loopback (Simulator test runs only).
+            c.rapidRepo = m.appendingPathComponent("byar")
+            c.mapSearch = m.appendingPathComponent("find")
+            c.mirrorSchemes = ["https", "http"]
+            AppLog.write("official content: test mirror \(m.absoluteString)")
+        } else if Settings.barMirrorRefused {
+            // A name that never resolves (RFC 6761): the room shows the fetch as offline.
+            c.rapidRepo = URL(string: "https://bar-mirror-refused.invalid/byar")!
+            c.mapSearch = URL(string: "https://bar-mirror-refused.invalid/find")!
+            AppLog.write("official content: Simulator without -BarTestMirror, BAR's real mirrors refused (-BarAllowLiveLobby YES to use them)")
+        }
+        return OfficialContent(configuration: c)
+    }()
 
     /// The sync bit for a BAR room: both on the phone, as Chobby decides it.
     func has(map: String, game: String) -> Bool {
         content.has(game: game) && (content.has(map: map) || MapFiles.shared.hasKnown(mapNamed: map))
+    }
+
+    /// Which of the two the phone lacks, for the room screen's offer.
+    func missing(map: String, game: String) -> (game: Bool, map: Bool) {
+        (!content.has(game: game), !(content.has(map: map) || MapFiles.shared.hasKnown(mapNamed: map)))
     }
 
     /// Fetches whatever of the room's game and map is missing. Cancel by cancelling the task.
@@ -29,6 +48,34 @@ final class OfficialFiles: @unchecked Sendable {
         } catch {
             AppLog.write("official content: \(game) / \(map) failed: \(error)")
             throw error
+        }
+    }
+
+    /// A failed download in plain words for the room screen.
+    static func plainWords(_ error: Error) -> String {
+        switch error {
+        case let e as OfficialError:
+            switch e {
+            case .noSpace: return e.description
+            case .gameNotFound: return "BAR's mirror does not have this room's game"
+            case .mapNotFound: return "BAR's mirror does not have this room's map"
+            case .badMapEntry, .mapMismatch: return "The map from BAR's mirror was damaged. Try again"
+            case .filesFailed(let f): return "\(f.count) game files did not download. Check the connection and try again"
+            case .http(_, let status) where status == 404: return "Not found on BAR's mirror"
+            case .http(_, let status): return "BAR's mirror answered with an error (\(status)). Try again later"
+            }
+        case let e as URLError:
+            switch e.code {
+            case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff:
+                return "No internet connection. Connect and try again"
+            case .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed, .timedOut, .secureConnectionFailed:
+                return "Cannot reach BAR's mirror. Try again later"
+            default: return "The download stopped (\(e.code.rawValue)). Try again"
+            }
+        case DownloadError.httpStatus(_, 404): return "Not found on BAR's mirror"
+        case DownloadError.httpStatus(_, let status): return "BAR's mirror answered with an error (\(status)). Try again later"
+        case is DownloadError: return "A file from BAR's mirror was damaged. Try again"
+        default: return "The download failed. Try again"
         }
     }
 }

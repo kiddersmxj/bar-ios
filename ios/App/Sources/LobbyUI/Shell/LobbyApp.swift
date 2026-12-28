@@ -98,7 +98,11 @@ final class LobbyApp {
             onGameStarting: { [weak self] g in self?.play(g) },
             openChat: { [weak self] t in self?.openChat(t) },
             hasMap: { MapFiles.shared.has($0) },
-            downloadMap: { m, p in try await MapFiles.shared.download(m, progress: p) }), battle: b)
+            downloadMap: { m, p in try await MapFiles.shared.download(m, progress: p) },
+            official: Settings.lobbyServer == .official ? OfficialRoomFiles(
+                missing: { map, game in OfficialFiles.shared.missing(map: map, game: game) },
+                download: { map, game, p in try await OfficialFiles.shared.download(map: map, game: game, progress: p) },
+                describe: { OfficialFiles.plainWords($0) }) : nil), battle: b)
         room = r
         return r
     }
@@ -323,6 +327,8 @@ final class LobbyApp {
                     case "no": await r.vote(false)
                     case "chat": openChat(.battle(r.battle.id))
                     case "room": openRoom(r.battle); r.chatShown(false)
+                    case "download": r.downloadContent()
+                    case "cancel": r.cancelContent()
                     case _ where a.hasPrefix("map="): await r.setMap(named: String(a.dropFirst(4)))
                     default: break
                     }

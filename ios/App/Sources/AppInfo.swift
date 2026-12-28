@@ -230,6 +230,16 @@ enum Settings {
         }
         return out
     }
+    /// BAR's content mirrors for a test run: `-BarTestMirror http://127.0.0.1:<port>` serves
+    /// `byar/` (rapid) and `find` (maps) from a fake mirror. Simulator only; a phone always
+    /// uses BAR's.
+    static var testMirror: URL? {
+        guard isSimulator, let v = d.string(forKey: "BarTestMirror"), !v.isEmpty else { return nil }
+        return URL(string: v)
+    }
+    /// True in the Simulator with no test mirror and no opt-in: a room's game and map are
+    /// never fetched from BAR's real mirrors by a test run that lost its launch arguments.
+    static var barMirrorRefused: Bool { isSimulator && testMirror == nil && !allowLiveLobby }
     static var lobbyPort: Int {
         let p = d.integer(forKey: "BarLobbyPort"); return (1...65535).contains(p) ? p : 8200
     }
