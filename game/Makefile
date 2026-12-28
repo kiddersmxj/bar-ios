@@ -3,7 +3,7 @@
 HOST ?= game-host
 DEST ?= /opt/bar/data/games
 
-.PHONY: build deploy overlay deploy-overlay
+.PHONY: build deploy overlay deploy-overlay overlay-any deploy-overlay-any
 
 build:
 	./build-archive
@@ -22,4 +22,20 @@ overlay:
 
 deploy-overlay:
 	f=$$(./build-archive --overlay --overlay-checksum "$(OVERLAY_CHECKSUM)" | head -1) && rsync -t --chmod=F640 $$f $(HOST):$(DEST)/
+	ssh $(HOST) 'ls -l $(DEST)'
+
+# The touch overlay for any BAR build, "Beyond All Reason Touch" (bar-touch.sdz;
+# docs/mobile-game.md, Touch overlay for any build). It needs the host's rapid index and
+# BAR's package (about 1 MB) for the MD5s of the BAR files the overrides replace.
+INDEX ?= ../build/bar-index
+
+$(INDEX):
+	mkdir -p $(INDEX)
+	rsync -a $(HOST):/opt/bar/data/rapid $(HOST):/opt/bar/data/packages $(INDEX)/
+
+overlay-any: $(INDEX)
+	./build-archive --any-build --data $(INDEX)
+
+deploy-overlay-any: $(INDEX)
+	f=$$(./build-archive --any-build --data $(INDEX) | head -1) && rsync -t --chmod=F640 $$f $(HOST):$(DEST)/
 	ssh $(HOST) 'ls -l $(DEST)'
