@@ -699,6 +699,46 @@ final class SpringLobbyBarTests: XCTestCase {
         await l.signOut()
     }
 
+    /// The room's game and map come onto the phone while we are in it: refreshSync sends
+    /// our status again, now synced, and nothing when the bit has not changed.
+    func testRefreshSync() async throws {
+        final class Have: @unchecked Sendable {
+            private let lock = NSLock()
+            private var on = false
+            private var asked: [String] = []
+            var value: Bool { get { lock.lock(); defer { lock.unlock() }; return on }
+                              set { lock.lock(); on = newValue; lock.unlock() } }
+            var questions: [String] { lock.lock(); defer { lock.unlock() }; return asked }
+            func ask(_ q: String) -> Bool { lock.lock(); defer { lock.unlock() }; asked.append(q); return on }
+        }
+        let have = Have()
+        let (f, l) = try fake { o in o.hasContent = { map, game in have.ask("\(game) / \(map)") } }
+        func statuses() -> [BattleStatus] {
+            f.lines().filter { $0.hasPrefix("MYBATTLESTATUS ") }
+                .map { SpringLobby.decode(Int($0.split(separator: " ")[1])!) }
+        }
+        func waitStatuses(_ n: Int) async {
+            for _ in 0..<60 where statuses().count < n { try? await Task.sleep(nanoseconds: 50_000_000) }
+        }
+        await l.refreshSync()
+        _ = try await l.signIn(name: "kestrel", password: "secret")
+        _ = try await l.joinBattle(102, password: nil)
+        await waitStatuses(1)
+        XCTAssertEqual(statuses().map(\.sync), [.unsynced])
+        await l.refreshSync()
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(statuses().count, 1, "nothing changed: nothing sent")
+
+        have.value = true
+        await l.refreshSync()
+        await waitStatuses(2)
+        let sent = statuses()
+        XCTAssertEqual(sent.map(\.sync), [.unsynced, .synced])
+        XCTAssertEqual(sent.last?.allyTeam, sent.first?.allyTeam, "the rest of the status kept")
+        XCTAssertEqual(Set(have.questions), ["Beyond All Reason test-29000-abc / Glacier Pass"])
+        await l.signOut()
+    }
+
     /// Never near Teiserver's 200 commands a minute.
     func testCommandCap() async throws {
         let (f, l) = try fake()

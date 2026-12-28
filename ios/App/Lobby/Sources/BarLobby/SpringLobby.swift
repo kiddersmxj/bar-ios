@@ -1088,7 +1088,7 @@ public actor SpringLobby: LobbyService {
             rooms[id]!.battle.locked = w[2] != "0"
             if rooms[id]!.battle.map != w[4] {
                 rooms[id]!.battle.map = w[4]
-                if id == myBattle { refreshSync() }
+                if id == myBattle { syncChanged() }
             }
             changed(id)
         case "BATTLECLOSED":
@@ -1712,7 +1712,12 @@ public actor SpringLobby: LobbyService {
         send("MYBATTLESTATUS \(Self.encode(myStatus)) \(Self.encode(myColour))")
     }
 
-    private func refreshSync() {
+    /// Sends our battle status again when the sync bit has changed: the room's map or game
+    /// came onto the phone (or went), so the room sees us synced without waiting for the
+    /// next status change.
+    public func refreshSync() async { syncChanged() }
+
+    private func syncChanged() {
         guard let id = myBattle, let b = rooms[id]?.battle else { return }
         let want: BattleStatus.Sync = options.hasContent(b.map, b.game) ? .synced : .unsynced
         if want != myStatus.sync { sendMyStatus() }

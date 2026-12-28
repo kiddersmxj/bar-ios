@@ -453,6 +453,10 @@ public protocol LobbyService: AnyObject, Sendable {
     func invite(_ user: UserID, to target: Invite.Target) async throws
     /// Accepting a battle invite joins the battle; a party invite joins the party.
     func answerInvite(_ id: String, accept: Bool) async throws
+
+    /// Sends our battle status again if the room's game and map are now on the phone (or
+    /// no longer are), so the room's sync mark follows. Not in a room: nothing.
+    func refreshSync() async
 }
 
 public extension LobbyService {
@@ -461,6 +465,8 @@ public extension LobbyService {
     func vote(_ yes: Bool) async throws { throw LobbyError.refused("No vote is running") }
     func rejoinGame() async throws { throw LobbyError.refused("No game to rejoin") }
     var hiddenRooms: Int { get async { 0 } }
+    /// A backend whose sync bit never changes.
+    func refreshSync() async {}
 
     /// A backend without renames: sign out and in again with the new name.
     func rename(to name: String) async throws -> User {
