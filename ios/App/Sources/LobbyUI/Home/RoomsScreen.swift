@@ -31,9 +31,6 @@ struct RoomsScreen: View {
                             Text("BAR does not say who is in other rooms. Join one to see.")
                                 .barText(12, .regular, Bar.grey).fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4).padding(.top, 4)
-                        } else if !model.env.mode.canCreateRooms {
-                            Text("Rooms here are opened by BAR's autohosts. Join one to play.")
-                                .barText(11, .regular, Bar.grey).padding(.top, 10)
                         }
                     }
                     .padding(.top, 8).padding(.bottom, 16)
@@ -240,8 +237,9 @@ struct EmptyRooms: View {
 
 // MARK: Create room
 
-/// Create room (lobby-design.md, Flows): a name and who may join. On our server it takes
-/// a free autohost and claims it with !boss.
+/// Create room (lobby-design.md, Flows): a name and who may join. It takes a free
+/// autohost and claims it with !boss. On BAR's server only that: its rooms keep their
+/// titles and take no password from the phone.
 struct CreateRoomSheet: View {
     var model: HomeModel
     @Binding var shown: Bool
@@ -253,14 +251,21 @@ struct CreateRoomSheet: View {
         BarSheet("Create room", onCancel: { shown = false }) {
             Text("Takes a free autohost on \(model.env.serverName) and makes you its boss.")
                 .barText(11, .regular, Bar.grey).fixedSize(horizontal: false, vertical: true)
-            Text("Name").barText(11, .regular, Bar.grey).padding(.top, 4)
-            BarEditBox(defaultTitle, text: $title)
-            HStack(spacing: 4) {
-                accessButton("Anyone", on: !usePassword) { usePassword = false }
-                accessButton("Password", on: usePassword) { usePassword = true }
+            if model.env.mode.canNameRooms {
+                Text("Name").barText(11, .regular, Bar.grey).padding(.top, 4)
+                BarEditBox(defaultTitle, text: $title)
             }
-            .padding(.top, 4)
-            if usePassword { BarEditBox("Password", text: $password) }
+            if model.env.mode.canSetRoomPassword {
+                HStack(spacing: 4) {
+                    accessButton("Anyone", on: !usePassword) { usePassword = false }
+                    accessButton("Password", on: usePassword) { usePassword = true }
+                }
+                .padding(.top, 4)
+                if usePassword { BarEditBox("Password", text: $password) }
+            } else {
+                Text("The room keeps its autohost's title and is open to anyone. Set the map, teams and options inside.")
+                    .barText(11, .regular, Bar.grey).fixedSize(horizontal: false, vertical: true).padding(.top, 2)
+            }
             BarButton("Create", kind: .positive, size: 14, height: Bar.primaryTouch) {
                 let t = title.trimmingCharacters(in: .whitespaces)
                 let access: HomeModel.RoomAccess = usePassword && !password.isEmpty ? .password(password) : .open

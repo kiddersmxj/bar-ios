@@ -217,11 +217,12 @@ final class HomeModel {
 
     enum RoomAccess: Hashable { case open, password(String) }
 
-    /// Create room (lobby-design.md, Flows, Custom room): on our server the lobby takes
-    /// an empty autohost room, makes us its boss and sets the password (hostBattle). Not
-    /// offered on BAR's official server.
+    /// Create room (lobby-design.md, Flows, Custom room): the lobby takes an empty
+    /// autohost room and makes us its boss (hostBattle); on our server it also sets the
+    /// password. On BAR's official server the room keeps its title and has no password.
     func createRoom(title: String, access: RoomAccess) async {
         guard env.mode.canCreateRooms else { error = "Rooms are created by BAR's autohosts here. Join one."; return }
+        if case .password = access, !env.mode.canSetRoomPassword { error = "BAR's rooms take no password from the phone"; return }
         await run("Creating \(title)") {
             let pw: String? = { if case .password(let p) = access { return p }; return nil }()
             let b = try await self.env.service.hostBattle(title: title, password: pw)

@@ -2,12 +2,16 @@ import BarLobby
 import Foundation
 
 /// Which lobby the app is on. Only changes what the screens allow (lobby-design.md,
-/// How it maps onto a backend): on our server a player can claim an autohost and run
-/// quick games; on BAR's official server a phone only joins rooms.
+/// How it maps onto a backend): on both a player can claim an empty autohost room; on our
+/// own server also with a password, and quick games.
 enum LobbyServerMode: String, Sendable {
     case own, official
 
-    var canCreateRooms: Bool { self == .own }
+    var canCreateRooms: Bool { true }
+    /// SPADS on BAR takes no room password from a client (hostSpadsRoom refuses one).
+    var canSetRoomPassword: Bool { self == .own }
+    /// BAR's autohost rooms keep their own titles: the sheet asks for no name.
+    var canNameRooms: Bool { self == .own }
     var canQuickPlay: Bool { self == .own }
     /// The rooms list starts on "fits a phone" where most rooms would not.
     var defaultFitsPhone: Bool { self == .official }

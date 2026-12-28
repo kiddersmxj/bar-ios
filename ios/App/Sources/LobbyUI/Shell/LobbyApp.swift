@@ -216,7 +216,8 @@ final class LobbyApp {
     /// Test hook, as the Simulator takes no taps: `-BarTestSteps "5:room-2,25:ready"` runs
     /// each action that many seconds after `-BarTestEpoch` (Unix seconds; default now),
     /// so two Simulators act on one clock. Actions are the bar://test ones, plus
-    /// `room-<id>` (join) and `tab-<name>` (a tab, as tapping it).
+    /// `room-<id>` (join), `tab-<name>` (a tab, as tapping it), `create` (the Create room
+    /// sheet) and `create-go` (its Create button).
     private func runTestSteps() {
         guard let steps = UserDefaults.standard.string(forKey: "BarTestSteps") else { return }
         let epoch = UserDefaults.standard.double(forKey: "BarTestEpoch")
@@ -231,6 +232,12 @@ final class LobbyApp {
                 AppLog.write("test step \(a)")
                 if a == "skirmish" { self?.open(.skirmish); return }
                 if a == "skirmish-start" { self?.skirmish.start(); return }
+                if a == "create" { self?.home.showCreate = true; return }
+                if a == "create-go", let home = self?.home {
+                    home.showCreate = false
+                    await home.createRoom(title: "\(home.me?.name ?? "My")'s room", access: .open)
+                    return
+                }
                 if a.hasPrefix("room-"), let id = Int(a.dropFirst(5)) { self?.handle(.room(id)) }
                 else if a.hasPrefix("tab-"), let t = LobbyTab.allCases.first(where: { $0.rawValue.lowercased() == a.dropFirst(4) }) {
                     self?.handle(.tab(t))
