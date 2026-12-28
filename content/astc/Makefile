@@ -34,7 +34,7 @@ textures:
 
 # The manifest lists every archive in games/, so phones fetch it on next launch.
 deploy: textures
-	ssh $(HOST) 'f=$$(python3 -I $(WORK)/repo/content/astc/build-textures | head -1) && cp $$f $(DEST)/ && chmod 640 $(DEST)/$$(basename $$f) && ls -l $(DEST)'
+	ssh $(HOST) 'f=$$(python3 -I $(WORK)/repo/content/astc/build-textures | head -1) && b=$$(basename $$f) && cp $$f $(DEST)/.$$b.tmp && chmod 640 $(DEST)/.$$b.tmp && mv $(DEST)/.$$b.tmp $(DEST)/$$b && ls -l $(DEST)'
 
 # The texture overlay for any BAR build, "Beyond All Reason ASTC" (bar-astc.sdz): every
 # texture keyed by the MD5 of the DXT file it was made from. Same cache as above.
@@ -44,7 +44,7 @@ textures-any:
 	ssh $(HOST) 'cd $(WORK) && $(SLOT) astc-textures -- python3 -I repo/content/astc/build-textures --any-build'
 
 deploy-any: textures-any
-	ssh $(HOST) 'f=$$(python3 -I $(WORK)/repo/content/astc/build-textures --any-build | head -1) && cp $$f $(DEST)/ && chmod 640 $(DEST)/$$(basename $$f) && ls -l $(DEST)'
+	ssh $(HOST) 'f=$$(python3 -I $(WORK)/repo/content/astc/build-textures --any-build | head -1) && b=$$(basename $$f) && cp $$f $(DEST)/.$$b.tmp && chmod 640 $(DEST)/.$$b.tmp && mv $(DEST)/.$$b.tmp $(DEST)/$$b && ls -l $(DEST)'
 
 # Map overlays: <map>_astc.sdz in $(WORK)/out, from the maps in $(DEST)/../maps.
 maps:
