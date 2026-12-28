@@ -1,0 +1,201 @@
+diff --git a/rts/Game/PreGame.cpp b/rts/Game/PreGame.cpp
+index fdc7b9f..49202ae 100644
+--- a/rts/Game/PreGame.cpp
++++ b/rts/Game/PreGame.cpp
+@@ -68,7 +68,7 @@
+ 
+ CONFIG(bool, DemoFromDemo).defaultValue(false).description("Enable recording a demo while playing back a demo.");
+ CONFIG(bool, LoadBadSaves).defaultValue(false);
+-CONFIG(std::string, ArchiveOverlays).defaultValue("").description("Unsynced archive overlays (BAR Mobile cross-play), a space separated list of tags. For each tag and each archive the game and the map load, an archive named \"<name> <tag>\", when present, serves its DDS files in place of the same paths and, on the game, its LuaUI, LuaIntro and cursor files as if the game held them. Overlays are mounted after the join checksums and are never part of them. Empty turns overlays off; phones use \"ASTC Touch\".");
++CONFIG(std::string, ArchiveOverlays).defaultValue("").description("Unsynced archive overlays (BAR Mobile cross-play), a space separated list of tags. For each tag and each archive the game and the map load, an archive named \"<name> <tag>\", when present, serves its DDS files in place of the same paths and, on the game, its LuaUI, LuaIntro and cursor files as if the game held them. Without one for this build, an archive named after the archive without its version (\"Beyond All Reason <tag>\") is used, and it replaces a file only with a copy kept for that file's MD5. Overlays are mounted after the join checksums and are never part of them. Empty turns overlays off; phones use \"ASTC Touch\".");
+ 
+ static char mapChecksumMsgBuf[1024] = {0};
+ static char modChecksumMsgBuf[1024] = {0};
+@@ -285,6 +285,22 @@ void CPreGame::AddModArchivesToVFS(const CGameSetup* setup)
+ // Each overlay names its base archive by name ("<base> <tag>") and, when its
+ // modinfo.lua has overlayChecksum, by the base's own checksum too, so an overlay
+ // made for another build of a map or game is left off.
++// Without one for this build, an any-build overlay named after the base without its
++// version ("Beyond All Reason <tag>" for "Beyond All Reason test-32368-452d1d6")
++// is used instead; it replaces a base file only where it holds a copy keyed by
++// that file's MD5 (CVFSHandler::AddOverlayArchive).
++static std::string AnyBuildName(const std::string& baseName)
++{
++	const std::string version = archiveScanner->GetArchiveData(baseName).GetVersion();
++
++	if (version.empty() || baseName.size() <= (version.size() + 1))
++		return "";
++	if (baseName.compare(baseName.size() - version.size() - 1, std::string::npos, " " + version) != 0)
++		return "";
++
++	return (baseName.substr(0, baseName.size() - version.size() - 1));
++}
++
+ static void AddArchiveOverlays(const CGameSetup* setup)
+ {
+ #ifndef HEADLESS
+@@ -311,7 +327,15 @@ static void AddArchiveOverlays(const CGameSetup* setup)
+ 
+ 	for (const std::string& root: {setup->mapName, setup->modName}) {
+ 		for (const std::string& baseName: archiveScanner->GetAllArchivesUsedBy(root)) {
+-			const std::string overlayName = baseName + " " + tag;
++			// made for this build first, then one for any build of it
++			const std::string anyName = AnyBuildName(baseName);
++
++			for (const std::string& overlayName: {baseName + " " + tag, anyName.empty()? std::string(): anyName + " " + tag}) {
++			const bool anyBuild = (overlayName != baseName + " " + tag);
++
++			if (overlayName.empty())
++				continue;
++
+ 			const std::string overlayFile = archiveScanner->ArchiveFromName(overlayName);
+ 
+ 			if (overlayFile == overlayName)
+@@ -334,7 +358,9 @@ static void AddArchiveOverlays(const CGameSetup* setup)
+ 			}
+ 
+ 			// UI files only from an overlay on the game itself (plain BAR), never on a dependency
+-			vfsHandler->AddOverlayArchive(overlayName, baseName, baseName == setup->modName);
++			vfsHandler->AddOverlayArchive(overlayName, baseName, baseName == setup->modName, anyBuild);
++			break;
++			}
+ 		}
+ 	}
+ 	}
+diff --git a/rts/System/FileSystem/Archives/IArchive.h b/rts/System/FileSystem/Archives/IArchive.h
+index eaff436..973ee5c 100644
+--- a/rts/System/FileSystem/Archives/IArchive.h
++++ b/rts/System/FileSystem/Archives/IArchive.h
+@@ -138,6 +138,10 @@ public:
+ 	 * Fetches the (SHA512) hash of a file by its ID.
+ 	 */
+ 	virtual bool CalcHash(uint32_t fid, sha512::raw_digest& hash, std::vector<std::uint8_t>& fb);
++	/**
++	 * Serves file fid under a second path as well (archive overlays, CVFSHandler).
++	 */
++	void AddAlias(const std::string& normalizedFilePath, uint32_t fid) { lcNameIndex[normalizedFilePath] = fid; }
+ protected:
+ 	static uint32_t GetSpinningDiskParallelAccessNum();
+ 	auto AcquireSemaphoreScoped() const { // fake const
+diff --git a/rts/System/FileSystem/VFSHandler.cpp b/rts/System/FileSystem/VFSHandler.cpp
+index ea6713f..21a3407 100644
+--- a/rts/System/FileSystem/VFSHandler.cpp
++++ b/rts/System/FileSystem/VFSHandler.cpp
+@@ -408,7 +408,24 @@ void CVFSHandler::SwapArchiveSections(Section src, Section dst)
+ 
+ 
+ 
+-int CVFSHandler::AddOverlayArchive(const std::string& overlayName, const std::string& baseName, bool withUI)
++// The MD5 of a file's contents, from its pool name ("xx/<30 hex>.gz") when the
++// archive is a rapid package; empty for any other kind of archive.
++static std::string PoolFileMD5(const IArchive* ar, unsigned fid)
++{
++	const std::string pool = ar->FileInfo(fid).specialFileName;
++
++	if (pool.size() != 36 || pool[2] != '/' || pool.compare(33, 3, ".gz") != 0)
++		return "";
++
++	const std::string md5 = pool.substr(0, 2) + pool.substr(3, 30);
++
++	if (md5.find_first_not_of("0123456789abcdef") != std::string::npos)
++		return "";
++
++	return md5;
++}
++
++int CVFSHandler::AddOverlayArchive(const std::string& overlayName, const std::string& baseName, bool withUI, bool anyBuild)
+ {
+ 	std::lock_guard<decltype(vfsMutex)> lck(vfsMutex);
+ 
+@@ -443,11 +460,62 @@ int CVFSHandler::AddOverlayArchive(const std::string& overlayName, const std::st
+ 	int added = 0;
+ 	int extras = 0;
+ 	int kept = 0;
++	int otherBuilds = 0;
+ 
+ 	std::vector<FileEntry> newEntries;
+ 
+ 	for (unsigned fid = 0; fid != ar->NumFiles(); ++fid) {
+-		const std::string name = StringToLower(ar->FileName(fid));
++		std::string name = StringToLower(ar->FileName(fid));
++
++		// An any-build overlay holds its replacements as md5/<MD5>/<path>: the copy
++		// serves <path> only while the base still serves the file with that MD5,
++		// so an edited copy of a file never hides another build's version of it.
++		// Its other files are only ever added, never put in place of a file.
++		if (anyBuild) {
++			const bool keyed = (name.size() > 37 && name.compare(0, 4, "md5/") == 0 && name[36] == '/');
++
++			if (keyed) {
++				const std::string want = name.substr(4, 32);
++				name = name.substr(37);
++
++				const auto iter = std::lower_bound(vect.begin(), vect.end(), FileEntry{name, FileData{}}, pred);
++				const bool isUI = (withUI && section == Section::Mod && (name.rfind("luaui/", 0) == 0 || name.rfind("luaintro/", 0) == 0 || name.rfind("anims/", 0) == 0));
++
++				if (!isUI && FileSystem::GetExtensionLowerCase(name) != "dds")
++					continue;
++				if (iter == vect.end() || iter->first != name)
++					continue;
++				// another build's copy of a path this overlay already serves counts as such
++				if (iter->second.ar == ar) {
++					otherBuilds++;
++					continue;
++				}
++				if (iter->second.ar != base) {
++					kept++;
++					continue;
++				}
++
++				const unsigned baseFid = base->FindFile(name);
++
++				if (!base->IsFileId(baseFid) || PoolFileMD5(base, baseFid) != want) {
++					otherBuilds++;
++					continue;
++				}
++
++				// the VFS asks for the file by <path>
++				ar->AddAlias(name, fid);
++				iter->second = FileData{ar, static_cast<int>(ar->FileSize(fid))};
++				replaced++;
++				continue;
++			}
++
++			const auto iter = std::lower_bound(vect.begin(), vect.end(), FileEntry{name, FileData{}}, pred);
++
++			if (iter != vect.end() && iter->first == name) {
++				kept++;
++				continue;
++			}
++		}
+ 
+ 		// LuaUI, LuaIntro and cursors run unsynced only. In an overlay on the game they
+ 		// replace or add files as if the game archive held them, so the game's widget
+@@ -501,7 +569,7 @@ int CVFSHandler::AddOverlayArchive(const std::string& overlayName, const std::st
+ 		overlays.push_back(ar);
+ 	}
+ 
+-	LOG_L(L_INFO, "[%s::%s] overlay \"%s\" on \"%s\" (section %d): %d replaced, %d added, %d extra, %d left to other archives", vfsName, __func__, overlayName.c_str(), baseName.c_str(), section, replaced, added, extras, kept);
++	LOG_L(L_INFO, "[%s::%s] overlay \"%s\" on \"%s\" (section %d): %d replaced, %d added, %d extra, %d left to other archives, %d for other builds", vfsName, __func__, overlayName.c_str(), baseName.c_str(), section, replaced, added, extras, kept, otherBuilds);
+ 	return (replaced + added);
+ }
+ 
+diff --git a/rts/System/FileSystem/VFSHandler.h b/rts/System/FileSystem/VFSHandler.h
+index e951cce..05a78af 100644
+--- a/rts/System/FileSystem/VFSHandler.h
++++ b/rts/System/FileSystem/VFSHandler.h
+@@ -171,9 +171,13 @@ public:
+ 	 *   file the simulation reads.
+ 	 * Overlays are not in any section's archive list, so they are never hashed and
+ 	 * never part of a checksum.
++	 * - With anyBuild (one overlay for every build of baseName), a file stored as
++	 *   md5/<MD5>/<path> replaces <path> only while baseName serves it with that
++	 *   MD5 (rapid packages only: the MD5 is the pool file's name); the overlay's
++	 *   other files are only added where no archive serves the path.
+ 	 * @return the number of files replaced or added
+ 	 */
+-	int AddOverlayArchive(const std::string& overlayName, const std::string& baseName, bool withUI);
++	int AddOverlayArchive(const std::string& overlayName, const std::string& baseName, bool withUI, bool anyBuild = false);
+ 	/// an overlay file that has no counterpart in its base archive
+ 	bool LoadOverlayExtra(const std::string& filePath, std::vector<std::uint8_t>& buffer);
+ 
