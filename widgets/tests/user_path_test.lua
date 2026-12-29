@@ -227,8 +227,16 @@ function widget:Update(dt)
 		check("a finger tap on an enemy attacks it", q[1] and q[1].id == CMD.ATTACK,
 			q[1] and ("first order " .. q[1].id) or "no orders")
 		shot("attack")
+		-- Quality Governor without widget switching: three steps down, logged by it
+		Spring.SendCommands("qgov down")
 		step, t = 15, 0
 	elseif step == 15 and t > 1 then
+		Spring.SendCommands("qgov down")
+		step, t = 16, 0
+	elseif step == 16 and t > 1 then
+		Spring.SendCommands("qgov down")
+		step, t = 17, 0
+	elseif step == 17 and t > 1 then
 		log("result %d pass %d fail", results.pass, results.fail)
 		Spring.SendCommands("quitforce")
 		step = 99

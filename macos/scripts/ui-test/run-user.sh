@@ -79,8 +79,8 @@ grep -a -E "$TAGS" "$DIR/infolog.txt" 2>/dev/null | sed -E 's/^\[t=[^]]*\]//'
 grep -a -E 'barwidgets\.lua|Blocked loading|Failed to load|Ignoring user copy|can only use their own|outside the (read|write) paths|not allowed|refus' \
 	"$DIR/infolog.txt" 2>/dev/null | sed -E 's/^\[t=[^]]*\]//' | sort | uniq -c | sed 's/^/refused? /'
 # our widgets' own load lines
-grep -a -E '(Touch Input|Touch Camera|Touch Layout|Mobile [A-Za-z]+|Phone Widget Set|Quality Governor):' "$DIR/infolog.txt" 2>/dev/null \
-	| sed -E 's/^\[t=[^]]*\]//' | sort | uniq -c | sort -rn | head -20 | sed 's/^/widget: /'
+grep -a -E '(Touch Input|Touch Camera|Touch Layout|Mobile [A-Za-z]+|Phone Widget Set|Quality [Gg]overnor):|Not loading widget|Switched .* back on|not available to user widgets' "$DIR/infolog.txt" 2>/dev/null \
+	| sed -E 's/^\[t=[^]]*\]//' | sort | uniq -c | sort -rn | head -40 | sed "s/^/widget: /"
 PASS=$(grep -a -c -E "$TAGS PASS" "$DIR/infolog.txt" 2>/dev/null)
 FAIL=$(grep -a -c -E "$TAGS FAIL" "$DIR/infolog.txt" 2>/dev/null)
 ERRS=$(grep -a -c -E 'Error in|\[LuaUI\].*[Ee]rror' "$DIR/infolog.txt" 2>/dev/null)
