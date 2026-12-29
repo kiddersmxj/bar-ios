@@ -37,6 +37,14 @@
 -- Map input comes from WG.touchGestures when it is there (arm with a ghost or circle
 -- spec); otherwise from WG.mobileBuild.touch(phase, x, y), which tests call directly,
 -- and from mouse input.
+--
+-- Two paths (docs/touch-controls.md, Touch as BAR user widgets). As a game widget (the
+-- Touch overlay on our server) the cursor is moved with debug.emulateMouseMove. As a BAR
+-- user widget, or with TouchDirect 1, nothing is emulated: Spring.WarpMouse keeps the
+-- cursor on the ghost for BAR's previews, a mouse press (the engine's touch to mouse on
+-- BAR's interface) drops the previewed build first so the engine never places it, and a
+-- building armed in the engine by anything else is taken over by the ghost and ordered
+-- here. Placing is GiveOrderToUnitArray with -defID at a Pos2BuildPos point either way.
 
 local widget = widget ---@type Widget
 
@@ -49,6 +57,7 @@ function widget:GetInfo()
 		license = "GNU GPL, v2 or later",
 		layer = -1999997,
 		enabled = true,
+		control = true, -- gives build orders: BAR skips it where unit control widgets are off
 		-- BAR's desktop build menu: this widget is its phone form. A factory's grid is
 		-- mobile_orders'. BAR turns it back on if this widget is switched off.
 		replaces = { "Grid menu" },
@@ -77,6 +86,10 @@ local spGetCmdDescIndex = Spring.GetCmdDescIndex
 local spGetMouseState = Spring.GetMouseState
 -- a game widget's debug table has it (a user widget's does not)
 local emulateMouseMove = debug and debug.emulateMouseMove
+local spWarpMouse = Spring.WarpMouse
+-- the direct path: a BAR user widget (no input emulation), or forced for tests
+local direct = Spring.GetConfigInt("TouchDirect", 0) == 1 or not emulateMouseMove
+local moveCursor = direct and spWarpMouse or emulateMouseMove
 
 local PAD = 4 -- points, inside the panel
 local HOLD_TIME = 0.30 -- s still before a drag lays a row
@@ -166,6 +179,7 @@ local block -- { points = {...}, x0, z0, x1, z1 } a parked block from a two fing
 local circle -- { x, y, z, r } while an area extractor circle is dragged
 local first = false -- next placement goes to the front of the queue (More, "First")
 local gestureHandle
+local previewDefID -- the build armed in the engine for BAR's previews (syncPreview), or nil
 
 local panel -- { x0, y0, x1, y1 }
 local rects = {}
@@ -1645,6 +1659,14 @@ end
 
 local mouseOwned = false
 function widget:MousePress(x, y, button)
+	-- direct path: a real press is the engine's touch to mouse on BAR's interface (the
+	-- minimap); the previewed build goes before the engine sees the press
+	if direct and previewDefID then
+		local _, active = spGetActiveCommand()
+		if active == -previewDefID then
+			spSetActiveCommand(nil)
+		end
+	end
 	if gestures() or not armedDefID or ui.isAbove(x, y) then
 		return false
 	end
@@ -1703,14 +1725,20 @@ end
 -- never reach the engine while the ghost's gesture is armed, and Touch Input drops the
 -- preview before it sends a finger on BAR's interface (the minimap) as a click, so the
 -- engine never places anything itself. Not before the game starts: BAR's pregame build
--- widget then takes clicks.
-local previewDefID -- the build armed in the engine for BAR's previews, or nil
+-- widget then takes clicks. On the direct path the engine sends such a finger as a mouse
+-- press itself, so MousePress below drops the preview and it stays off while a button
+-- is down.
+local function mouseDown()
+	local _, _, l, m, r = spGetMouseState()
+	return l or m or r
+end
 
 local function syncPreview()
 	local g = ghost
 	local tg = WG.touchGestures
 	local want = armedDefID and not areaMex and g and not plan and not block and not pregameBuild()
-		and not (tg and tg.uiHeld and tg.uiHeld()) and emulateMouseMove and armedDefID or nil
+		and not (tg and tg.uiHeld and tg.uiHeld()) and not (direct and mouseDown()) and moveCursor
+		and armedDefID or nil
 	local _, active = spGetActiveCommand()
 	if want and active ~= -want then
 		local idx = spGetCmdDescIndex(-want)
@@ -1725,7 +1753,7 @@ local function syncPreview()
 		sx, sy = math.floor(sx + 0.5), math.floor(sy + 0.5)
 		local mx, my = spGetMouseState()
 		if mx ~= sx or my ~= sy then
-			emulateMouseMove(sx, sy)
+			moveCursor(sx, sy)
 		end
 	elseif previewDefID then
 		if active == -previewDefID then
@@ -1735,11 +1763,27 @@ local function syncPreview()
 	end
 end
 
+-- direct path: a building armed in the engine (BAR's interface, a key) and not by us is
+-- placed with the ghost and our own order instead of an engine click; it becomes the
+-- previewed build, so syncPreview keeps it off until a ghost is shown
+local function adoptEngineBuild()
+	if not direct or armedDefID or previewDefID or pregameBuild() then
+		return
+	end
+	local _, active = spGetActiveCommand()
+	if active and active < 0 and UnitDefs[-active] and #buildersFor(-active) > 0 then
+		arm(-active)
+		previewDefID = -active
+		syncPreview()
+	end
+end
+
 local nextRefresh = 0
 function widget:Update()
 	local t = now()
 	syncHud()
 	syncPreview()
+	adoptEngineBuild()
 	if touch and not touch.moved and not touch.held and t - touch.t0 >= HOLD_TIME then
 		touchInput("hold")
 	end
@@ -1778,6 +1822,10 @@ function widget:Initialize()
 		-- the build armed in the engine only so BAR draws its previews at the ghost
 		previewing = function()
 			return previewDefID
+		end,
+		-- true on the direct path (user widget, no input emulation)
+		direct = function()
+			return direct
 		end,
 		-- fallback finger input on the map: phase is "down", "move", "hold", "up" or "cancel"
 		touch = touchInput,

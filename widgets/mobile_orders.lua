@@ -31,6 +31,11 @@
 -- it; holding flips it only while held. Orders this widget gives carry shift when it
 -- is green; an order the engine gives from a tap on the ground (the context order)
 -- is reissued with shift; with an order armed in the engine shift is held.
+--
+-- As a BAR user widget, or with TouchDirect 1, shift is never emulated (the sandbox has
+-- no debug.emulateKeyPress): every order this widget gives carries shift in its options,
+-- and one the engine gives for an order armed there is reissued with shift, as the
+-- context order is (docs/touch-controls.md, Touch as BAR user widgets).
 
 local widget = widget ---@type Widget
 
@@ -43,6 +48,7 @@ function widget:GetInfo()
 		license = "GNU GPL, v2 or later",
 		layer = -1999998,
 		enabled = true,
+		control = true, -- gives orders: BAR skips it where unit control widgets are off
 		replaces = { "Touch Commands", "Order menu" },
 	}
 end
@@ -68,6 +74,8 @@ local spDiffTimers = Spring.DiffTimers
 local emulateKeyPress = debug.emulateKeyPress
 local emulateKeyRelease = debug.emulateKeyRelease
 local KEY_LSHIFT = 304 -- SDL 1.2 keysym; KEYSYMS is not a global for BAR widgets
+-- the direct path: a BAR user widget (no input emulation), or forced for tests
+local direct = Spring.GetConfigInt("TouchDirect", 0) == 1 or not (emulateKeyPress and emulateKeyRelease)
 
 local HOLD_LONG = 1.1 -- s on a factory cell for +20
 
@@ -255,7 +263,7 @@ local function engineArmed()
 end
 
 local function setShift(on)
-	if not (emulateKeyPress and emulateKeyRelease) or on == queue.shift then
+	if direct or on == queue.shift then
 		return
 	end
 	if on then
@@ -1312,6 +1320,8 @@ function widget:Initialize()
 			applyShift()
 		end,
 		reset = queueReset,
+		-- true on the direct path: shift goes in each order's options, never as a key
+		direct = function() return direct end,
 		-- "First" from More: the next order or placement goes to the front of the queue
 		first = function() return arm.first end,
 		clearFirst = function() arm.first = false end,
