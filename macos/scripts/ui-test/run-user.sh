@@ -47,6 +47,10 @@ DIR=$RUNS/$NAME
 rm -rf "$DIR"
 mkdir -p "$DIR/LuaUI/Widgets" "$DIR/LuaUI/Include"
 for d in maps packages pool rapid; do ln -s "$DATA/$d" "$DIR/$d"; done
+# the engine's archive cache kept across runs: a new BAR build is hashed once (minutes for
+# 19000 files), not at every fresh write dir
+mkdir -p "$RUNS/cache"
+ln -s "$RUNS/cache" "$DIR/cache"
 cp "$HERE"/widgets/*.lua "$DIR/LuaUI/Widgets/"
 rm -f "$DIR/LuaUI/Widgets/perf_bench.lua"
 cp "$HERE"/include/*.lua "$DIR/LuaUI/Include/"
