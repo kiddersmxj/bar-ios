@@ -217,7 +217,7 @@ final class LobbyApp {
     /// each action that many seconds after `-BarTestEpoch` (Unix seconds; default now),
     /// so two Simulators act on one clock. Actions are the bar://test ones, plus
     /// `room-<id>` (join), `tab-<name>` (a tab, as tapping it), `create` (the Create room
-    /// sheet) and `create-go` (its Create button).
+    /// sheet), `create-go` (its Create button) and `fits-phone` (the Fits a phone chip).
     private func runTestSteps() {
         guard let steps = UserDefaults.standard.string(forKey: "BarTestSteps") else { return }
         let epoch = UserDefaults.standard.double(forKey: "BarTestEpoch")
@@ -233,6 +233,7 @@ final class LobbyApp {
                 if a == "skirmish" { self?.open(.skirmish); return }
                 if a == "skirmish-start" { self?.skirmish.start(); return }
                 if a == "create" { self?.home.showCreate = true; return }
+                if a == "fits-phone" { self?.home.filter.fitsPhone.toggle(); return }
                 if a == "create-go", let home = self?.home {
                     home.showCreate = false
                     await home.createRoom(title: "\(home.me?.name ?? "My")'s room", access: .open)

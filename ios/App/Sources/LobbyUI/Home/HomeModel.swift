@@ -191,7 +191,8 @@ final class HomeModel {
     }
 
     var filteredRooms: [Room] {
-        filter.sorted(rooms.filter { filter.matches($0, phoneMaps: phoneMaps) })
+        let maps = phoneMaps
+        return filter.sorted(rooms.filter { filter.matches($0, fits: { self.fitsPhone($0, phoneMaps: maps) }) })
     }
     /// Home's short list: open rooms first, at most three.
     var homeRooms: [Room] { Array(RoomFilter().sorted(rooms).prefix(3)) }
@@ -200,6 +201,12 @@ final class HomeModel {
     func paceWarning(_ r: Room) -> String? {
         // BAR's lobby sends no unit cap for other rooms: not knowing it is no reason to warn.
         Pace.warning(for: r, tier: env.tier, map: map(named: r.summary.map), capUnknownIsDefault: env.mode != .official)
+    }
+
+    /// The "Fits a phone" chip: no `paceWarning` and a room the phone can go into.
+    func fitsPhone(_ r: Room, phoneMaps: Set<String>?) -> Bool {
+        Pace.fitsPhone(r, tier: env.tier, map: map(named: r.summary.map), official: env.mode == .official,
+                       phoneMaps: phoneMaps)
     }
 
     // MARK: Actions

@@ -107,7 +107,7 @@ struct RoomFilter: Sendable, Hashable {
     var hideLocked = false
     var hideRunning = false
     var friendsFirst = true
-    /// Unranked, at most 4 v 4, a map the phone can hold, unit cap 1000 or less.
+    /// Rooms with no pace warning that the phone can go into (`Pace.fitsPhone`).
     var fitsPhone = false
 
     var activeCount: Int {
@@ -115,9 +115,8 @@ struct RoomFilter: Sendable, Hashable {
             + (hideLocked ? 1 : 0) + (hideRunning ? 1 : 0) + (fitsPhone ? 1 : 0)
     }
 
-    /// `maps` answers whether the phone can hold a map (maps.json `mobile`); nil when the
-    /// game data is not loaded, which lets every map through.
-    func matches(_ r: Room, phoneMaps: Set<String>?) -> Bool {
+    /// `fits` is the "Fits a phone" rule, the same one as the row's warning (`Pace.fitsPhone`).
+    func matches(_ r: Room, fits: (Room) -> Bool) -> Bool {
         let s = r.summary
         if !sizes.isEmpty, !sizes.contains(where: { $0.matches(s.maxPlayers) }) { return false }
         if let map, s.map != map { return false }
@@ -134,11 +133,7 @@ struct RoomFilter: Sendable, Hashable {
         if !kinds.isEmpty, !kinds.contains(r.kind) { return false }
         if hideLocked, s.locked || s.passworded { return false }
         if hideRunning, s.inGame { return false }
-        if fitsPhone {
-            if r.extras.ranked || s.maxPlayers > 8 { return false }
-            if let cap = r.extras.unitCap, cap > 1000 { return false }
-            if let phoneMaps, !phoneMaps.contains(s.map) { return false }
-        }
+        if fitsPhone, !fits(r) { return false }
         return true
     }
 
