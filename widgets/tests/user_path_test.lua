@@ -237,6 +237,25 @@ function widget:Update(dt)
 		Spring.SendCommands("qgov down")
 		step, t = 17, 0
 	elseif step == 17 and t > 1 then
+		-- BAR's settings window: Mobile Panels claims the view, so a finger outside the
+		-- window reaches BAR as a click and closes it
+		if WG.options and WG.options.toggle then
+			WG.options.toggle(true)
+		end
+		step, t = 18, 0
+	elseif step == 18 and t > 1.5 then
+		local open = WG.options and WG.options.isvisible and WG.options.isvisible()
+		check("BAR's settings window opens", open == true)
+		check("Mobile Panels claims it", WG.mobilePanels and WG.mobilePanels.windowAt() == "settings",
+			WG.mobilePanels and tostring(WG.mobilePanels.windowAt()) or "no WG.mobilePanels")
+		shot("settings")
+		tap(vsx * 0.22, vsy * 0.5) -- left of the window, right of the HUD rail
+		step, t = 19, 0
+	elseif step == 19 and t > 1.5 then
+		local open = WG.options and WG.options.isvisible and WG.options.isvisible()
+		check("a finger outside BAR's settings window closes it (engine click)", open == false)
+		step, t = 20, 0
+	elseif step == 20 and t > 1 then
 		log("result %d pass %d fail", results.pass, results.fail)
 		Spring.SendCommands("quitforce")
 		step = 99
