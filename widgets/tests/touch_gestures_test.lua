@@ -964,6 +964,25 @@ do -- a finger on BAR's interface is left to the engine
 	check("and keeps the selection", table.concat(w.selected, ","), "1")
 end
 
+do -- a finger on the map folds the open player list (no mouse press reaches Mobile HUD)
+	local w = world()
+	local open, folds = true, 0
+	w.WG.mobileHud = {
+		playersOpen = function() return open end,
+		setPlayers = function(on) open = on; folds = folds + 1 end,
+		onPlayerList = function(x, y) return x > 900 end,
+	}
+	play(w, tap(950, 300))
+	check("a finger on the player list keeps it open", open, true)
+	play(w, tap(600, 100))
+	check("a finger on the map folds the player list", open, false)
+	play(w, tap(600, 100))
+	check("folded once, not again while folded", folds, 1)
+	open = true
+	play(w, tap(20, 20))
+	check("a finger on BAR's interface leaves it to the engine", open, true)
+end
+
 do -- a finger the engine gave to the mouse (BAR's interface) is left alone
 	local w = world()
 	w.selected = { 1 }

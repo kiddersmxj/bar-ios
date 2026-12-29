@@ -587,6 +587,14 @@ local function classify(x, y)
 		-- only for Mobile Build's previews must not take the click
 		uiHeld = true
 		dropPreview()
+	elseif direct and mode ~= "buttons" then
+		-- a finger on the map folds the player list, as a press there does through
+		-- Mobile HUD's MousePress; on this path the map gets no mouse press
+		local hud = WG.mobileHud
+		if hud and hud.playersOpen and hud.playersOpen() and hud.setPlayers
+			and not (hud.onPlayerList and hud.onPlayerList(x, y)) then
+			hud.setPlayers(false)
+		end
 	end
 	return (direct and DIRECT_PROFILES[mode]) or PROFILES[mode]
 end
