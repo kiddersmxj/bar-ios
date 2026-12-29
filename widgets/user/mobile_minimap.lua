@@ -148,6 +148,7 @@ function widget:Initialize()
 	end
 
 	WG.minimap = {
+		owner = "Mobile Minimap",
 		getHeight = function()
 			return usedHeight
 		end,

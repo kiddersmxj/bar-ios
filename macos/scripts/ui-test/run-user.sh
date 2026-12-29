@@ -1,0 +1,84 @@
+#!/bin/bash
+# Runs one live test widget on plain BAR with the touch widgets as user widgets: no Touch
+# overlay, no BAR Mobile archive. The user widget path of docs/touch-controls.md, Touch as
+# BAR user widgets.
+#
+#   run-user.sh NAME TEST SCRIPT SECONDS
+#
+#   NAME      write dir $RUNS/NAME/, wiped and made fresh each run
+#   TEST      a widget from tests/ without .lua
+#   SCRIPT    a start script in this dir (as run-one.sh); @GAME@ becomes $GAME
+#   SECONDS   wall clock limit for the engine
+#
+# Env: GAME (default "Beyond All Reason test-32388-d38ff3c"), DATA (a data dir holding that
+# rapid package and the maps, default ~/build/bar/swarm-r5/data), ENGINE (a dir with the
+# engine's spring, default ~/build/bar/engine), RUNS (default ~/build/bar/swarm-r5/runs),
+# EXTRA_CFG (more settings lines).
+#
+# Files it expects next to it: zink-engine, the start scripts, phone.cfg (config/phone/springsettings.cfg),
+# tests/TEST.lua, widgets/*.lua (the user widget set: the repo's widgets/*.lua without the
+# dev only perf_bench.lua, and widgets/user/*.lua) and include/*.lua (widgets/Include/). The
+# widgets go to LuaUI/Widgets/ and the includes to LuaUI/Include/, as the app installs them.
+# Afterwards: DIR/infolog.txt, DIR/screenshots/, DIR/run.log, and the run's counts on the
+# last line, with the lines where BAR's handler refused or failed a user widget.
+#
+# From the laptop, in the repo:
+#   scp macos/scripts/ui-test/* mac-host:build/bar/swarm-r5/ui/
+#   scp config/phone/springsettings.cfg mac-host:build/bar/swarm-r5/ui/phone.cfg
+#   scp widgets/tests/*.lua mac-host:build/bar/swarm-r5/ui/tests/
+#   scp widgets/*.lua widgets/user/*.lua mac-host:build/bar/swarm-r5/ui/widgets/  (not perf_bench.lua)
+#   scp widgets/Include/*.lua mac-host:build/bar/swarm-r5/ui/include/
+set -u
+HERE=$(cd "$(dirname "$0")" && pwd)
+B=~/build/bar
+[ $# -ge 4 ] || { sed -n 2,16p "$0"; exit 2; }
+NAME=$1 TEST=$2 SCRIPT=$3 SECS=$4
+GAME=${GAME:-Beyond All Reason test-32388-d38ff3c}
+DATA=${DATA:-$B/swarm-r5/data}
+ENGINE=${ENGINE:-$B/engine}
+RUNS=${RUNS:-$B/swarm-r5/runs}
+[ -x "$ENGINE/spring" ] || { echo "no engine at $ENGINE/spring"; exit 2; }
+[ -f "$HERE/tests/$TEST.lua" ] || { echo "no $HERE/tests/$TEST.lua"; exit 2; }
+[ -f "$HERE/$SCRIPT" ] || { echo "no $HERE/$SCRIPT"; exit 2; }
+ls "$HERE"/widgets/*.lua > /dev/null 2>&1 || { echo "no widgets in $HERE/widgets"; exit 2; }
+
+# A fresh write dir: the content linked to DATA, our widgets as user widgets
+DIR=$RUNS/$NAME
+rm -rf "$DIR"
+mkdir -p "$DIR/LuaUI/Widgets" "$DIR/LuaUI/Include"
+for d in maps packages pool rapid; do ln -s "$DATA/$d" "$DIR/$d"; done
+cp "$HERE"/widgets/*.lua "$DIR/LuaUI/Widgets/"
+rm -f "$DIR/LuaUI/Widgets/perf_bench.lua"
+cp "$HERE"/include/*.lua "$DIR/LuaUI/Include/"
+cp "$HERE/tests/$TEST.lua" "$DIR/LuaUI/Widgets/"
+sed "s/@GAME@/$GAME/" "$HERE/$SCRIPT" > "$DIR/script.txt"
+
+{
+	cat "$HERE/phone.cfg"
+	echo "Fullscreen = 0"
+	echo "WindowBorderless = 0"
+	echo "XResolutionWindowed = 2556"
+	echo "YResolutionWindowed = 1179"
+	echo "WindowPosX = 0"
+	echo "WindowPosY = 0"
+	echo "TouchNotchMask = 1"
+	echo "Sound = 0"
+	[ -n "${EXTRA_CFG:-}" ] && printf '%s\n' "$EXTRA_CFG"
+} > "$DIR/springsettings.cfg"
+
+echo "== $NAME: $TEST on $SCRIPT, $GAME, user widgets, engine $ENGINE, limit ${SECS}s"
+START=$(date +%s)
+cd "$DIR" && wrap render-test "$B/scripts/tlimit" "$SECS" \
+	"$HERE/zink-engine" "$ENGINE" --write-dir "$DIR" "$DIR/script.txt" > "$DIR/run.log" 2>&1
+CODE=$?
+TOOK=$(( $(date +%s) - START ))
+
+TAGS='\[(buildtest|touchtest|orderstest|hudtest|menutest|pretest|pgtest|groupstest|rangetest|paritytest|pathtest|qgovtest)\]'
+grep -a -E "$TAGS" "$DIR/infolog.txt" 2>/dev/null | sed -E 's/^\[t=[^]]*\]//'
+# BAR's handler on a user widget it refused or that failed to load
+grep -a -E 'barwidgets\.lua|Failed to load|Ignoring user copy|can only use their own|outside the (read|write) paths|not allowed|refus' \
+	"$DIR/infolog.txt" 2>/dev/null | sed -E 's/^\[t=[^]]*\]//' | sort | uniq -c | sed 's/^/refused? /'
+PASS=$(grep -a -c -E "$TAGS PASS" "$DIR/infolog.txt" 2>/dev/null)
+FAIL=$(grep -a -c -E "$TAGS FAIL" "$DIR/infolog.txt" 2>/dev/null)
+ERRS=$(grep -a -c -E 'Error in|\[LuaUI\].*[Ee]rror' "$DIR/infolog.txt" 2>/dev/null)
+echo "== $NAME: ${PASS:-0} PASS, ${FAIL:-0} FAIL, $ERRS Lua error lines, exit $CODE, ${TOOK}s"
