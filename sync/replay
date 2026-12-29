@@ -49,6 +49,9 @@ while kill -0 $EP 2>/dev/null; do
     now=$(date +%s) f=$(frame); f=${f:-0}; f=$((10#$f))
     if [ "$f" -gt "$seen" ]; then seen=$f seen_t=$now; fi
     if [ "$f" -ge "$TARGET" ] && [ $((now - seen_t)) -gt 60 ]; then kill $EP; break; fi
+    # Past the last echo there is nothing left to compare; public games run on for
+    # minutes after the end (BAR's autoquit), so stop 600 frames after it.
+    if [ "$f" -ge $((TARGET + 600)) ]; then kill $EP; break; fi
     if [ $((now - seen_t)) -gt 600 ]; then echo "replay: stalled at frame $f"; kill $EP; break; fi
     if [ $((now - start)) -gt "$TIMEOUT" ]; then echo "replay: timeout after $TIMEOUT s"; kill $EP; break; fi
 done
@@ -56,11 +59,15 @@ wait $EP 2>/dev/null
 kill $AH 2>/dev/null
 end=$(date +%s)
 LOG=$OUT/infolog.txt
-warn=$(grep -c "DESYNC WARNING" "$LOG" 2>/dev/null || true)
+# Only checksum mismatches count. "[DESYNC WARNING] path-checksum for ... is 0" comes
+# before frame 0 when a recorded client had no writable path cache; it says nothing
+# about the simulation and is reported apart.
+warn=$(grep -c "DESYNC WARNING\] checksum" "$LOG" 2>/dev/null || true)
+pathw=$(grep -c "DESYNC WARNING\] path-checksum" "$LOG" 2>/dev/null || true)
 last=$(frame); last=$((10#${last:-0}))
-echo "wall $((end - start)) s, last logged frame $last of $TARGET, desync warnings ${warn:-0}"
+echo "wall $((end - start)) s, last logged frame $last of $TARGET, desync warnings ${warn:-0}, path-checksum warnings ${pathw:-0}"
 if [ "${warn:-0}" -gt 0 ]; then
-    grep -m1 "DESYNC WARNING" "$LOG"
+    grep -m1 "DESYNC WARNING\] checksum" "$LOG"
     exit 1
 fi
 [ "$last" -ge "$TARGET" ] || { echo "replay: did not reach the end"; exit 2; }

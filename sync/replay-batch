@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Replay a list of demos with sync/replay, one Mac lease per demo on
+# mac-host, and write one summary line per demo.
+#
+#   replay-batch LIST ENGINE_DIR DATA_DIR DEMO_DIR OUT_DIR [PORT]
+#
+# LIST is a replay list (id, kind, minutes, map, game, url); lines
+# starting with # are skipped. Each demo is DEMO_DIR/<id>.sdfz. Results go to
+# OUT_DIR/<id>/ (the replay's write dir) and OUT_DIR/summary.tsv:
+#   id kind minutes exit wall last_frame target warnings first_warning_frame
+# exit is sync/replay's: 0 in sync, 1 desync, 2 did not finish; 75 or 77 are
+# the lease's (not now, leases off). A desync leaves the lease at exit 0;
+# three failures (2 and up) in a row stop the batch. TIMEOUT (seconds, default 2400) caps
+# one replay so it fits the Mac's 45 minute build step. LEASE=0 runs
+# without a lease (Linux hosts).
+set -u
+LIST=$1 ENGINE=$2 DATA=$3 DEMOS=$4 OUT=$5 PORT=${6:-18460}
+HERE=$(cd "$(dirname "$0")" && pwd)
+mkdir -p "$OUT"
+# The engine refuses a relative data dir: make every dir absolute.
+ENGINE=$(cd "$ENGINE" && pwd) DATA=$(cd "$DATA" && pwd) DEMOS=$(cd "$DEMOS" && pwd) OUT=$(cd "$OUT" && pwd)
+LIST=$(cd "$(dirname "$LIST")" && pwd)/$(basename "$LIST")
+export TIMEOUT=${TIMEOUT:-2400}
+LEASE_BIN=${BAR_WRAP:-}
+mkdir -p "$OUT"
+SUM=$OUT/summary.tsv
+[ -f "$SUM" ] || printf 'id\tkind\tminutes\texit\twall\tlast_frame\ttarget\twarnings\tfirst_warning_frame\n' > "$SUM"
+fails=0
+grep -v '^#' "$LIST" | while IFS=$'\t' read -r id kind minutes map game url; do
+    [ -n "$id" ] || continue
+    grep -q "^$id	" "$SUM" && continue          # done in an earlier pass
+    demo=$DEMOS/$id.sdfz
+    [ -f "$demo" ] || { echo "replay-batch: missing $demo"; continue; }
+    rm -rf "${OUT:?}/$id"
+    # A desync (replay exit 1) is a result, not a failed lease: the leased command
+    # exits 0 for it and the real code goes to $OUT/$id.rc. Only a replay that did
+    # not run or finish (2 and up) ends the lease in error.
+    RUN=("$HERE/replay" "$ENGINE" "$DATA" "$demo" "$OUT/$id" "$PORT")
+    WRAP='"$@"; rc=$?; echo $rc > "$RCF"; [ $rc -le 1 ] && exit 0; exit $rc'
+    rm -f "$OUT/$id.rc"
+    if [ "${LEASE:-1}" = 1 ]; then
+        RCF=$OUT/$id.rc "$LEASE_BIN" sync-test -- \
+            bash -c "$WRAP" _ "${RUN[@]}" > "$OUT/$id.out" 2>&1 < /dev/null
+    else
+        RCF=$OUT/$id.rc bash -c "$WRAP" _ "${RUN[@]}" > "$OUT/$id.out" 2>&1 < /dev/null
+    fi
+    lrc=$?
+    rc=$(cat "$OUT/$id.rc" 2>/dev/null || echo "$lrc")
+    line=$(grep '^wall ' "$OUT/$id.out" | tail -1)
+    wall=$(echo "$line" | sed -n 's/^wall \([0-9]*\) s.*/\1/p')
+    last=$(echo "$line" | sed -n 's/.*last logged frame \([0-9]*\) of.*/\1/p')
+    target=$(echo "$line" | sed -n 's/.* of \([0-9]*\),.*/\1/p')
+    warn=$(echo "$line" | sed -n 's/.*desync warnings \([0-9]*\).*/\1/p')
+    first=$(grep -m1 'DESYNC WARNING\] checksum' "$OUT/$id/infolog.txt" 2>/dev/null | sed -n 's/.*frame-number \([0-9]*\).*/\1/p')
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$kind" "$minutes" "$rc" "${wall:-}" "${last:-}" "${target:-}" "${warn:-}" "${first:-}" >> "$SUM"
+    echo "$id $kind exit $rc: $line"
+    # Never loop on failures: three replays in a row that did not run stop the batch.
+    if [ "$rc" -ge 2 ]; then fails=$((fails + 1)); else fails=0; fi
+    [ "$fails" -ge 3 ] && { echo "replay-batch: 3 failures in a row, stopped; see $OUT/$id.out"; exit 1; }
+    # keep the logs, drop the bulky parts of the write dir
+    rm -rf "$OUT/$id/cache" "$OUT/$id/temp" "$OUT/$id/LuaUI/Config" 2>/dev/null
+done
