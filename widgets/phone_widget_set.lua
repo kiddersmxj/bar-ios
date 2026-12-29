@@ -6,8 +6,20 @@
 -- with BC hidden, phone profile, 2v2 on Red Comet Mobile: about 0.4 GB less at the end of
 -- Loading LuaUI and 0.3 GB less in game, Lua heap 78 MB down to 35 MB. Figures and how they
 -- were taken: docs/graphics.md, LuaUI memory.
+--
+-- Two ways in. As a game widget (the Touch overlay, our server's game) it gets the real
+-- handler and switches DEFAULT_OFF off once with DisableWidget, so the player can turn
+-- them back on. As a BAR user widget (LuaUI/Widgets in the write dir, official rooms)
+-- there is no real handler and no widget switching, so DEFAULT_OFF and the effect widgets
+-- the quality governor would cut go into `replaces` and stay off while this one runs
+-- (docs/touch-controls.md, Touch as BAR user widgets). TouchUserPath 1 takes the user
+-- widget way from a game widget too, for tests.
 
 local widget = widget ---@type Widget
+
+-- BAR's sandbox gives a user widget a `debug` with only traceback and getinfo
+-- (luaui/barwidgets.lua at 2e6272b); a game widget has the whole library.
+local USER_PATH = rawget(debug, "getlocal") == nil or Spring.GetConfigInt("TouchUserPath", 0) == 1
 
 local REPLACED = {
 	-- Screen effects. Each keeps screen sized render targets or its own instance buffers and
@@ -109,6 +121,24 @@ local ENABLE_ONCE = {
 -- ENABLE_ONCE gets an entry for the new number.
 local DEFAULTS_VERSION = 4
 
+-- On the user widget way only: BAR effect widgets the quality governor switches off at
+-- its level 3 and that REPLACED does not hold already. A user widget cannot switch them
+-- during a game, so they stay off from the start. Both are off by default in BAR.
+local USER_ALSO_REPLACED = { "Volumetric Clouds", "Depth of Field" }
+
+local function replacedList()
+	if not USER_PATH then
+		return REPLACED
+	end
+	local out = {}
+	for _, list in ipairs({ REPLACED, DEFAULT_OFF, USER_ALSO_REPLACED }) do
+		for _, name in ipairs(list) do
+			out[#out + 1] = name
+		end
+	end
+	return out
+end
+
 function widget:GetInfo()
 	return {
 		name = "Phone Widget Set",
@@ -118,8 +148,8 @@ function widget:GetInfo()
 		license = "GNU GPL, v2 or later",
 		layer = 0,
 		enabled = true,
-		handler = true, -- the real widgetHandler, for DisableWidget
-		replaces = REPLACED,
+		handler = not USER_PATH, -- the real widgetHandler, for DisableWidget (game widget only)
+		replaces = replacedList(),
 	}
 end
 
@@ -146,6 +176,11 @@ end
 
 function widget:Update()
 	loadCmdColors()
+	if USER_PATH then
+		-- DEFAULT_OFF is in `replaces` here; the proxy handler has RemoveCallIn
+		widgetHandler:RemoveCallIn("Update")
+		return
+	end
 	-- once the other widgets have started, so BAR finds them; DisableWidget is queued by
 	-- the handler, so calling it here is safe
 	if appliedVersion < DEFAULTS_VERSION then

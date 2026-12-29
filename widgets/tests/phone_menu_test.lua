@@ -67,6 +67,8 @@ local menuAt -- the Menu block, kept for the doubled tap (the open menu hides it
 local steps = {
 	{ 6, function()
 		check("hud running", hud() ~= nil)
+		-- the same checks on both ways in: as user widgets (no real handler) or game widgets
+		log("hud loaded as " .. (hud().userPath and "a user widget" or "a game widget"))
 		menuAt = { at("menu") }
 		check("top bar has the Menu block", menuAt[1] ~= nil)
 		check("menu closed at start", not open())

@@ -18,8 +18,19 @@
 -- BAR's Top Bar, Top Bar Buttons, Idle Builders and unit Info panel are replaced (BAR's
 -- `replaces`): this frame and the selection strip do their jobs. TouchHUD 0 turns all of
 -- it off.
+--
+-- As a BAR user widget (official rooms; docs/touch-controls.md, Touch as BAR user widgets)
+-- there is no real handler and no widget switching: BAR's AdvPlayersList and its clock
+-- line are replaced at load by Mobile Players (mobile_players.lua), which folds and opens
+-- itself from playersOpen here, and BAR's Minimap is left to whatever runs it. As a game
+-- widget (the Touch overlay, our server's game) the player list folds by switching BAR's
+-- widgets, as before. TouchUserPath 1 takes the user widget way from a game widget too.
 
 local widget = widget ---@type Widget
+
+-- BAR's sandbox gives a user widget a `debug` with only traceback and getinfo
+-- (luaui/barwidgets.lua at 2e6272b); a game widget has the whole library.
+local USER_PATH = rawget(debug, "getlocal") == nil or Spring.GetConfigInt("TouchUserPath", 0) == 1
 
 function widget:GetInfo()
 	return {
@@ -30,7 +41,8 @@ function widget:GetInfo()
 		license = "GNU GPL, v2 or later",
 		layer = -1999997, -- input before BAR's panels
 		enabled = true,
-		handler = true, -- the real widget handler: folding the player list switches widgets
+		-- the real widget handler: folding the player list switches widgets (game widget only)
+		handler = not USER_PATH,
 		replaces = { "Top Bar", "Top Bar Buttons", "Idle Builders", "Info" },
 	}
 end
@@ -120,11 +132,14 @@ end
 local function setPlayers(open)
 	playersOpen = open
 	readoutsOffAt = now() + 0.2
-	for _, name in ipairs(PLAYER_WIDGETS) do
-		if open then
-			widgetHandler:EnableWidget(name)
-		else
-			widgetHandler:DisableWidget(name)
+	-- user widget: Mobile Players reads playersOpen each frame
+	if not USER_PATH then
+		for _, name in ipairs(PLAYER_WIDGETS) do
+			if open then
+				widgetHandler:EnableWidget(name)
+			else
+				widgetHandler:DisableWidget(name)
+			end
 		end
 	end
 	if WG.music and WG.music.SetShowGui then
@@ -1544,6 +1559,7 @@ function widget:Initialize()
 	layout()
 	registerPanels()
 	WG.mobileHud = {
+		userPath = USER_PATH, -- loaded as a BAR user widget (or TouchUserPath 1)
 		buildMenuOpen = function()
 			return buildOpen
 		end,
@@ -1675,7 +1691,7 @@ function widget:Shutdown()
 			WG.chat.setHide(false)
 		end
 	end
-	if not playersOpen then
+	if not playersOpen and not USER_PATH then
 		for _, name in ipairs(PLAYER_WIDGETS) do
 			widgetHandler:EnableWidget(name)
 		end
@@ -1712,7 +1728,7 @@ function widget:Update()
 	if not started then
 		started = true
 		setPlayers(playersOpen)
-		if not WG.minimap then
+		if not WG.minimap and not USER_PATH then
 			widgetHandler:EnableWidget("Minimap")
 		end
 	end

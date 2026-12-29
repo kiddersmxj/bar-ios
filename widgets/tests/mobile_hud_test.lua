@@ -190,7 +190,63 @@ local steps = {
 		check("a drag along the conversion steps sets 88%", mm and math.abs(mm - 0.88) < 0.006, tostring(mm))
 		shot("ui029-energy-steps")
 	end },
+	-- the player list: folded, the menu's Players opens it, a map tap folds it. As user
+	-- widgets (or TouchUserPath 1) it is Mobile Players and BAR's list never loaded; as
+	-- game widgets it is BAR's own, switched by the HUD
 	{ 25, function()
+		check("player list folded at the start", not hud().playersOpen())
+		if hud().userPath then
+			check("user path: Mobile Players runs", WG.mobilePlayers ~= nil and WG.advplayerlist_api ~= nil)
+			check("user path: folded list has no rect", WG.mobilePlayers and WG.mobilePlayers.rect() == nil)
+			local ok, files = pcall(function() return widgetHandler:GetActiveWidgetFiles() end)
+			if ok and type(files) == "table" and #files > 0 then
+				local bar = false
+				for _, f in ipairs(files) do
+					local l = f:lower()
+					if l:find("gui_advplayerslist.lua", 1, true) or l:find("gui_advplayerslist_gameinfo.lua", 1, true) then
+						bar = true
+					end
+				end
+				check("user path: BAR's AdvPlayersList and Game Info replaced", not bar)
+			end
+		end
+		tap("menu")
+	end },
+	{ 25.5, function()
+		tap("players")
+	end },
+	{ 26, function()
+		check("Players opens the list", hud().playersOpen() and not menuOpen())
+		if hud().userPath then
+			local r = WG.mobilePlayers and WG.mobilePlayers.rect()
+			check("user path: list drawn on the right, above the order row", r ~= nil and r[3] > r[1] and r[4] > r[2])
+			local rows = WG.mobilePlayers and WG.mobilePlayers.rows() or {}
+			local me = false
+			for _, row in ipairs(rows) do
+				if row.me then me = true end
+			end
+			check("user path: the list names this player's team", me)
+			local p = WG.advplayerlist_api.GetPosition()
+			check("user path: GetPosition is the open panel", r ~= nil and p[1] == r[4] and p[2] == r[1])
+		else
+			check("game path: BAR's list on", WG.advplayerlist_api ~= nil)
+		end
+		shot("players-open")
+	end },
+	{ 26.5, function()
+		-- the middle of the map, clear of every panel
+		Spring.SendCommands(string.format("touchsim tap %.4f %.4f", 0.45, 0.5))
+	end },
+	{ 27.5, function()
+		check("a map tap folds the list", not hud().playersOpen())
+		if hud().userPath then
+			check("user path: folded again, nothing drawn", WG.mobilePlayers and WG.mobilePlayers.rect() == nil)
+			local vsx, vsy = Spring.GetViewGeometry()
+			check("user path: folded GetPosition is off screen", WG.advplayerlist_api.GetPosition()[3] >= vsy)
+		end
+		shot("players-folded")
+	end },
+	{ 28, function()
 		log(string.format("result %d pass %d fail", results.pass, results.fail))
 		Spring.SendCommands("QuitForce")
 	end },
