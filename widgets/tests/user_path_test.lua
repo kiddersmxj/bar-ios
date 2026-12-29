@@ -53,6 +53,21 @@ local function tap(x, y)
 	Spring.SendCommands(string.format("%s tap %.4f %.4f", INJECT, x / vsx, 1 - y / vsy))
 end
 
+-- the same at a device fraction from the top left (WG.mobileBuild.where gives these)
+local function tapFrac(fx, fy)
+	Spring.SendCommands(string.format("%s tap %.4f %.4f", INJECT, fx, fy))
+end
+
+local function buildOrders(unitID)
+	local n = 0
+	for _, c in ipairs(Spring.GetUnitCommands(unitID, 50) or {}) do
+		if c.id < 0 then
+			n = n + 1
+		end
+	end
+	return n
+end
+
 local WIDGETS = {
 	{ "Touch Input", "touchInput" },
 	{ "Touch Camera", "touchCamera" },
@@ -77,6 +92,8 @@ function widget:Update(dt)
 		check("Mobile Minimap took BAR's Minimap's place", WG.minimap and WG.minimap.owner == "Mobile Minimap",
 			WG.minimap and tostring(WG.minimap.owner) or "no WG.minimap")
 		check("no game widget emulates input (no Touch overlay)", not (debug and debug.emulateMouseClick))
+		check("Mobile Orders on the direct path", WG.mobileQueue and WG.mobileQueue.direct and WG.mobileQueue.direct() == true)
+		check("Mobile Build on the direct path", WG.mobileBuild and WG.mobileBuild.direct and WG.mobileBuild.direct() == true)
 		local x0, z0, x1, z1 = Spring.GetAllyTeamStartBox(Spring.GetMyAllyTeamID())
 		sx, sz = (x0 + x1) / 2, (z0 + z1) / 2
 		sy = Spring.GetGroundHeight(sx, sz)
@@ -139,10 +156,49 @@ function widget:Update(dt)
 		check("a finger tap on the ground orders the selection there", #q >= 1,
 			#q .. " orders" .. (q[1] and (", first " .. tostring(q[1].id)) or ""))
 		shot("ordered")
+		-- arm a solar from the build grid with a finger
+		local name = (UnitDefs[Spring.GetUnitDefID(com)].name:find("^cor") and "cor" or "arm") .. "solar"
+		local fx, fy = WG.mobileBuild and WG.mobileBuild.where("cell", name)
+		check("solar cell on the build grid", fx ~= nil, name)
+		if fx then
+			tapFrac(fx, fy)
+		end
 		step, t = 8, 0
-	elseif step == 8 and t > 1 then
+	elseif step == 8 and t > 1.5 then
+		local st = WG.mobileBuild.state()
+		check("a finger on the grid cell arms it", st.armed ~= nil, tostring(st.armedName))
+		-- a finger on the minimap with a building armed must not place it there
+		local before = buildOrders(com)
+		local px, py, mw, mh = Spring.GetMiniMapGeometry()
+		tap(px + mw * 0.5, vsy - py - mh * 0.5)
+		step, t, camBefore = 9, 0, before
+	elseif step == 9 and t > 1.5 then
+		check("a finger on the minimap with a building armed places nothing", buildOrders(com) == camBefore,
+			buildOrders(com) .. " build orders, " .. camBefore .. " before")
+		shot("armed-minimap")
+		local x, y, z = Spring.GetUnitPosition(com)
+		Spring.SetCameraTarget(x, y, z, 0)
+		step, t = 10, 0
+	elseif step == 10 and t > 1.5 then
+		-- a tap parks the ghost, a tap on it places it
+		local x, _, z = Spring.GetUnitPosition(com)
+		local px, py = WG.mobileBuild.fingerFor(x + 160, z - 120)
+		tap(px, py)
+		step, t = 11, 0
+	elseif step == 11 and t > 1 then
+		local x, _, z = Spring.GetUnitPosition(com)
+		local px, py = WG.mobileBuild.fingerFor(x + 160, z - 120)
+		shot("ghost")
+		tap(px, py)
+		step, t = 12, 0
+	elseif step == 12 and t > 1.5 then
+		check("two finger taps place the solar (a -defID order)", buildOrders(com) > camBefore,
+			buildOrders(com) .. " build orders")
+		shot("placed")
+		step, t = 13, 0
+	elseif step == 13 and t > 1 then
 		log("result %d pass %d fail", results.pass, results.fail)
 		Spring.SendCommands("quitforce")
-		step = 9
+		step = 99
 	end
 end
