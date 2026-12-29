@@ -1820,7 +1820,8 @@ public actor SpringLobby: LobbyService {
         return BattleSummary(id: b.id, title: b.title, founderName: b.founder, map: b.map, game: b.game,
                              players: players, maxPlayers: b.maxPlayers, spectators: max(0, r.spectatorCount - 1),
                              passworded: b.passworded, locked: b.locked, inGame: b.inGame, startedAt: b.startedAt,
-                             playersKnown: seesAllMembers, teamSize: teams[b.id]?.size, teamCount: teams[b.id]?.count)
+                             playersKnown: seesAllMembers, teamSize: teams[b.id]?.size, teamCount: teams[b.id]?.count,
+                             touchBlock: b.touchBlock)
     }
 
     /// What the server sent beyond the summaries, for the live test against BAR.

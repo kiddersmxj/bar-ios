@@ -167,7 +167,8 @@ public struct Battle: Codable, Sendable, Hashable, Identifiable {
     public var inGame: Bool
     public var users: [BattleUser]
     public var bots: [BattleBot]
-    /// Script tags game/modoptions/<key>: only what differs from the game's defaults.
+    /// Script tags game/modoptions/<key>: what the autohost sends (SPADS: every option of
+    /// the game; our rooms: only what differs from the defaults).
     public var modOptions: [String: String]
     /// By ally team.
     public var startBoxes: [Int: StartBox]
@@ -218,18 +219,22 @@ public struct BattleSummary: Codable, Sendable, Hashable, Identifiable {
     /// or SPADS's BarManager line); nil when not known.
     public var teamSize: Int?
     public var teamCount: Int?
+    /// Set when the room's mod options stop touch controls (TouchCheck). BAR sends script
+    /// tags only to a room's members, so for BAR's other rooms this is what the phone saw
+    /// when it was last in that room, nil when it never was.
+    public var touchBlock: TouchBlock?
 
     public init(id: BattleID, title: String, founderName: String, map: String, game: String, players: Int,
                 maxPlayers: Int, spectators: Int, passworded: Bool, locked: Bool, inGame: Bool,
                 bosses: [String] = [], ranked: Bool = false, unitCap: Int? = nil, pveAI: String? = nil,
                 bots: Int = 0, startedAt: Date? = nil, playersKnown: Bool = true,
-                teamSize: Int? = nil, teamCount: Int? = nil) {
+                teamSize: Int? = nil, teamCount: Int? = nil, touchBlock: TouchBlock? = nil) {
         self.id = id; self.title = title; self.founderName = founderName; self.map = map; self.game = game
         self.players = players; self.maxPlayers = maxPlayers; self.spectators = spectators
         self.passworded = passworded; self.locked = locked; self.inGame = inGame
         self.bosses = bosses; self.ranked = ranked; self.unitCap = unitCap; self.pveAI = pveAI
         self.bots = bots; self.startedAt = startedAt; self.playersKnown = playersKnown
-        self.teamSize = teamSize; self.teamCount = teamCount
+        self.teamSize = teamSize; self.teamCount = teamCount; self.touchBlock = touchBlock
     }
 
     /// The fields a full Battle carries (the room the player is in, and LocalLobby).
@@ -242,7 +247,7 @@ public struct BattleSummary: Codable, Sendable, Hashable, Identifiable {
                   ranked: b.modOptions["ranked_game"].map { $0 == "1" || $0 == "true" } ?? false,
                   unitCap: b.modOptions["maxunits"].flatMap { Double($0) }.map { Int($0) },
                   pveAI: pve?.shortName, bots: b.bots.filter { !Self.pveAIs.contains($0.shortName) }.count,
-                  startedAt: b.startedAt)
+                  startedAt: b.startedAt, touchBlock: b.touchBlock)
     }
 
     public static let pveAIs: Set<String> = ["RaptorsAI", "ScavengersAI"]
