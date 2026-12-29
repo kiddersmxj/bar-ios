@@ -227,6 +227,127 @@ do
 	check("headless: sends no commands", #hsent, 0)
 end
 
+-- as a BAR user widget: BAR's sandboxed debug (traceback and getinfo only) and the proxy
+-- handler, which has no FindWidget, EnableWidget or knownWidgets. The engine knobs still
+-- step; levels 3 and 4 (widget switching) are passed over; the memory file is the app's
+-- copy under LuaUI/Config; /qgov goes through the proxy's actionHandler.
+do
+	local usent, uconfig, readPaths, actions = {}, {}, {}, {}
+	for k, v in pairs(config) do uconfig[k] = v end
+	uconfig.Shadows, uconfig.BarQualityTier, uconfig.SoundBufferMemoryMB = 1, "medium", nil
+	local uactive = { ["SSAO"] = true, ["Commander Name Tags"] = true }
+	local switched = false
+	local function forbidden() switched = true end
+	local proxy = {
+		RemoveWidget = forbidden, -- only for headless, never here
+		actionHandler = {
+			AddAction = function(_, _, cmd, fn) actions[cmd] = fn end,
+			RemoveAction = function(_, _, cmd) actions[cmd] = nil end,
+		},
+	}
+	-- BAR's proxy answers anything else with a function that does nothing (and a warning)
+	setmetatable(proxy, { __index = function(_, k) return function() switched = true end end })
+	local uenv = setmetatable({
+		debug = { traceback = debug.traceback, getinfo = debug.getinfo },
+		Spring = setmetatable({
+			SendCommands = function(...) for _, c in ipairs({ ... }) do usent[#usent + 1] = c end end,
+			GetConfigInt = function(k, d) return tonumber(uconfig[k]) or d end,
+			GetConfigString = function(k, d) return uconfig[k] or d end,
+			SetConfigInt = function(k, v) uconfig[k] = v end,
+			Echo = function(s) echoes[#echoes + 1] = s end,
+		}, { __index = env.Spring }),
+		VFS = { RAW = "r", LoadFile = function(path)
+			readPaths[#readPaths + 1] = path
+			return path == "LuaUI/Config/bar-memory.txt" and memText or nil
+		end },
+		WG = {},
+		widgetHandler = proxy,
+	}, { __index = env })
+	local c = assert(loadfile("widgets/quality_governor.lua"))
+	uenv.widget = uenv
+	setfenv(c, uenv)
+	c()
+	local info = uenv.widget:GetInfo()
+	check("user: does not ask for the real handler", info.handler, false)
+	uenv.widget:Initialize()
+	check("user: /qgov registered through the proxy's actionHandler", type(actions.qgov), "function")
+	check("user: reads the memory copy under LuaUI/Config", readPaths[1], "LuaUI/Config/bar-memory.txt")
+	local function uhas(cmd)
+		for _, x in ipairs(usent) do
+			if x == cmd then return true end
+		end
+		return false
+	end
+	check("user: level 0 applies the tier's particle budget", uhas("maxparticles 6000"), true)
+	check("user: the legacy model drawer at start", uhas("unitdrawer 0"), true)
+	local function ulevel() return uenv.WG.qualityGovernor.level end
+	local function qgov(arg) return actions.qgov("qgov", "", { arg }) end
+	qgov("down")
+	check("user: /qgov down to level 1", ulevel(), 1)
+	check("user: level 1 turns shadows off", uhas("shadows 0"), true)
+	qgov("down")
+	check("user: then level 2", ulevel(), 2)
+	check("user: level 2 cuts particles", uhas("maxparticles 3600"), true)
+	qgov("down")
+	check("user: the next step passes 3 and 4 (no widget switching) to 5", ulevel(), 5)
+	check("user: level 5 brings icons in", uhas("iconfadestart 1889"), true)
+	qgov("down")
+	qgov("down")
+	check("user: down to the last level", ulevel(), 7)
+	check("user: level 7 particles to 30%", uhas("maxparticles 1800"), true)
+	check("user: no BAR widget switched", switched, false)
+	check("user: widget states untouched", uactive["SSAO"] and uactive["Commander Name Tags"], true)
+	qgov("up")
+	qgov("up")
+	check("user: up to 5", ulevel(), 5)
+	qgov("up")
+	check("user: up from 5 passes 4 and 3 to 2", ulevel(), 2)
+	qgov("up")
+	qgov("up")
+	check("user: back to 0", ulevel(), 0)
+	check("user: level 0 has shadows back", uhas("shadows 1 1024"), true)
+	local passed = false
+	for _, e in ipairs(echoes) do
+		passed = passed or (e:find("down to level 5", 1, true) and e:find("passing level 3, 4", 1, true)) and true
+	end
+	check("user: the log names levels 3 and 4 as passed over", passed, true)
+	-- the memory steps work from the LuaUI/Config copy
+	qgov("auto")
+	memText = "2400 150\n"
+	gameFrame = 30 * 600
+	for _ = 1, 45 do
+		uenv.widget:Update(1 / 30)
+	end
+	check("user: memory under the critical line steps down", ulevel(), 1)
+	check("user: and sets a sound cap", uconfig.SoundBufferMemoryMB, 64)
+	memText = nil
+	uenv.widget:Shutdown()
+	check("user: shutdown removes /qgov", actions.qgov, nil)
+	check("user: shutdown switches no widget", switched, false)
+end
+
+-- TouchUserPath 1 takes the user widget way from a game widget (full debug)
+do
+	local tconfig = setmetatable({ TouchUserPath = 1 }, { __index = config })
+	local tenv = setmetatable({
+		Spring = setmetatable({
+			GetConfigInt = function(k, d) return tonumber(tconfig[k]) or d end,
+		}, { __index = env.Spring }),
+		WG = {},
+	}, { __index = env })
+	local c = assert(loadfile("widgets/quality_governor.lua"))
+	tenv.widget = tenv
+	setfenv(c, tenv)
+	c()
+	check("TouchUserPath 1: no real handler asked for", tenv.widget:GetInfo().handler, false)
+	local genv = setmetatable({ WG = {} }, { __index = env })
+	local g = assert(loadfile("widgets/quality_governor.lua"))
+	genv.widget = genv
+	setfenv(g, genv)
+	g()
+	check("game widget: the real handler, as before", genv.widget:GetInfo().handler, true)
+end
+
 for _, e in ipairs(echoes) do
 	if e:find("down to level 1") then
 		print("log: " .. e)

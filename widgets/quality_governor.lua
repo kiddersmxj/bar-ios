@@ -10,8 +10,20 @@
 -- one cut, listed in STEPS; a step passes over a level whose cut would change nothing
 -- (shadows or effect widgets already off, as on Low). The memory figures come from bar-memory.txt, which the
 -- app writes in the write dir each second; without it (the Mac) only FPS counts.
+--
+-- As a BAR user widget (official rooms; docs/touch-controls.md, Touch as BAR user widgets)
+-- there is no real handler, so no BAR widget is switched during a game: levels 3 and 4
+-- (effect and costly Lua widgets) have nothing to cut and are passed over, and the widget
+-- set is fixed at load through Phone Widget Set's `replaces`. The engine knobs (shadows,
+-- particles, distances, ground detail, drawers, the sound cap) work the same, and the
+-- memory figures come from the app's copy in LuaUI/Config, the only place BAR lets a user
+-- widget read. TouchUserPath 1 takes this way from a game widget too, for tests.
 
 local widget = widget ---@type Widget
+
+-- BAR's sandbox gives a user widget a `debug` with only traceback and getinfo
+-- (luaui/barwidgets.lua at 2e6272b); a game widget has the whole library.
+local USER_PATH = rawget(debug, "getlocal") == nil or Spring.GetConfigInt("TouchUserPath", 0) == 1
 
 function widget:GetInfo()
 	return {
@@ -22,7 +34,7 @@ function widget:GetInfo()
 		license = "GNU GPL, v2 or later",
 		layer = -1000000,
 		enabled = true,
-		handler = true, -- the real widgetHandler, to switch BAR's effect widgets
+		handler = not USER_PATH, -- the real widgetHandler, to switch BAR's effect widgets (game widget only)
 	}
 end
 
@@ -137,6 +149,9 @@ local level = 0
 -- switches the widgets of `list` that are on off (for this game; BAR's saved choice is
 -- untouched), or the ones in `done` back on; returns the names for the log
 local function setWidgets(off, list, done)
+	if USER_PATH then
+		return off and "none on" or "none"
+	end
 	if off then
 		for _, name in ipairs(list) do
 			local w = widgetHandler:FindWidget(name)
@@ -215,8 +230,11 @@ local function meanFPS()
 	return s / WINDOW
 end
 
+-- the app writes the same line to both (ios/App/Sources/Quality.swift, MemoryFile)
+local MEMORY_FILE = USER_PATH and "LuaUI/Config/bar-memory.txt" or "bar-memory.txt"
+
 local function readMemory()
-	local text = VFS.LoadFile("bar-memory.txt", VFS.RAW)
+	local text = VFS.LoadFile(MEMORY_FILE, VFS.RAW)
 	local fp, av = (text or ""):match("^(%-?%d+)%s+(%-?%d+)")
 	mem.footprint, mem.available = tonumber(fp) or -1, tonumber(av) or -1
 end
@@ -249,6 +267,9 @@ end
 -- of the level's widgets on (Low has no effect widget on). On the iPhone 12's Low tier
 -- levels 1 and 3 logged "Sent: nothing" and cost 6 s each before a cut that did something.
 local function noneOn(list, done)
+	if USER_PATH then
+		return true -- no widget switching: the set is fixed at load
+	end
 	if #done > 0 then
 		return false
 	end
