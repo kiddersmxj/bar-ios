@@ -120,7 +120,9 @@ function widget:Update(dt)
 		check("minimap on the screen", px and px + mw <= vsx and mw > 50 and mh > 50,
 			string.format("%s %s %s %s", tostring(px), tostring(py), tostring(mw), tostring(mh)))
 		shot("hud")
-		-- a tap on the minimap's far corner moves the camera there
+		-- a tap on the minimap's far corner moves the camera there, and is no map order
+		com = Spring.GetTeamUnits(myTeam)[1]
+		Spring.SelectUnitArray({ com })
 		camBefore = { Spring.GetCameraPosition() }
 		local cx = px + mw * 0.85
 		local cy = (vsy - py - mh) + mh * 0.15 -- the bottom of the map, near the bottom right
@@ -130,8 +132,9 @@ function widget:Update(dt)
 		local cam = { Spring.GetCameraPosition() }
 		local moved = math.abs(cam[1] - camBefore[1]) + math.abs(cam[3] - camBefore[3])
 		check("a finger on the minimap moves the camera", moved > 500, string.format("%.0f elmos", moved))
+		local q = Spring.GetUnitCommands(com, 5) or {}
+		check("a finger on the minimap gives the selection no order", #q == 0, #q .. " orders")
 		shot("minimap-tap")
-		com = Spring.GetTeamUnits(myTeam)[1]
 		if com then
 			local x, y, z = Spring.GetUnitPosition(com)
 			Spring.SetCameraTarget(x, y, z, 0)
@@ -195,8 +198,37 @@ function widget:Update(dt)
 		check("two finger taps place the solar (a -defID order)", buildOrders(com) > camBefore,
 			buildOrders(com) .. " build orders")
 		shot("placed")
+		-- an enemy next to the commander: a tap on it attacks
+		local x, y, z = Spring.GetUnitPosition(com)
+		local enemyTeam = 1
+		Spring.SendCommands("cheat 1")
+		Spring.SendCommands(string.format("give 1 corak %d @%d,%d,%d", enemyTeam, x - 200, y, z + 100))
+		Spring.SendCommands("cheat 0")
+		Spring.SelectUnitArray({ com })
+		Spring.GiveOrderToUnit(com, CMD.STOP, {}, 0)
 		step, t = 13, 0
-	elseif step == 13 and t > 1 then
+	elseif step == 13 and t > 2 then
+		local x, y, z = Spring.GetUnitPosition(com)
+		local foe
+		for _, u in ipairs(Spring.GetUnitsInCylinder(x - 200, z + 100, 120) or {}) do
+			if not Spring.AreTeamsAllied(Spring.GetUnitTeam(u), myTeam) then
+				foe = u
+			end
+		end
+		check("an enemy to tap", foe ~= nil)
+		if foe then
+			local ux, uy, uz = Spring.GetUnitPosition(foe)
+			local px, py = Spring.WorldToScreenCoords(ux, uy, uz)
+			tap(px, py)
+		end
+		step, t = 14, 0
+	elseif step == 14 and t > 1.5 then
+		local q = Spring.GetUnitCommands(com, 5) or {}
+		check("a finger tap on an enemy attacks it", q[1] and q[1].id == CMD.ATTACK,
+			q[1] and ("first order " .. q[1].id) or "no orders")
+		shot("attack")
+		step, t = 15, 0
+	elseif step == 15 and t > 1 then
 		log("result %d pass %d fail", results.pass, results.fail)
 		Spring.SendCommands("quitforce")
 		step = 99
