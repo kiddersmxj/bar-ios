@@ -1,0 +1,1621 @@
+From: eun-ice <17766811+eun-ice@users.noreply.github.com>
+Subject: Fix ARM64 desyncs from out-of-range float-to-int conversions (Recoil #3880)
+
+Recoil PR #3880 at head 2d81cf44 (2026-12-27), its seven commits (a7b9691,
+fcd849d, a65259a, 80e749c, c6040b3, a924985, 2d81cf4) cherry-picked onto
+tomjn/RecoilEngine macos/release-2026.09.03 plus the earlier base patches,
+doc/ left out. Ported by hand where master had moved on:
+- UnitScript.cpp SHIELD_POWER: #3880's SyncedFloatToInt replaces #3818's
+  hand-written range check (same x86 result).
+- Unit.cpp: the StartSelfD hunk dropped; this branch has no StartSelfD
+  (self-destruct is the integer selfDCountdown).
+- WeaponDef.cpp windup: SyncedFloatToInt without master's std::max(0, ...).
+- test/engine/System/testLuaAbsIndex.cpp added as in the PR (tests are not
+  built here).
+
+diff --git a/rts/Game/GameHelper.cpp b/rts/Game/GameHelper.cpp
+index 943488558..a5e243edf 100644
+--- a/rts/Game/GameHelper.cpp
++++ b/rts/Game/GameHelper.cpp
+@@ -37,6 +37,7 @@
+ #include "Sim/Weapons/WeaponDefHandler.h"
+ #include "Sim/Weapons/Weapon.h"
+ #include "System/EventHandler.h"
++#include "System/SafeUtil.h"
+ #include "System/SpringMath.h"
+ #include "System/Sound/ISoundChannels.h"
+ 
+@@ -166,8 +167,13 @@ void CGameHelper::DoExplosionDamage(
+ 		// damage directly
+ 		unit->DoDamage(expDamages, expImpulse, owner, weaponDefID, projectileID);
+ 	} else {
+-		// damage later
+-		waitingDamages[(gs->frameNum + int(expDist / expSpeed) - (DIRECT_EXPLOSION_DAMAGE_SPEED_SCALE - 1)) & (waitingDamages.size() - 1)].emplace_back(std::move(expDamages), expImpulse, ((owner != nullptr)? owner->id: -1), unit->id, weaponDefID, projectileID);
++		const int delay = (expSpeed == 0.0f)
++			? 0
++			: spring::SyncedFloatToInt(expDist / expSpeed);
++
++		// Wrap in unsigned arithmetic before masking the ring buffer index.
++		const unsigned int frame = static_cast<unsigned int>(gs->frameNum) + delay - (DIRECT_EXPLOSION_DAMAGE_SPEED_SCALE - 1);
++		waitingDamages[frame & (waitingDamages.size() - 1)].emplace_back(std::move(expDamages), expImpulse, ((owner != nullptr)? owner->id: -1), unit->id, weaponDefID, projectileID);
+ 	}
+ }
+ 
+diff --git a/rts/Lua/LuaHandle.cpp b/rts/Lua/LuaHandle.cpp
+index 114aa71bd..c9c336b08 100644
+--- a/rts/Lua/LuaHandle.cpp
++++ b/rts/Lua/LuaHandle.cpp
+@@ -4716,7 +4716,7 @@ void CLuaHandle::Cob2Lua(const LuaHashString& name, const CUnit* unit,
+ 			if (lua_isnumber(L, -2) && lua_isnumber(L, -1)) {
+ 				const int x = lua_toint(L, -2);
+ 				const int z = lua_toint(L, -1);
+-				args[a] = PACKXZ(x, z);
++				args[a] = PackXZ(x, z);
+ 			} else {
+ 				args[a] = 0;
+ 			}
+diff --git a/rts/Lua/LuaSyncedCtrl.cpp b/rts/Lua/LuaSyncedCtrl.cpp
+index bcb1ba136..4dbf3d523 100644
+--- a/rts/Lua/LuaSyncedCtrl.cpp
++++ b/rts/Lua/LuaSyncedCtrl.cpp
+@@ -77,6 +77,7 @@
+ #include "System/EventHandler.h"
+ #include "System/ObjectDependenceTypes.h"
+ #include "System/Log/ILog.h"
++#include "System/SafeUtil.h"
+ 
+ using std::max;
+ 
+@@ -1733,7 +1734,7 @@ static inline void ParseCobArgs(
+ 				const int x = lua_toint(L, -2);
+ 				const int z = lua_toint(L, -1);
+ 
+-				args[1 + (args[0]++)] = PACKXZ(x, z);
++				args[1 + (args[0]++)] = PackXZ(x, z);
+ 			} else {
+ 				args[1 + (args[0]++)] = 0;
+ 			}
+@@ -6436,8 +6437,8 @@ int LuaSyncedCtrl::AddHeightMap(lua_State* L)
+ 	const float h  = luaL_checkfloat(L, 3);
+ 
+ 	// quantize
+-	const int x = (int)(xl / SQUARE_SIZE);
+-	const int z = (int)(zl / SQUARE_SIZE);
++	const int x = spring::SyncedFloatToInt(xl / SQUARE_SIZE);
++	const int z = spring::SyncedFloatToInt(zl / SQUARE_SIZE);
+ 
+ 	// discard invalid coordinates
+ 	if ((x < 0) || (x > mapDims.mapx) ||
+@@ -6486,8 +6487,8 @@ int LuaSyncedCtrl::SetHeightMap(lua_State* L)
+ 	const float h  = luaL_checkfloat(L, 3);
+ 
+ 	// quantize
+-	const int x = (int)(xl / SQUARE_SIZE);
+-	const int z = (int)(zl / SQUARE_SIZE);
++	const int x = spring::SyncedFloatToInt(xl / SQUARE_SIZE);
++	const int z = spring::SyncedFloatToInt(zl / SQUARE_SIZE);
+ 
+ 	// discard invalid coordinates
+ 	if ((x < 0) || (x > mapDims.mapx) ||
+@@ -6738,8 +6739,8 @@ int LuaSyncedCtrl::AddOriginalHeightMap(lua_State* L)
+ 	const float h  = luaL_checkfloat(L, 3);
+ 
+ 	// quantize
+-	const int x = (int)(xl / SQUARE_SIZE);
+-	const int z = (int)(zl / SQUARE_SIZE);
++	const int x = spring::SyncedFloatToInt(xl / SQUARE_SIZE);
++	const int z = spring::SyncedFloatToInt(zl / SQUARE_SIZE);
+ 
+ 	// discard invalid coordinates
+ 	if ((x < 0) || (x > mapDims.mapx) ||
+@@ -6781,8 +6782,8 @@ int LuaSyncedCtrl::SetOriginalHeightMap(lua_State* L)
+ 	const float h  = luaL_checkfloat(L, 3);
+ 
+ 	// quantize
+-	const int x = (int)(xl / SQUARE_SIZE);
+-	const int z = (int)(zl / SQUARE_SIZE);
++	const int x = spring::SyncedFloatToInt(xl / SQUARE_SIZE);
++	const int z = spring::SyncedFloatToInt(zl / SQUARE_SIZE);
+ 
+ 	// discard invalid coordinates
+ 	if ((x < 0) || (x > mapDims.mapx) ||
+@@ -7005,8 +7006,8 @@ int LuaSyncedCtrl::AddSmoothMesh(lua_State* L)
+ 	const float h  = luaL_checkfloat(L, 3);
+ 
+ 	// quantize
+-	const int x = (int)(xl / smoothGround.GetResolution());
+-	const int z = (int)(zl / smoothGround.GetResolution());
++	const int x = spring::SyncedFloatToInt(xl / smoothGround.GetResolution());
++	const int z = spring::SyncedFloatToInt(zl / smoothGround.GetResolution());
+ 
+ 	// discard invalid coordinates
+ 	if ((x < 0) || (x > smoothGround.GetMaxX() - 1) ||
+@@ -7044,8 +7045,8 @@ int LuaSyncedCtrl::SetSmoothMesh(lua_State* L)
+ 	const float h  = luaL_checkfloat(L, 3);
+ 
+ 	// quantize
+-	const int x = (int)(xl / smoothGround.GetResolution());
+-	const int z = (int)(zl / smoothGround.GetResolution());
++	const int x = spring::SyncedFloatToInt(xl / smoothGround.GetResolution());
++	const int z = spring::SyncedFloatToInt(zl / smoothGround.GetResolution());
+ 
+ 	// discard invalid coordinates
+ 	if ((x < 0) || (x > smoothGround.GetMaxX() - 1) ||
+@@ -7122,8 +7123,8 @@ int LuaSyncedCtrl::SetSmoothMeshFunc(lua_State* L)
+  */
+ int LuaSyncedCtrl::SetMapSquareTerrainType(lua_State* L)
+ {
+-	const int hx = int(luaL_checkfloat(L, 1) / SQUARE_SIZE);
+-	const int hz = int(luaL_checkfloat(L, 2) / SQUARE_SIZE);
++	const int hx = spring::SyncedFloatToInt(luaL_checkfloat(L, 1) / SQUARE_SIZE);
++	const int hz = spring::SyncedFloatToInt(luaL_checkfloat(L, 2) / SQUARE_SIZE);
+ 
+ 	if ((hx < 0) || (hx >= mapDims.mapx) || (hz < 0) || (hz >= mapDims.mapy)) {
+ 		luaL_error(L, "Out of range: x = %d z = %d!", hx, hz);
+diff --git a/rts/Lua/LuaSyncedMoveCtrl.cpp b/rts/Lua/LuaSyncedMoveCtrl.cpp
+index 264ea4e1b..e98a2bf5d 100644
+--- a/rts/Lua/LuaSyncedMoveCtrl.cpp
++++ b/rts/Lua/LuaSyncedMoveCtrl.cpp
+@@ -16,6 +16,7 @@
+ #include "Sim/MoveTypes/HoverAirMoveType.h"
+ #include "Sim/Units/Unit.h"
+ #include "Sim/Units/UnitHandler.h"
++#include "System/SafeUtil.h"
+ #include "System/SpringMath.h"
+ #include "System/Log/ILog.h"
+ #include "System/SpringHash.h"
+@@ -463,7 +464,7 @@ int LuaSyncedMoveCtrl::SetHeading(lua_State* L)
+ 	if (moveType == nullptr)
+ 		return 0;
+ 
+-	const short heading = (short)luaL_checknumber(L, 2);
++	const short heading = spring::SyncedFloatToShort(luaL_checknumber(L, 2));
+ 	ASSERT_SYNCED((short)heading);
+ 	moveType->SetHeading(heading);
+ 	return 0;
+diff --git a/rts/Lua/LuaSyncedRead.cpp b/rts/Lua/LuaSyncedRead.cpp
+index 4c71083fb..8309c6de3 100644
+--- a/rts/Lua/LuaSyncedRead.cpp
++++ b/rts/Lua/LuaSyncedRead.cpp
+@@ -1,6 +1,7 @@
+ /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
+ 
+ #include "LuaSyncedRead.h"
++#include "System/SafeUtil.h"
+ 
+ #include "LuaInclude.h"
+ 
+@@ -1425,7 +1426,8 @@ int LuaSyncedRead::GetVectorFromHeading(lua_State* L)
+  */
+ int LuaSyncedRead::GetFacingFromHeading(lua_State* L)
+ {
+-	lua_pushnumber(L, ::GetFacingFromHeading(luaL_checknumber(L, 1)));
++	const short heading = spring::SyncedFloatToShort(luaL_checknumber(L, 1));
++	lua_pushnumber(L, ::GetFacingFromHeading(heading));
+ 	return 1;
+ }
+ 
+diff --git a/rts/Lua/LuaUtils.cpp b/rts/Lua/LuaUtils.cpp
+index caebc42cc..1bc985d4e 100644
+--- a/rts/Lua/LuaUtils.cpp
++++ b/rts/Lua/LuaUtils.cpp
+@@ -1094,7 +1094,7 @@ static bool ParseCommandTimeOut(
+ 	if (!lua_isnumber(L, idx))
+ 		return false;
+ 
+-	cmd.SetTimeOut(lua_tonumber(L, idx));
++	cmd.SetTimeOut(lua_toint(L, idx));
+ 	return true;
+ }
+ 
+diff --git a/rts/Sim/Features/Feature.cpp b/rts/Sim/Features/Feature.cpp
+index b458e7abd..f33de500a 100644
+--- a/rts/Sim/Features/Feature.cpp
++++ b/rts/Sim/Features/Feature.cpp
+@@ -1,6 +1,9 @@
+ /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
+ 
+ #include "Feature.h"
++
++#include <cstdint>
++
+ #include "FeatureDef.h"
+ #include "FeatureDefHandler.h"
+ #include "FeatureMemPool.h"
+@@ -27,6 +30,7 @@
+ #include "Sim/Units/UnitHandler.h"
+ #include "System/EventHandler.h"
+ #include "System/SpringMath.h"
++#include "System/SafeUtil.h"
+ #include "System/creg/DefTypes.h"
+ #include "System/Log/ILog.h"
+ 
+@@ -364,7 +368,7 @@ bool CFeature::AddBuildPower(CUnit* builder, float amount)
+ 
+ 		const int oldChunk  = ChunkNumber(oldReclaimLeft);
+ 		const int newChunk  = ChunkNumber(reclaimLeft);
+-		const int numChunks = oldChunk - newChunk;
++		const std::int64_t numChunks = static_cast<std::int64_t>(oldChunk) - newChunk;
+ 
+ 		if (numChunks != 0) {
+ 			order.add = defResources * (numChunks * chunkSize);
+@@ -732,7 +736,7 @@ void CFeature::EmitGeoSmoke()
+ }
+ 
+ 
+-int CFeature::ChunkNumber(float f) { return int(math::ceil(f * modInfo.reclaimMethod)); }
++int CFeature::ChunkNumber(float f) { return spring::SyncedFloatToInt(math::ceil(f * modInfo.reclaimMethod)); }
+ 
+ // note: this is not actually used by GroundBlockingObjectMap anymore, just
+ // to distinguish unit and feature ID's (values >= MaxUnits() correspond to
+diff --git a/rts/Sim/Misc/GroundBlockingObjectMap.cpp b/rts/Sim/Misc/GroundBlockingObjectMap.cpp
+index 3c35bae73..f1f690b20 100644
+--- a/rts/Sim/Misc/GroundBlockingObjectMap.cpp
++++ b/rts/Sim/Misc/GroundBlockingObjectMap.cpp
+@@ -11,6 +11,7 @@
+ #include "Sim/Path/IPathManager.h"
+ #include "Sim/Units/Unit.h"
+ #include "System/ContainerUtil.h"
++#include "System/SafeUtil.h"
+ #include "System/SpringHash.h"
+ 
+ #include "System/Misc/TracyDefs.h"
+@@ -168,8 +169,8 @@ CSolidObject* CGroundBlockingObjectMap::GroundBlocked(int x, int z) const {
+ 
+ CSolidObject* CGroundBlockingObjectMap::GroundBlocked(const float3& pos) const {
+ 	RECOIL_DETAILED_TRACY_ZONE;
+-	const int xSqr = int(pos.x / SQUARE_SIZE);
+-	const int zSqr = int(pos.z / SQUARE_SIZE);
++	const int xSqr = spring::SyncedFloatToInt(pos.x / SQUARE_SIZE);
++	const int zSqr = spring::SyncedFloatToInt(pos.z / SQUARE_SIZE);
+ 	return (GroundBlocked(xSqr, zSqr));
+ }
+ 
+@@ -200,8 +201,8 @@ bool CGroundBlockingObjectMap::GroundBlocked(int x, int z, const CSolidObject* i
+ bool CGroundBlockingObjectMap::GroundBlocked(const float3& pos, const CSolidObject* ignoreObj) const
+ {
+ 	RECOIL_DETAILED_TRACY_ZONE;
+-	const int xSqr = static_cast<unsigned>(pos.x / SQUARE_SIZE);
+-	const int zSqr = static_cast<unsigned>(pos.z / SQUARE_SIZE);
++	const int xSqr = spring::SyncedFloatToInt(pos.x / SQUARE_SIZE);
++	const int zSqr = spring::SyncedFloatToInt(pos.z / SQUARE_SIZE);
+ 	return (GroundBlocked(xSqr, zSqr, ignoreObj));
+ }
+ 
+diff --git a/rts/Sim/Misc/ModInfo.cpp b/rts/Sim/Misc/ModInfo.cpp
+index c7bf4e4ef..3b3f41c3b 100644
+--- a/rts/Sim/Misc/ModInfo.cpp
++++ b/rts/Sim/Misc/ModInfo.cpp
+@@ -10,6 +10,7 @@
+ #include "System/Log/ILog.h"
+ #include "System/FileSystem/ArchiveScanner.h"
+ #include "System/Exceptions.h"
++#include "System/SafeUtil.h"
+ #include "System/SpringMath.h"
+ 
+ #include <fmt/format.h>
+@@ -254,7 +255,7 @@ void CModInfo::Init(const std::string& modFileName)
+ 		const LuaTable& constructionTbl = root.SubTable("construction");
+ 
+ 		constructionDecay = constructionTbl.GetBool("constructionDecay", constructionDecay);
+-		constructionDecayTime = (int)(constructionTbl.GetFloat("constructionDecayTime", (float)constructionDecayTime / GAME_SPEED) * GAME_SPEED);
++		constructionDecayTime = spring::SyncedFloatToInt(constructionTbl.GetFloat("constructionDecayTime", (float)constructionDecayTime / GAME_SPEED) * GAME_SPEED);
+ 		constructionDecaySpeed = constructionTbl.GetFloat("constructionDecaySpeed", constructionDecaySpeed);
+ 		insertBuiltUnitMoveCommand = constructionTbl.GetBool("insertBuiltUnitMoveCommand", insertBuiltUnitMoveCommand);
+ 	}
+@@ -387,7 +388,7 @@ void CModInfo::Init(const std::string& modFileName)
+ 		//misc
+ 		const LuaTable& misc = root.SubTable("misc");
+ 
+-		windChangeReportPeriod = static_cast<int>(math::roundf(misc.GetFloat("windChangeReportPeriod", static_cast<float>(windChangeReportPeriod) / GAME_SPEED) * GAME_SPEED));
++		windChangeReportPeriod = spring::SyncedFloatToInt(math::roundf(misc.GetFloat("windChangeReportPeriod", static_cast<float>(windChangeReportPeriod) / GAME_SPEED) * GAME_SPEED));
+ 	}
+ 
+ 	// Hard checks
+diff --git a/rts/Sim/MoveTypes/GroundMoveType.cpp b/rts/Sim/MoveTypes/GroundMoveType.cpp
+index f74a1b92e..7f7b1712c 100644
+--- a/rts/Sim/MoveTypes/GroundMoveType.cpp
++++ b/rts/Sim/MoveTypes/GroundMoveType.cpp
+@@ -3,6 +3,8 @@
+ // #undef NDEBUG
+ 
+ #include "GroundMoveType.h"
++#include <cstdint>
++#include <limits>
+ #include "MoveDefHandler.h"
+ #include "Components/MoveTypesComponents.h"
+ #include "ExternalAI/EngineOutHandler.h"
+@@ -34,6 +36,7 @@
+ #include "System/creg/STL_Tuple.h"
+ #include "System/EventHandler.h"
+ #include "System/Log/ILog.h"
++#include "System/SafeUtil.h"
+ #include "System/FastMath.h"
+ #include "System/SpringMath.h"
+ #include "System/TimeProfiler.h"
+@@ -3322,7 +3325,7 @@ bool CGroundMoveType::UpdateDirectControl()
+ 		ChangeSpeed(0.0f, false, true);
+ 	}
+ 
+-	const short unitTurnRate = FloatToHeading(turnRate);
++	const short unitTurnRate = spring::SyncedFloatToShort(turnRate);
+ 	if (unitCon.left ) { ChangeHeading(owner->heading + unitTurnRate); turnSign =  1.0f; }
+ 	if (unitCon.right) { ChangeHeading(owner->heading - unitTurnRate); turnSign = -1.0f; }
+ 
+@@ -3339,6 +3342,15 @@ void CGroundMoveType::UpdatePos(const CUnit* unit, const float3& moveDir, float3
+ 	const float3 prevPos = unit->pos;
+ 	const float3 newPos = unit->pos + moveDir;
+ 	resultantMove = moveDir;
++	// Keep square coordinates below the range where float loses integer precision.
++	constexpr float maxSafePosition = (1u << std::numeric_limits<float>::digits) * SQUARE_SIZE;
++	if (!(prevPos.x > -maxSafePosition && prevPos.x < maxSafePosition &&
++	      prevPos.z > -maxSafePosition && prevPos.z < maxSafePosition &&
++	       newPos.x > -maxSafePosition && newPos.x < maxSafePosition &&
++	       newPos.z > -maxSafePosition && newPos.z < maxSafePosition)) {
++		resultantMove = ZeroVector;
++		return;
++	}
+ 
+ 	// The series of tests done here will benefit from using the same cached results.
+ 	MoveDef* md = unit->moveDef;
+@@ -3352,11 +3364,11 @@ void CGroundMoveType::UpdatePos(const CUnit* unit, const float3& moveDir, float3
+ 		virtualObject.DisableHeightChecks();
+ 
+ 	auto toMapSquare = [](float3 pos) {
+-		return int2({int(pos.x / SQUARE_SIZE), int(pos.z / SQUARE_SIZE)});
++		return int2({spring::SyncedFloatToInt(pos.x / SQUARE_SIZE), spring::SyncedFloatToInt(pos.z / SQUARE_SIZE)});
+ 	};
+ 
+ 	auto toSquareId = [](int2 square) {
+-		return (square.y * mapDims.mapx) + square.x;
++		return (static_cast<std::int64_t>(square.y) * mapDims.mapx) + square.x;
+ 	};
+ 
+ 	auto isSquareOpen = [this, md, unit, &tempNum, thread, &toMapSquare, &virtualObject, &queryState, &isSubmersible](float3 pos) {
+@@ -3390,7 +3402,7 @@ void CGroundMoveType::UpdatePos(const CUnit* unit, const float3& moveDir, float3
+ 
+ 	const int2 prevSquare = toMapSquare(prevPos);
+ 	const int2 newSquare = toMapSquare(newPos);
+-	const int newPosStartSquare = toSquareId(newSquare);
++	const std::int64_t newPosStartSquare = toSquareId(newSquare);
+ 	if (!positionStuck && toSquareId(prevSquare) == newPosStartSquare) { return; }
+ 
+ 	bool isSquareBlocked = !isSquareOpen(newPos);
+@@ -3429,7 +3441,7 @@ void CGroundMoveType::UpdatePos(const CUnit* unit, const float3& moveDir, float3
+ 		const float speed = moveDir.Length2D();
+ 
+ 		auto tryToMove =
+-				[this, &isSquareOpen, &prevPos, &newPosStartSquare, &resultantMove]
++				[this, &isSquareOpen, &prevPos, &newPosStartSquare, &resultantMove, &toMapSquare, &toSquareId]
+ 				(const float3& newPos, float3 posOffset, float maxDisplacement = 0.f)
+ 			{
+ 			// units are moved in relation to their previous position.
+@@ -3438,7 +3450,7 @@ void CGroundMoveType::UpdatePos(const CUnit* unit, const float3& moveDir, float3
+ 				offsetFromPrev.SafeNormalize2D() *= maxDisplacement;
+ 			}
+ 			float3 posToTest = prevPos + offsetFromPrev;
+-			int curSquare = int(posToTest.z / SQUARE_SIZE)*mapDims.mapx + int(posToTest.x / SQUARE_SIZE);
++			const std::int64_t curSquare = toSquareId(toMapSquare(posToTest));
+ 			if (curSquare != newPosStartSquare) {
+ 				bool updatePos = isSquareOpen(posToTest);
+ 				if (updatePos) {
+@@ -3720,7 +3732,7 @@ bool CGroundMoveType::SetMemberValue(unsigned int memberHash, void* memberValue)
+ 		const auto pred = [memberHash](const std::pair<unsigned int, short*>& p) { return (memberHash == p.first); };
+ 		const auto iter = std::find_if(gmtMemberData.shorts.begin(), gmtMemberData.shorts.end(), pred);
+ 		if (iter != gmtMemberData.shorts.end()) {
+-			*(iter->second) = short(*(reinterpret_cast<float*>(memberValue))); // sic (see SetMoveTypeValue)
++			*(iter->second) = spring::SyncedFloatToShort(*(reinterpret_cast<float*>(memberValue))); // sic (see SetMoveTypeValue)
+ 			return true;
+ 		}
+ 	}
+diff --git a/rts/Sim/MoveTypes/HoverAirMoveType.cpp b/rts/Sim/MoveTypes/HoverAirMoveType.cpp
+index e0f68b89e..67015090d 100644
+--- a/rts/Sim/MoveTypes/HoverAirMoveType.cpp
++++ b/rts/Sim/MoveTypes/HoverAirMoveType.cpp
+@@ -14,6 +14,7 @@
+ #include "Sim/Units/Unit.h"
+ #include "Sim/Units/UnitDef.h"
+ #include "Sim/Units/CommandAI/CommandAI.h"
++#include "System/SafeUtil.h"
+ #include "System/SpringMath.h"
+ #include "System/Matrix44f.h"
+ #include "System/SpringHash.h"
+@@ -671,9 +672,11 @@ void CHoverAirMoveType::UpdateHeading()
+ 	const short deltaHeading = refHeading - owner->heading;
+ 
+ 	if (deltaHeading > 0) {
+-		owner->AddHeading(std::min(deltaHeading, short( turnRate)), owner->IsOnGround(), false, 0.0f);
++		const short turn = spring::SyncedFloatToShort(turnRate);
++		owner->AddHeading(std::min(deltaHeading, turn), owner->IsOnGround(), false, 0.0f);
+ 	} else {
+-		owner->AddHeading(std::max(deltaHeading, short(-turnRate)), owner->IsOnGround(), false, 0.0f);
++		const short turn = spring::SyncedFloatToShort(-turnRate);
++		owner->AddHeading(std::max(deltaHeading, turn), owner->IsOnGround(), false, 0.0f);
+ 	}
+ }
+ 
+diff --git a/rts/Sim/MoveTypes/StrafeAirMoveType.cpp b/rts/Sim/MoveTypes/StrafeAirMoveType.cpp
+index cb50ff9f2..83722db0d 100644
+--- a/rts/Sim/MoveTypes/StrafeAirMoveType.cpp
++++ b/rts/Sim/MoveTypes/StrafeAirMoveType.cpp
+@@ -15,6 +15,7 @@
+ #include "Sim/Units/UnitDef.h"
+ #include "Sim/Units/CommandAI/CommandAI.h"
+ #include "Sim/Weapons/Weapon.h"
++#include "System/SafeUtil.h"
+ #include "System/SpringMath.h"
+ #include "System/SpringHash.h"
+ 
+@@ -1431,7 +1432,7 @@ bool CStrafeAirMoveType::SetMemberValue(unsigned int memberHash, void* memberVal
+ 
+ 	for (size_t n = 0; n < sizeof(intMemberPtrs) / sizeof(intMemberPtrs[0]); n++) {
+ 		if (memberHash == INT_MEMBER_HASHES[n]) {
+-			*(intMemberPtrs[n]) = int(*(reinterpret_cast<float*>(memberValue))); // sic (see SetMoveTypeValue)
++			*(intMemberPtrs[n]) = spring::SyncedFloatToInt(*(reinterpret_cast<float*>(memberValue))); // sic (see SetMoveTypeValue)
+ 			return true;
+ 		}
+ 	}
+diff --git a/rts/Sim/Path/HAPFS/PathingState.cpp b/rts/Sim/Path/HAPFS/PathingState.cpp
+index e59a9d929..773e09c28 100644
+--- a/rts/Sim/Path/HAPFS/PathingState.cpp
++++ b/rts/Sim/Path/HAPFS/PathingState.cpp
+@@ -27,6 +27,7 @@
+ #include "System/FileSystem/FileSystem.h"
+ #include "System/FileSystem/FileQueryFlags.h"
+ #include "System/Platform/Threading.h"
++#include "System/SafeUtil.h"
+ #include "System/StringUtil.h"
+ #include "System/Threading/ThreadPool.h" // for_mt
+ 
+@@ -924,10 +925,16 @@ void PathingState::PromotePathForCurrentFrame(
+ 	)
+ {
+ 	RECOIL_DETAILED_TRACY_ZONE;
+-	int2 strtBlock = {int(startPosition.x / BLOCK_PIXEL_SIZE), int(startPosition.z / BLOCK_PIXEL_SIZE)};;
+-	int2 goalBlock = {int(goalPosition.x / BLOCK_PIXEL_SIZE), int(goalPosition.z / BLOCK_PIXEL_SIZE)};
++	const int2 startBlock = {
++		spring::SyncedFloatToInt(startPosition.x / BLOCK_PIXEL_SIZE),
++		spring::SyncedFloatToInt(startPosition.z / BLOCK_PIXEL_SIZE)
++	};
++	const int2 goalBlock = {
++		spring::SyncedFloatToInt(goalPosition.x / BLOCK_PIXEL_SIZE),
++		spring::SyncedFloatToInt(goalPosition.z / BLOCK_PIXEL_SIZE)
++	};
+ 
+-	pathCache[synced]->AddPath(path, result, strtBlock, goalBlock, goalRadius, pathType);
++	pathCache[synced]->AddPath(path, result, startBlock, goalBlock, goalRadius, pathType);
+ }
+ 
+ std::uint32_t PathingState::CalcHash(const char* caller) const
+diff --git a/rts/Sim/Path/IPathController.cpp b/rts/Sim/Path/IPathController.cpp
+index 5af1499bd..eb3f13a3b 100644
+--- a/rts/Sim/Path/IPathController.cpp
++++ b/rts/Sim/Path/IPathController.cpp
+@@ -1,6 +1,7 @@
+ /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
+ #include "IPathController.h"
+ #include "Sim/Units/Unit.h"
++#include "System/SafeUtil.h"
+ #include "System/SpringMath.h"
+ 
+ float GMTDefaultPathController::GetDeltaSpeed(
+@@ -54,9 +55,9 @@ short GMTDefaultPathController::GetDeltaHeading(
+ 	short deltaHeading = newHeading - oldHeading;
+ 
+ 	if (deltaHeading > 0) {
+-		deltaHeading = std::min(deltaHeading, short( maxTurnRate));
++		deltaHeading = std::min(deltaHeading, spring::SyncedFloatToShort(maxTurnRate));
+ 	} else {
+-		deltaHeading = std::max(deltaHeading, short(-maxTurnRate));
++		deltaHeading = std::max(deltaHeading, spring::SyncedFloatToShort(-maxTurnRate));
+ 	}
+ 
+ 	// no orientation changes if not on ground
+@@ -79,7 +80,7 @@ short GMTDefaultPathController::GetDeltaHeading(
+ 	// add lookahead term to avoid overshooting target heading
+ 	// note that turnBrakeDist is always positive
+ 	const short brakeDistFactor = (absTurnSpeed >= maxTurnAccel);
+-	const short brakeDist = FloatToHeading(turnBrakeDist * Sign(curTurnSpeed));
++	const short brakeDist = spring::SyncedFloatToShort(turnBrakeDist * Sign(curTurnSpeed));
+ 	const short stopTurnHeading = oldHeading + (brakeDist * brakeDistFactor);
+ 	const short curDeltaHeading = newHeading - stopTurnHeading;
+ 
+@@ -91,7 +92,8 @@ short GMTDefaultPathController::GetDeltaHeading(
+ 
+ 	// less realistic to nullify speed in air, but saves headaches
+ 	// (high-turnrate units leaving the ground do not behave well)
+-	return (*curTurnSpeedPtr = std::clamp(curTurnSpeed * (1 - owner->IsInAir()), -maxTurnSpeed, maxTurnSpeed));
++	*curTurnSpeedPtr = std::clamp(curTurnSpeed * (1 - owner->IsInAir()), -maxTurnSpeed, maxTurnSpeed);
++	return spring::SyncedFloatToShort(*curTurnSpeedPtr);
+ }
+ 
+ bool GMTDefaultPathController::IgnoreTerrain(const MoveDef& md, const float3& pos) const {
+diff --git a/rts/Sim/Units/BuildInfo.cpp b/rts/Sim/Units/BuildInfo.cpp
+index 6436a6e64..8dade414b 100644
+--- a/rts/Sim/Units/BuildInfo.cpp
++++ b/rts/Sim/Units/BuildInfo.cpp
+@@ -3,6 +3,7 @@
+ 
+ #include "UnitDef.h"
+ #include "UnitDefHandler.h"
++#include "System/SafeUtil.h"
+ #include "System/SpringMath.h"
+ #include "System/float3.h"
+ 
+@@ -18,13 +19,13 @@ BuildInfo::BuildInfo()
+ BuildInfo::BuildInfo(const UnitDef* def, const float3& pos, int facing)
+ 	: def(def)
+ 	, pos(pos)
+-	, buildFacing(std::abs(facing) % NUM_FACINGS)
++	, buildFacing(std::abs(facing % NUM_FACINGS))
+ {}
+ 
+ BuildInfo::BuildInfo(const std::string& name, const float3& pos, int facing)
+ 	: def(unitDefHandler->GetUnitDefByName(name))
+ 	, pos(pos)
+-	, buildFacing(std::abs(facing) % NUM_FACINGS)
++	, buildFacing(std::abs(facing % NUM_FACINGS))
+ {}
+ 
+ 
+@@ -64,7 +65,7 @@ bool BuildInfo::Parse(const Command& c)
+ 	buildFacing = FACING_SOUTH;
+ 
+ 	if (c.GetNumParams() == 4)
+-		buildFacing = std::abs(int(c.GetParam(3))) % NUM_FACINGS;
++		buildFacing = std::abs(spring::SyncedFloatToInt(c.GetParam(3)) % NUM_FACINGS);
+ 
+ 	return true;
+ }
+diff --git a/rts/Sim/Units/CommandAI/AirCAI.cpp b/rts/Sim/Units/CommandAI/AirCAI.cpp
+index 20e9b266b..18df86728 100644
+--- a/rts/Sim/Units/CommandAI/AirCAI.cpp
++++ b/rts/Sim/Units/CommandAI/AirCAI.cpp
+@@ -17,6 +17,7 @@
+ #include "Sim/Weapons/WeaponDefHandler.h"
+ #include "System/EventHandler.h"
+ #include "System/SpringMath.h"
++#include "System/SafeUtil.h"
+ #include "System/Log/ILog.h"
+ #include "System/StringUtil.h"
+ 
+@@ -397,7 +398,7 @@ void CAirCAI::ExecuteAttack(Command& c)
+ 	}
+ 
+ 	if (inCommand == CMD_ATTACK) {
+-		if (targetDied || (c.GetNumParams() == 1 && UpdateTargetLostTimer(int(c.GetParam(0))) == 0)) {
++		if (targetDied || (c.GetNumParams() == 1 && UpdateTargetLostTimer(spring::SyncedFloatToInt(c.GetParam(0))) == 0)) {
+ 			StopMoveAndFinishCommand();
+ 			return;
+ 		}
+diff --git a/rts/Sim/Units/CommandAI/BuilderCAI.cpp b/rts/Sim/Units/CommandAI/BuilderCAI.cpp
+index e93894c74..d8a9c45aa 100644
+--- a/rts/Sim/Units/CommandAI/BuilderCAI.cpp
++++ b/rts/Sim/Units/CommandAI/BuilderCAI.cpp
+@@ -25,6 +25,7 @@
+ #include "Sim/Units/UnitTypes/Factory.h"
+ #include "Sim/Units/CommandAI/BuilderCaches.h"
+ #include "System/SpringMath.h"
++#include "System/SafeUtil.h"
+ #include "System/StringUtil.h"
+ #include "System/EventHandler.h"
+ #include "System/Exceptions.h"
+@@ -442,7 +443,7 @@ void CBuilderCAI::GiveCommandReal(const Command& c, bool fromSynced)
+ 
+ 	// don't guard yourself
+ 	if ((c.GetID() == CMD_GUARD) &&
+-	    (c.GetNumParams() == 1) && ((int)c.GetParam(0) == owner->id)) {
++	    (c.GetNumParams() == 1) && (spring::SyncedFloatToInt(c.GetParam(0)) == owner->id)) {
+ 		return;
+ 	}
+ 
+@@ -463,7 +464,7 @@ void CBuilderCAI::GiveCommandReal(const Command& c, bool fromSynced)
+ 		bi.pos = c.GetPos(0);
+ 
+ 		if (c.GetNumParams() == 4)
+-			bi.buildFacing = abs((int)c.GetParam(3)) % NUM_FACINGS;
++			bi.buildFacing = std::abs(spring::SyncedFloatToInt(c.GetParam(3)) % NUM_FACINGS);
+ 
+ 		bi.def = unitDefHandler->GetUnitDefByID(-c.GetID());
+ 		bi.pos = CGameHelper::Pos2BuildPos(bi, true);
+diff --git a/rts/Sim/Units/CommandAI/CommandAI.cpp b/rts/Sim/Units/CommandAI/CommandAI.cpp
+index 880105d2e..3a9b192b0 100644
+--- a/rts/Sim/Units/CommandAI/CommandAI.cpp
++++ b/rts/Sim/Units/CommandAI/CommandAI.cpp
+@@ -1496,7 +1496,7 @@ void CCommandAI::ExecuteAttack(Command& c)
+ 	assert(owner->unitDef->canAttack);
+ 
+ 	if (inCommand == CMD_ATTACK) {
+-		if (targetDied || (c.GetNumParams() == 1 && UpdateTargetLostTimer(int(c.GetParam(0))) == 0)) {
++		if (targetDied || (c.GetNumParams() == 1 && UpdateTargetLostTimer(spring::SyncedFloatToInt(c.GetParam(0))) == 0)) {
+ 			FinishCommand();
+ 			return;
+ 		}
+diff --git a/rts/Sim/Units/CommandAI/MobileCAI.cpp b/rts/Sim/Units/CommandAI/MobileCAI.cpp
+index f7beb26de..fdbc69a79 100644
+--- a/rts/Sim/Units/CommandAI/MobileCAI.cpp
++++ b/rts/Sim/Units/CommandAI/MobileCAI.cpp
+@@ -26,6 +26,7 @@
+ #include "System/Log/ILog.h"
+ #include "System/EventHandler.h"
+ #include "System/SpringMath.h"
++#include "System/SafeUtil.h"
+ #include "System/StringUtil.h"
+ #include <assert.h>
+ 
+@@ -297,7 +298,7 @@ void CMobileCAI::GiveCommandReal(const Command& c, bool fromSynced)
+ 				return;
+ 
+ 			// toggle between the "land" and "fly" idle-modes
+-			airMT->autoLand = (int(c.GetParam(0)) == 1);
++			airMT->autoLand = (spring::SyncedFloatToInt(c.GetParam(0)) == 1);
+ 
+ 			if (!airMT->owner->beingBuilt) {
+ 				if (!airMT->autoLand)
+@@ -952,7 +953,7 @@ void CMobileCAI::ExecuteAttack(Command& c)
+ 
+ 	// if our target is dead or we lost it then stop attacking
+ 	// NOTE: unit should actually just continue to target area!
+-	if (targetDied || (c.GetNumParams() == 1 && UpdateTargetLostTimer(int(c.GetParam(0))) == 0)) {
++	if (targetDied || (c.GetNumParams() == 1 && UpdateTargetLostTimer(spring::SyncedFloatToInt(c.GetParam(0))) == 0)) {
+ 		// cancel keeppointingto
+ 		StopMoveAndFinishCommand();
+ 		return;
+@@ -1386,7 +1387,7 @@ void CMobileCAI::ExecuteLoadUnits(Command& c)
+ 				} else {
+ 					const Command& currentUnitCommand = unit->commandAI->commandQue[0];
+ 
+-					if ((currentUnitCommand.GetID() == CMD_LOAD_ONTO) && (currentUnitCommand.GetNumParams() == 1) && (int(currentUnitCommand.GetParam(0)) == owner->id)) {
++					if ((currentUnitCommand.GetID() == CMD_LOAD_ONTO) && (currentUnitCommand.GetNumParams() == 1) && (spring::SyncedFloatToInt(currentUnitCommand.GetParam(0)) == owner->id)) {
+ 						if ((unit->moveType->progressState == AMoveType::Failed) && (owner->moveType->progressState == AMoveType::Failed)) {
+ 							unit->commandAI->FinishCommand();
+ 							StopMoveAndFinishCommand();
+@@ -1406,7 +1407,7 @@ void CMobileCAI::ExecuteLoadUnits(Command& c)
+ 				return;
+ 			}
+ 
+-			if (!owner->CanTransport(unit) || !UpdateTargetLostTimer(int(c.GetParam(0)))) {
++			if (!owner->CanTransport(unit) || !UpdateTargetLostTimer(spring::SyncedFloatToInt(c.GetParam(0)))) {
+ 				StopMoveAndFinishCommand();
+ 				return;
+ 			}
+@@ -1600,7 +1601,7 @@ bool CMobileCAI::AllowedCommand(const Command& c, bool fromSynced)
+ 				if (fromSynced) {
+ 					// point transported buildings (...) in their wanted direction after unloading
+ 					for (const CUnit::TransportedUnit& tu: transportees) {
+-						tu.unit->buildFacing = std::abs(int(c.GetParam(4))) % NUM_FACINGS;
++						tu.unit->buildFacing = std::abs(spring::SyncedFloatToInt(c.GetParam(4)) % NUM_FACINGS);
+ 					}
+ 				}
+ 			}
+diff --git a/rts/Sim/Units/Scripts/CobInstance.cpp b/rts/Sim/Units/Scripts/CobInstance.cpp
+index e073959df..6285ddcda 100644
+--- a/rts/Sim/Units/Scripts/CobInstance.cpp
++++ b/rts/Sim/Units/Scripts/CobInstance.cpp
+@@ -33,6 +33,7 @@
+ #include "Sim/Weapons/PlasmaRepulser.h"
+ #include "Sim/Weapons/WeaponDefHandler.h"
+ #include "Sim/Weapons/Weapon.h"
++#include "System/SafeUtil.h"
+ #include "System/StringUtil.h"
+ #include "System/SpringMath.h"
+ #include "System/Sound/ISoundChannels.h"
+@@ -44,15 +45,11 @@
+ 
+ // COB scripts encode angles as TA units where a full turn is COBSCALE (65536),
+ // so any angle past a half turn exceeds the range of a signed short and is meant
+-// to wrap around (it is a circular 16-bit angle). Truncating the scaled value to
+-// int first is well defined for the bounded angles the sim feeds in, and the
+-// following int->short narrowing performs that modular wrap deterministically.
+-// Converting straight from float to short would be undefined behaviour once the
+-// value leaves short's range, and produced different results on arm64 vs x86,
+-// desyncing multiplayer.
++// to wrap around (it is a circular 16-bit angle). Convert through the synced
++// integer helper so nonfinite values cannot trigger undefined float-to-int casts.
+ static inline short RadAngleToCobShort(float radAngle)
+ {
+-	return static_cast<short>(static_cast<int>(radAngle * RAD2TAANG));
++	return spring::SyncedFloatToShort(radAngle * RAD2TAANG);
+ }
+ 
+ 
+@@ -240,7 +237,7 @@ void CCobInstance::Killed()
+ 	std::array<int, 1 + MAX_COB_ARGS> callinArgs;
+ 
+ 	callinArgs[0] = 2;
+-	callinArgs[1] = int(unit->recentDamage / unit->maxHealth * 100);
++	callinArgs[1] = spring::SyncedFloatToInt(unit->recentDamage / unit->maxHealth * 100);
+ 	callinArgs[2] = 0;
+ 
+ 	Call(COBFN_Killed, callinArgs, CBKilled, 0, nullptr);
+@@ -250,7 +247,7 @@ void CCobInstance::Killed()
+ void CCobInstance::WindChanged(float heading, float speed)
+ {
+ 	ZoneScoped;
+-	Call(COBFN_SetSpeed, int(speed * 3000.0f));
++	Call(COBFN_SetSpeed, spring::SyncedFloatToInt(speed * 3000.0f));
+ 	Call(COBFN_SetDirection, RadAngleToCobShort(heading));
+ }
+ 
+@@ -258,7 +255,7 @@ void CCobInstance::WindChanged(float heading, float speed)
+ void CCobInstance::ExtractionRateChanged(float speed)
+ {
+ 	ZoneScoped;
+-	Call(COBFN_SetSpeed, int(speed * 500.0f));
++	Call(COBFN_SetSpeed, spring::SyncedFloatToInt(speed * 500.0f));
+ 
+ 	if (!unit->activated)
+ 		return;
+@@ -278,8 +275,8 @@ void CCobInstance::RockUnit(const float3& rockDir)
+ 	std::array<int, 1 + MAX_COB_ARGS> callinArgs;
+ 
+ 	callinArgs[0] = 2;
+-	callinArgs[1] = int(rockDir.z);
+-	callinArgs[2] = int(rockDir.x);
++	callinArgs[1] = spring::SyncedFloatToInt(rockDir.z);
++	callinArgs[2] = spring::SyncedFloatToInt(rockDir.x);
+ 
+ 	Call(COBFN_RockUnit, callinArgs);
+ }
+@@ -296,15 +293,15 @@ void CCobInstance::HitByWeapon(const float3& hitDir, int weaponDefId, float& ino
+ 	std::array<int, 1 + MAX_COB_ARGS> callinArgs;
+ 
+ 	callinArgs[0] = 2;
+-	callinArgs[1] = int(hitDir.z);
+-	callinArgs[2] = int(hitDir.x);
++	callinArgs[1] = spring::SyncedFloatToInt(hitDir.z);
++	callinArgs[2] = spring::SyncedFloatToInt(hitDir.x);
+ 
+ 	if (HasFunction(COBFN_HitByWeaponId)) {
+ 		const WeaponDef* wd = weaponDefHandler->GetWeaponDefByID(weaponDefId);
+ 
+ 		callinArgs[0] = 4;
+ 		callinArgs[3] = ((wd != nullptr)? wd->id : -1);
+-		callinArgs[4] = int(100 * inoutDamage);
++		callinArgs[4] = spring::SyncedFloatToInt(100 * inoutDamage);
+ 		// weaponHitMod, not an actual arg
+ 		callinArgs[MAX_COB_ARGS] = 1;
+ 
+@@ -356,7 +353,7 @@ void CCobInstance::BeginTransport(const CUnit* unit)
+ {
+ 	ZoneScoped;
+ 	// COB uses model height to identify units
+-	Call(COBFN_BeginTransport, int(unit->model->height * 65536));
++	Call(COBFN_BeginTransport, spring::SyncedFloatToInt(unit->model->height * 65536));
+ }
+ 
+ 
+@@ -367,7 +364,7 @@ int CCobInstance::QueryTransport(const CUnit* unit)
+ 
+ 	callinArgs[0] = 2;
+ 	callinArgs[1] = 0;
+-	callinArgs[2] = int(unit->model->height * 65536);
++	callinArgs[2] = spring::SyncedFloatToInt(unit->model->height * 65536);
+ 
+ 	Call(COBFN_QueryTransport, callinArgs);
+ 	return callinArgs[0];
+@@ -389,7 +386,7 @@ void CCobInstance::TransportDrop(const CUnit* unit, const float3& pos)
+ 
+ 	callinArgs[0] = 2;
+ 	callinArgs[1] = unit->id;
+-	callinArgs[2] = PACKXZ(pos.x, pos.z);
++	callinArgs[2] = PackXZ(pos.x, pos.z);
+ 
+ 	Call(COBFN_TransportDrop, callinArgs);
+ }
+diff --git a/rts/Sim/Units/Scripts/CobInstance.h b/rts/Sim/Units/Scripts/CobInstance.h
+index 96614a27c..4df7dfed7 100644
+--- a/rts/Sim/Units/Scripts/CobInstance.h
++++ b/rts/Sim/Units/Scripts/CobInstance.h
+@@ -3,11 +3,23 @@
+ #ifndef COB_INSTANCE_H
+ #define COB_INSTANCE_H
+ 
++#include <cstdint>
++
+ #include "UnitScript.h"
+ #include "Sim/Units/Unit.h"
++#include "System/SafeUtil.h"
++
+ 
++inline int PackXZ(int x, int z)
++{
++	return static_cast<int>((static_cast<std::uint32_t>(x) << 16) | (static_cast<std::uint32_t>(z) & 0xffffu));
++}
++
++inline int PackXZ(float x, float z)
++{
++	return PackXZ(spring::SyncedFloatToInt(x), spring::SyncedFloatToInt(z));
++}
+ 
+-#define PACKXZ(x,z) (((int)(x) << 16)+((int)(z) & 0xffff))
+ #define UNPACKX(xz) ((signed short)((std::uint32_t)(xz) >> 16))
+ #define UNPACKZ(xz) ((signed short)((std::uint32_t)(xz) & 0xffff))
+ 
+diff --git a/rts/Sim/Units/Scripts/CobScriptNames.h b/rts/Sim/Units/Scripts/CobScriptNames.h
+index 23dbdc9bd..7ad16a970 100644
+--- a/rts/Sim/Units/Scripts/CobScriptNames.h
++++ b/rts/Sim/Units/Scripts/CobScriptNames.h
+@@ -38,7 +38,7 @@ enum {
+ 	COBFN_TransportPickup,      // in: unit->id
+ 	COBFN_StartUnload,          // -
+ 	COBFN_EndTransport,         // -
+-	COBFN_TransportDrop,        // in: unit->id, in: PACKXZ(pos.x, pos.z)
++	COBFN_TransportDrop,        // in: unit->id, in: PackXZ(pos.x, pos.z)
+ 	COBFN_SetMaxReloadTime,     // in: maxReloadTime
+ 	COBFN_StartBuilding,        // BUILDER: in: h-heading, in: p-pitch; FACTORY: -
+ 	COBFN_StopBuilding,         // -
+diff --git a/rts/Sim/Units/Scripts/LuaUnitScript.cpp b/rts/Sim/Units/Scripts/LuaUnitScript.cpp
+index c600a0764..5602635d2 100644
+--- a/rts/Sim/Units/Scripts/LuaUnitScript.cpp
++++ b/rts/Sim/Units/Scripts/LuaUnitScript.cpp
+@@ -138,7 +138,7 @@ callIn notes:
+ - QueryLandingPad should return an array (table) of all pieces
+ - BeginTransport and QueryTransport take unitID instead of unit->height*65536,
+   use 'local height = Spring.GetUnitHeight(unitID)' to get the height.
+-- TransportDrop takes x,y,z instead of PACKXZ(x,z)
++- TransportDrop takes x,y,z instead of PackXZ(x,z)
+ - AimWeapon for a shield (plasma repulser) takes no arguments instead of 0,0
+ - Shot takes no arguments instead of 0
+ - new callins MoveFinished and TurnFinished, see below
+@@ -1276,10 +1276,10 @@ int CLuaUnitScript::GetUnitValue(lua_State* L, CUnitScript* script, int arg)
+ 			int x, z;
+ 			lua_rawgeti(L, arg, 1); x = luaL_checkint(L, -1); lua_pop(L, 1);
+ 			lua_rawgeti(L, arg, 2); z = luaL_checkint(L, -1); lua_pop(L, 1);
+-			p[a] = PACKXZ(x, z);
++			p[a] = PackXZ(x, z);
+ 		}
+ 		else {
+-			p[a] = (int)luaL_optnumber(L, arg, 0);
++			p[a] = spring::SyncedFloatToInt(luaL_optnumber(L, arg, 0));
+ 		}
+ 	}
+ 
+@@ -1344,7 +1344,7 @@ int CLuaUnitScript::SetUnitValue(lua_State* L, CUnitScript* script, int arg)
+ 	else {
+ 		const int x = luaL_checkint(L, arg++);
+ 		const int z = luaL_checkint(L, arg++);
+-		param = PACKXZ(x, z);
++		param = PackXZ(x, z);
+ 	}
+ 	script->SetUnitVal(val, param);
+ 	return 0;
+diff --git a/rts/Sim/Units/Scripts/UnitScript.cpp b/rts/Sim/Units/Scripts/UnitScript.cpp
+index 6f9bad50d..e0c930ffa 100644
+--- a/rts/Sim/Units/Scripts/UnitScript.cpp
++++ b/rts/Sim/Units/Scripts/UnitScript.cpp
+@@ -1005,14 +1005,14 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
+ 
+ 	case HEALTH: {
+ 		if (p1 <= 0)
+-			return int((unit->health / unit->maxHealth) * 100.0f);
++			return spring::SyncedFloatToInt((unit->health / unit->maxHealth) * 100.0f);
+ 
+ 		const CUnit* u = unitHandler.GetUnit(p1);
+ 
+ 		if (u == nullptr)
+ 			return 0;
+ 
+-		return int((u->health / u->maxHealth) * 100.0f);
++		return spring::SyncedFloatToInt((u->health / u->maxHealth) * 100.0f);
+ 	} break;
+ 
+ 	case INBUILDSTANCE: {
+@@ -1029,7 +1029,7 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
+ 		}
+ 		const float3 relPos = GetPiecePos(p1);
+ 		const float3 absPos = unit->GetObjectSpacePos(relPos);
+-		return PACKXZ(absPos.x, absPos.z);
++		return PackXZ(absPos.x, absPos.z);
+ 	} break;
+ 	case PIECE_Y: {
+ 		if (!SafeGetPiece(p1)) {
+@@ -1038,7 +1038,7 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
+ 		}
+ 		const float3 relPos = GetPiecePos(p1);
+ 		const float3 absPos = unit->GetObjectSpacePos(relPos);
+-		return int(absPos.y * COBSCALE);
++		return spring::SyncedFloatToInt(absPos.y * COBSCALE);
+ 	} break;
+ 	case PIECE_HEADING: {
+ 		const LocalModelPiece* piece = SafeGetPiece(p1);
+@@ -1057,56 +1057,56 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
+ 		}
+ 		const float3 dir = piece->GetModelSpaceTransform() * float4(FwdVector);
+ 		// returns pitch with same sign convention as the pitch given to AimWeaponX
+-		return short(math::asin(std::clamp(dir.y, -1.0f, 1.0f)) * RAD2TAANG);
++		return spring::SyncedFloatToShort(math::asin(std::clamp(dir.y, -1.0f, 1.0f)) * RAD2TAANG);
+ 	} break;
+ 	case UNIT_XZ: {
+ 		if (p1 <= 0)
+-			return PACKXZ(unit->pos.x, unit->pos.z);
++			return PackXZ(unit->pos.x, unit->pos.z);
+ 
+ 		const CUnit* u = unitHandler.GetUnit(p1);
+ 
+ 		if (u == nullptr)
+-			return PACKXZ(0, 0);
++			return PackXZ(0, 0);
+ 
+-		return PACKXZ(u->pos.x, u->pos.z);
++		return PackXZ(u->pos.x, u->pos.z);
+ 	} break;
+ 	case UNIT_Y: {
+ 		if (p1 <= 0)
+-			return int(unit->pos.y * COBSCALE);
++			return spring::SyncedFloatToInt(unit->pos.y * COBSCALE);
+ 
+ 		const CUnit* u = unitHandler.GetUnit(p1);
+ 
+ 		if (u == nullptr)
+ 			return 0;
+ 
+-		return int(u->pos.y * COBSCALE);
++		return spring::SyncedFloatToInt(u->pos.y * COBSCALE);
+ 	} break;
+ 	case UNIT_HEIGHT: {
+ 		if (p1 <= 0)
+-			return int(unit->radius * COBSCALE);
++			return spring::SyncedFloatToInt(unit->radius * COBSCALE);
+ 
+ 		const CUnit* u = unitHandler.GetUnit(p1);
+ 
+ 		if (u == nullptr)
+ 			return 0;
+ 
+-		return int(u->radius * COBSCALE);
++		return spring::SyncedFloatToInt(u->radius * COBSCALE);
+ 	} break;
+ 
+ 	case XZ_ATAN:
+ 		return int(RAD2TAANG*math::atan2((float)UNPACKX(p1), (float)UNPACKZ(p1)) + 32768 - unit->heading);
+ 	case XZ_HYPOT:
+-		return int(math::hypot((float)UNPACKX(p1), (float)UNPACKZ(p1)) * COBSCALE);
++		return spring::SyncedFloatToInt(math::hypot((float)UNPACKX(p1), (float)UNPACKZ(p1)) * COBSCALE);
+ 	case ATAN:
+ 		return int(RAD2TAANG*math::atan2((float)p1, (float)p2));
+ 	case HYPOT:
+-		return int(math::hypot((float)p1, (float)p2));
++		return spring::SyncedFloatToInt(math::hypot((float)p1, (float)p2));
+ 	case GROUND_HEIGHT:
+-		return int(CGround::GetHeightAboveWater(UNPACKX(p1), UNPACKZ(p1)) * COBSCALE);
++		return spring::SyncedFloatToInt(CGround::GetHeightAboveWater(UNPACKX(p1), UNPACKZ(p1)) * COBSCALE);
+ 	case GROUND_WATER_HEIGHT:
+-		return int(CGround::GetHeightReal(UNPACKX(p1), UNPACKZ(p1)) * COBSCALE);
++		return spring::SyncedFloatToInt(CGround::GetHeightReal(UNPACKX(p1), UNPACKZ(p1)) * COBSCALE);
+ 	case BUILD_PERCENT_LEFT:
+-		return int((1.0f - unit->buildProgress) * 100);
++		return spring::SyncedFloatToInt((1.0f - unit->buildProgress) * 100);
+ 
+ 	case YARD_OPEN:
+ 		return (unit->yardOpen) ? 1 : 0;
+@@ -1115,9 +1115,9 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
+ 	case ARMORED:
+ 		return (unit->armoredState) ? 1 : 0;
+ 	case VETERAN_LEVEL:
+-		return int(100 * unit->experience);
++		return spring::SyncedFloatToInt(100 * unit->experience);
+ 	case CURRENT_SPEED:
+-		return int(unit->speed.w * COBSCALE);
++		return spring::SyncedFloatToInt(unit->speed.w * COBSCALE);
+ 	case ON_ROAD:
+ 		return 0;
+ 	case IN_WATER:
+@@ -1143,12 +1143,12 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
+ 	case UNIT_BUILD_PERCENT_LEFT: {
+ 		const CUnit* u = unitHandler.GetUnit(p1);
+ 		if (u != nullptr)
+-			return int((1.0f - u->buildProgress) * 100);
++			return spring::SyncedFloatToInt((1.0f - u->buildProgress) * 100);
+ 
+ 		return 0;
+ 	} break;
+ 	case MAX_SPEED: {
+-		return int(unit->moveType->GetMaxSpeed() * COBSCALE);
++		return spring::SyncedFloatToInt(unit->moveType->GetMaxSpeed() * COBSCALE);
+ 	} break;
+ 	case REVERSING: {
+ 		CGroundMoveType* gmt = dynamic_cast<CGroundMoveType*>(unit->moveType);
+@@ -1231,16 +1231,7 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
+ 		if (shield == nullptr)
+ 			return -1;
+ 
+-		// shieldPower * COBSCALE leaves int range from a charge of 32768 up, and an
+-		// out-of-range float->int conversion is undefined: x86 (cvttss2si) gives
+-		// INT_MIN, ARM64 (fcvtzs) saturates to INT_MAX, so a COB script branching
+-		// on it (the Cortex high-level commander does) desyncs across them. Give
+-		// every platform the x86 result the fleet computes. Recoil issue #3421.
+-		const float scaled = static_cast<const CPlasmaRepulser*>(shield)->GetCurPower() * float(COBSCALE);
+-		if (scaled >= -2147483648.0f && scaled < 2147483648.0f)
+-			return int(scaled);
+-
+-		return std::numeric_limits<int>::min();
++		return spring::SyncedFloatToInt(static_cast<const CPlasmaRepulser*>(shield)->GetCurPower() * float(COBSCALE));
+ 	} break;
+ 
+ 	case STEALTH: {
+@@ -1399,9 +1390,9 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
+ 		return unit->flankingBonusMode;
+ 	case FLANK_B_DIR:
+ 		switch (p1) {
+-			case 1: return int(unit->flankingBonusDir.x * COBSCALE);
+-			case 2: return int(unit->flankingBonusDir.y * COBSCALE);
+-			case 3: return int(unit->flankingBonusDir.z * COBSCALE);
++			case 1: return spring::SyncedFloatToInt(unit->flankingBonusDir.x * COBSCALE);
++			case 2: return spring::SyncedFloatToInt(unit->flankingBonusDir.y * COBSCALE);
++			case 3: return spring::SyncedFloatToInt(unit->flankingBonusDir.z * COBSCALE);
+ 			case 4: unit->flankingBonusDir.x = (p2 / (float)COBSCALE); return 0;
+ 			case 5: unit->flankingBonusDir.y = (p2 / (float)COBSCALE); return 0;
+ 			case 6: unit->flankingBonusDir.z = (p2 / (float)COBSCALE); return 0;
+@@ -1409,11 +1400,11 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
+ 			default: return(-1);
+ 		}
+ 	case FLANK_B_MOBILITY_ADD:
+-		return int(unit->flankingBonusMobilityAdd * COBSCALE);
++		return spring::SyncedFloatToInt(unit->flankingBonusMobilityAdd * COBSCALE);
+ 	case FLANK_B_MAX_DAMAGE:
+-		return int((unit->flankingBonusAvgDamage + unit->flankingBonusDifDamage) * COBSCALE);
++		return spring::SyncedFloatToInt((unit->flankingBonusAvgDamage + unit->flankingBonusDifDamage) * COBSCALE);
+ 	case FLANK_B_MIN_DAMAGE:
+-		return int((unit->flankingBonusAvgDamage - unit->flankingBonusDifDamage) * COBSCALE);
++		return spring::SyncedFloatToInt((unit->flankingBonusAvgDamage - unit->flankingBonusDifDamage) * COBSCALE);
+ 
+ 	case KILL_UNIT: {
+ 		// ID 0 is reserved for the script's owner
+@@ -1469,11 +1460,11 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
+ 		const int np1 = -p1;
+ 
+ 		if (p1 > 0 && static_cast<size_t>(p1) <= unit->weapons.size())
+-			return int(unit->weapons[p1 - 1]->accuracyError * COBSCALE);
++			return spring::SyncedFloatToInt(unit->weapons[p1 - 1]->accuracyError * COBSCALE);
+ 
+ 		if (np1 > 0 && static_cast<size_t>(np1) <= unit->weapons.size()) {
+ 			CWeapon* w = unit->weapons[np1 - 1];
+-			const int old = w->accuracyError * COBSCALE;
++			const int old = spring::SyncedFloatToInt(w->accuracyError * COBSCALE);
+ 			w->accuracyError = float(p2) / COBSCALE;
+ 			return old;
+ 		}
+@@ -1485,11 +1476,11 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
+ 		const int np1 = -p1;
+ 
+ 		if (p1 > 0 && static_cast<size_t>(p1) <= unit->weapons.size())
+-			return int(unit->weapons[p1 - 1]->sprayAngle * COBSCALE);
++			return spring::SyncedFloatToInt(unit->weapons[p1 - 1]->sprayAngle * COBSCALE);
+ 
+ 		if (np1 > 0 && static_cast<size_t>(np1) <= unit->weapons.size()) {
+ 			CWeapon* w = unit->weapons[np1 - 1];
+-			const int old = w->sprayAngle * COBSCALE;
++			const int old = spring::SyncedFloatToInt(w->sprayAngle * COBSCALE);
+ 			w->sprayAngle = float(p2) / COBSCALE;
+ 			return old;
+ 		}
+@@ -1500,7 +1491,7 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
+ 	case WEAPON_RANGE: {
+ 		// get (+)
+ 		if (p1 > 0 && static_cast<size_t>(p1) <= unit->weapons.size())
+-			return int(unit->weapons[p1 - 1]->range * COBSCALE);
++			return spring::SyncedFloatToInt(unit->weapons[p1 - 1]->range * COBSCALE);
+ 
+ 		// set (-)
+ 		if (-p1 > 0 && static_cast<size_t>(-p1) <= unit->weapons.size()) {
+@@ -1510,7 +1501,7 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
+ 			const float nwr = float(p2) / COBSCALE;
+ 
+ 			w->UpdateRange(nwr);
+-			return int(wr);
++			return spring::SyncedFloatToInt(wr);
+ 		}
+ 
+ 		return -1;
+@@ -1519,7 +1510,7 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
+ 	case WEAPON_PROJECTILE_SPEED: {
+ 		// get (+)
+ 		if (p1 > 0 && static_cast<size_t>(p1) <= unit->weapons.size())
+-			return int(unit->weapons[p1 - 1]->projectileSpeed * COBSCALE);
++			return spring::SyncedFloatToInt(unit->weapons[p1 - 1]->projectileSpeed * COBSCALE);
+ 
+ 		// set (-)
+ 		if (-p1 > 0 && static_cast<size_t>(-p1) <= unit->weapons.size()) {
+@@ -1529,7 +1520,7 @@ int CUnitScript::GetUnitVal(int val, int p1, int p2, int p3, int p4)
+ 			const float nwps = float(p2) / COBSCALE;
+ 
+ 			w->UpdateProjectileSpeed(nwps);
+-			return int(wps);
++			return spring::SyncedFloatToInt(wps);
+ 		}
+ 
+ 		return -1;
+diff --git a/rts/Sim/Units/Unit.cpp b/rts/Sim/Units/Unit.cpp
+index cc5bce8d4..15478a987 100644
+--- a/rts/Sim/Units/Unit.cpp
++++ b/rts/Sim/Units/Unit.cpp
+@@ -1,5 +1,7 @@
+ /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
+ 
++#include <limits>
++
+ #include "System/RangesCompat.h"
+ #include "UnitDef.h"
+ #include "Unit.h"
+@@ -66,6 +68,7 @@
+ #include "System/EventHandler.h"
+ #include "System/Log/ILog.h"
+ #include "System/Matrix44f.h"
++#include "System/SafeUtil.h"
+ #include "System/SpringMath.h"
+ #include "System/creg/DefTypes.h"
+ #include "System/creg/STL_List.h"
+@@ -590,8 +593,16 @@ void CUnit::UpdatePosErrorParams(bool updateError, bool updateDelta)
+ 	if (!updateDelta)
+ 		return;
+ 
+-	if ((--nextPosErrorUpdate) > 0)
++	// Lua's math.huge converts to INT_MIN; x86 decremented it to INT_MAX.
++	if (nextPosErrorUpdate == std::numeric_limits<int>::min()) {
++		nextPosErrorUpdate = std::numeric_limits<int>::max();
+ 		return;
++	}
++
++	if (nextPosErrorUpdate > 1) {
++		--nextPosErrorUpdate;
++		return;
++	}
+ 
+ 	constexpr float errorScale = 1.0f / 256.0f;
+ 	constexpr float errorMults[] = {1.0f, -1.0f};
+@@ -2355,7 +2366,7 @@ void CUnit::IncomingMissile(CMissileProjectile* missile)
+ 	// always drop a flare for dramatic effect; only the
+ 	// first <N> missiles have a chance to go after this
+ 	if (lastFlareDrop < (gs->frameNum - unitDef->flareReloadTime * GAME_SPEED))
+-		projMemPool.alloc<CFlareProjectile>(pos, speed, this, int((lastFlareDrop = gs->frameNum) + unitDef->flareDelay * (1 + gsRNG.NextFloat()) * 15));
++		projMemPool.alloc<CFlareProjectile>(pos, speed, this, spring::SyncedFloatToInt((lastFlareDrop = gs->frameNum) + unitDef->flareDelay * (1 + gsRNG.NextFloat()) * 15));
+ 
+ 	const auto missileIter = std::find(incomingMissiles.begin(), incomingMissiles.end(), nullptr);
+ 
+diff --git a/rts/Sim/Weapons/BeamLaser.cpp b/rts/Sim/Weapons/BeamLaser.cpp
+index c25cb4ef0..cdb86fb0e 100644
+--- a/rts/Sim/Weapons/BeamLaser.cpp
++++ b/rts/Sim/Weapons/BeamLaser.cpp
+@@ -15,6 +15,7 @@
+ #include "Sim/Units/Unit.h"
+ #include "Sim/Units/UnitDef.h"
+ #include "System/Matrix44f.h"
++#include "System/SafeUtil.h"
+ #include "System/SpringMath.h"
+ 
+ #include "System/Misc/TracyDefs.h"
+@@ -103,7 +104,7 @@ void CBeamLaser::Init()
+ 	RECOIL_DETAILED_TRACY_ZONE;
+ 	if (!weaponDef->beamburst) {
+ 		salvoDelay = 0;
+-		salvoSize = int(weaponDef->beamtime * GAME_SPEED);
++		salvoSize = spring::SyncedFloatToInt(weaponDef->beamtime * GAME_SPEED);
+ 		salvoSize = std::max(salvoSize, 1);
+ 
+ 		// multiply damage with this on each shot so the total damage done is correct
+@@ -194,7 +195,8 @@ void CBeamLaser::UpdateSweep()
+ 	// FIXME:
+ 	//   reloadStatus is normally only set in UpdateFire and only if CanFire
+ 	//   (which is not true during sweeping, the integration should be better)
+-	reloadStatus = gs->frameNum + int(reloadTime / owner->reloadSpeed);
++	const int reloadFrames = spring::SyncedFloatToInt(reloadTime / owner->reloadSpeed);
++	reloadStatus = gs->frameNum + reloadFrames;
+ }
+ 
+ void CBeamLaser::Update()
+diff --git a/rts/Sim/Weapons/Weapon.cpp b/rts/Sim/Weapons/Weapon.cpp
+index a466db862..3d51cf343 100644
+--- a/rts/Sim/Weapons/Weapon.cpp
++++ b/rts/Sim/Weapons/Weapon.cpp
+@@ -31,6 +31,7 @@
+ #include "System/creg/DefTypes.h"
+ #include "System/Sound/ISoundChannels.h"
+ #include "System/Log/ILog.h"
++#include "System/SafeUtil.h"
+ 
+ #include "System/Misc/TracyDefs.h"
+ 
+@@ -487,7 +488,7 @@ void CWeapon::UpdateFire()
+ 		CTeam* ownerTeam = teamHandler.Team(owner->team);
+ 		if (!owner->UseResources(weaponDef->cost)) {
+ 			// not enough resource, update pull (needs factor cause called each ::Update() and not at reloadtime!)
+-			const int minPeriod = std::max(1, int(reloadTime / owner->reloadSpeed));
++			const int minPeriod = std::max(1, spring::SyncedFloatToInt(reloadTime / owner->reloadSpeed));
+ 			const float averageFactor = 1.0f / minPeriod;
+ 			ownerTeam->resPull += weaponDef->cost * averageFactor;
+ 			return;
+@@ -500,7 +501,8 @@ void CWeapon::UpdateFire()
+ 		eventHandler.StockpileChanged(owner, this, oldCount);
+ 	}
+ 
+-	reloadStatus = gs->frameNum + int(reloadTime / owner->reloadSpeed);
++	const int reloadFrames = spring::SyncedFloatToInt(reloadTime / owner->reloadSpeed);
++	reloadStatus = gs->frameNum + reloadFrames;
+ 
+ 	salvoLeft = salvoSize;
+ 	nextSalvo = gs->frameNum + salvoWindup;
+diff --git a/rts/Sim/Weapons/WeaponDef.cpp b/rts/Sim/Weapons/WeaponDef.cpp
+index 7dbd55a08..cf370f44a 100644
+--- a/rts/Sim/Weapons/WeaponDef.cpp
++++ b/rts/Sim/Weapons/WeaponDef.cpp
+@@ -12,6 +12,7 @@
+ #include "Sim/Projectiles/WeaponProjectiles/WeaponProjectileTypes.h"
+ #include "Sim/Units/Scripts/CobInstance.h" // TAANG2RAD
+ #include "System/SpringMath.h"
++#include "System/SafeUtil.h"
+ #include "System/Log/ILog.h"
+ #include "System/StringHash.h"
+ #include "System/StringUtil.h"
+@@ -340,11 +341,11 @@ WeaponDef::WeaponDef(const LuaTable& wdTable, const std::string& name_, int id_)
+ 	if (wdTable.KeyExists("isShield"))
+ 		LOG_L(L_WARNING, "WeaponDef (%s) The \"isShield\" tag has been removed. Use the weaponType=\"Shield\" tag instead!", name.c_str());
+ 
+-	shieldRechargeDelay = int(wdTable.GetFloat("rechargeDelay", 0) * GAME_SPEED);
++	shieldRechargeDelay = spring::SyncedFloatToInt(wdTable.GetFloat("rechargeDelay", 0) * GAME_SPEED);
+ 	shieldArmorType = damageArrayHandler.GetTypeFromName(shieldArmorTypeName);
+-	flighttime = int(wdTable.GetFloat("flighttime", 0.0f) * GAME_SPEED);
++	flighttime = spring::SyncedFloatToInt(wdTable.GetFloat("flighttime", 0.0f) * GAME_SPEED);
+ 	maxFireAngle = math::cos(wdTable.GetFloat("firetolerance", 3640.0f) * TAANG2RAD);
+-	salvoWindup = int(wdTable.GetFloat("windup", 0.0f) * GAME_SPEED);
++	salvoWindup = spring::SyncedFloatToInt(wdTable.GetFloat("windup", 0.0f) * GAME_SPEED);
+ 
+ 	collisionFlags = 0;
+ 	collisionFlags |= (Collision::NOENEMIES    * (!wdTable.GetBool("collideEnemy",      true)));
+diff --git a/rts/Sim/Weapons/WeaponLoader.cpp b/rts/Sim/Weapons/WeaponLoader.cpp
+index 00a352773..97dabedca 100644
+--- a/rts/Sim/Weapons/WeaponLoader.cpp
++++ b/rts/Sim/Weapons/WeaponLoader.cpp
+@@ -26,6 +26,7 @@
+ #include "Sim/Units/UnitDef.h"
+ #include "Sim/Units/UnitDefHandler.h"
+ #include "System/Log/ILog.h"
++#include "System/SafeUtil.h"
+ 
+ #include "System/Misc/TracyDefs.h"
+ 
+@@ -161,14 +162,14 @@ void CWeaponLoader::InitWeapon(CUnit* owner, CWeapon* weapon, const UnitDefWeapo
+ 	RECOIL_DETAILED_TRACY_ZONE;
+ 	const WeaponDef* weaponDef = defWeapon->def;
+ 
+-	weapon->reloadTime = std::max(1, int(weaponDef->reload * GAME_SPEED));
++	weapon->reloadTime = std::max(1, spring::SyncedFloatToInt(weaponDef->reload * GAME_SPEED));
+ 	weapon->projectileSpeed = weaponDef->projectilespeed;
+ 
+ 	weapon->accuracyError = weaponDef->accuracy;
+ 	weapon->sprayAngle = weaponDef->sprayAngle;
+ 
+ 	weapon->salvoSize = weaponDef->salvosize;
+-	weapon->salvoDelay = int(weaponDef->salvodelay * GAME_SPEED);
++	weapon->salvoDelay = spring::SyncedFloatToInt(weaponDef->salvodelay * GAME_SPEED);
+ 	weapon->salvoWindup = weaponDef->salvoWindup;
+ 	weapon->projectilesPerShot = weaponDef->projectilespershot;
+ 
+diff --git a/rts/System/SafeUtil.h b/rts/System/SafeUtil.h
+index 9fbf946cc..9159485d6 100644
+--- a/rts/System/SafeUtil.h
++++ b/rts/System/SafeUtil.h
+@@ -48,6 +48,21 @@ namespace spring {
+ 		return (a / b);
+ 	}
+ 
++	// Match x86 CVTTSS2SI for synced code. Out-of-range casts (including NaN)
++	// are undefined in C++, and ARM64 would saturate positive overflow to INT_MAX.
++	constexpr int SyncedFloatToInt(float value)
++	{
++		constexpr int minInt = std::numeric_limits<int>::min();
++		// INT_MAX rounds up to 2^31 as a float, so the upper bound is exclusive.
++		constexpr float limit = -static_cast<float>(minInt);
++		return (value >= -limit && value < limit) ? static_cast<int>(value) : minInt;
++	}
++
++	constexpr short SyncedFloatToShort(float value)
++	{
++		return static_cast<short>(SyncedFloatToInt(value));
++	}
++
+ 	// Updated version of https://stackoverflow.com/questions/49658182/does-c-have-an-equivalent-boostnumeric-castdesttypesourcetype
+ 
+ #if defined(__GNUC__)
+diff --git a/rts/lib/lua/include/LuaUser.cpp b/rts/lib/lua/include/LuaUser.cpp
+index 58538fafb..5a1241acf 100644
+--- a/rts/lib/lua/include/LuaUser.cpp
++++ b/rts/lib/lua/include/LuaUser.cpp
+@@ -11,6 +11,7 @@
+ #include "Lua/LuaMemPool.h"
+ 
+ #include "System/GlobalRNG.h"
++#include "System/SafeUtil.h"
+ #include "System/SpringMath.h"
+ 
+ #if (ENABLE_USERSTATE_LOCKS != 0)
+@@ -491,7 +492,7 @@ void spring_lua_ftoa(float f, char* buf, int precision)
+ 	static_assert(MAX_DIGITS > 6, "must have enough room for at least 1.0e+23");
+ 
+ 	// get rid of integers
+-	int x = f;
++	const int x = spring::SyncedFloatToInt(f);
+ 	if (float(x) == f) {
+ 		sprintf(buf, "%i", x);
+ 
+diff --git a/rts/lib/lua/include/luaconf.h b/rts/lib/lua/include/luaconf.h
+index 294efb752..0fa7a965e 100644
+--- a/rts/lib/lua/include/luaconf.h
++++ b/rts/lib/lua/include/luaconf.h
+@@ -593,6 +593,11 @@
+ 
+ 	#endif
+ 
++#elif defined(LUA_CORE)
++	#include "System/SafeUtil.h"
++	#define lua_number2int(i, d)        ((i) = spring::SyncedFloatToInt(d))
++	#define lua_number2integer(i, d)    lua_number2int(i, d)
++
+ /* this option always works, but may be slow */
+ #else
+ 	#define lua_number2int(i, d)        ((i) = (int)(d))
+diff --git a/rts/lib/lua/src/lstrlib.cpp b/rts/lib/lua/src/lstrlib.cpp
+index 6f2563051..effdf19fb 100644
+--- a/rts/lib/lua/src/lstrlib.cpp
++++ b/rts/lib/lua/src/lstrlib.cpp
+@@ -774,7 +774,7 @@ static int str_format (lua_State *L) {
+       strfrmt = scanformat(L, strfrmt, form);
+       switch (*strfrmt++) {
+         case 'c': {
+-          sprintf(buff, form, (int)luaL_checknumber(L, arg));
++          sprintf(buff, form, luaL_checkint(L, arg));
+           break;
+         }
+         case 'd':  case 'i': {
+diff --git a/rts/lib/lua/src/ltable.cpp b/rts/lib/lua/src/ltable.cpp
+index b912c7aea..761d234f6 100644
+--- a/rts/lib/lua/src/ltable.cpp
++++ b/rts/lib/lua/src/ltable.cpp
+@@ -434,9 +434,8 @@ static TValue *newkey (lua_State *L, Table *t, const TValue *key) {
+ ** search function for integers
+ */
+ const TValue *luaH_getnum (Table *t, int key) {
+-  /* (1 <= key && key <= t->sizearray) */
+-  if (lua_cast(unsigned int, key-1) < lua_cast(unsigned int, t->sizearray))
+-    return &t->array[key-1];
++  if (key >= 1 && key <= t->sizearray)
++    return &t->array[key - 1];
+   else {
+     lua_Number nk = cast_num(key);
+     Node *n = hashnum(t, nk);
+diff --git a/test/CMakeLists.txt b/test/CMakeLists.txt
+index 07806ee32..b64918ee6 100644
+--- a/test/CMakeLists.txt
++++ b/test/CMakeLists.txt
+@@ -145,6 +145,14 @@ endif()
+ 
+ 	add_spring_test(${test_name} "${test_src}" "${test_libs}" "")
+ 
++################################################################################
++### SyncedFloatToInt
++	set(test_name SyncedFloatToInt)
++	set(test_src "${CMAKE_CURRENT_SOURCE_DIR}/engine/System/testSyncedFloatToInt.cpp" ${test_Common_sources})
++	set(test_libs "")
++	set(test_flags "-DNOT_USING_CREG -DNOT_USING_STREFLOP -DBUILDING_AI")
++	add_spring_test(${test_name} "${test_src}" "${test_libs}" "${test_flags}")
++
+ ################################################################################
+ ### SyncedPrimitive
+ 	set(test_name SyncedPrimitive)
+diff --git a/test/engine/System/testLuaAbsIndex.cpp b/test/engine/System/testLuaAbsIndex.cpp
+new file mode 100644
+index 000000000..3833eb7fb
+--- /dev/null
++++ b/test/engine/System/testLuaAbsIndex.cpp
+@@ -0,0 +1,177 @@
++/* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
++
++#include "LuaInclude.h"
++
++#include <catch_amalgamated.hpp>
++
++#include <climits>
++#include <cstdlib>
++#include <limits>
++#include <string_view>
++
++
++static void* Alloc(void*, void* ptr, size_t, size_t nsize)
++{
++	if (nsize == 0) {
++		free(ptr);
++		return nullptr;
++	}
++	return realloc(ptr, nsize);
++}
++
++struct State {
++	lua_State* L = lua_newstate(Alloc, nullptr);
++	~State() { lua_close(L); }
++};
++
++// Number of ways lua_absindex disagrees with the expected results for the current frame:
++// a positive index is itself, "-k" is top - k + 1 and names the same slot, a pseudo-index is returned unchanged.
++static int CountMismatches(lua_State* L)
++{
++	const int top = lua_gettop(L);
++	int bad = 0;
++
++	for (int k = 1; k <= top; k++) {
++		bad += (lua_absindex(L, k) != k);
++		bad += (lua_absindex(L, -k) != top - k + 1);
++		bad += (lua_rawequal(L, -k, top - k + 1) != 1);
++	}
++	for (const int pseudo: {LUA_REGISTRYINDEX, LUA_ENVIRONINDEX, LUA_GLOBALSINDEX, lua_upvalueindex(1), lua_upvalueindex(255), INT_MIN})
++		bad += (lua_absindex(L, pseudo) != pseudo);
++
++	return bad;
++}
++
++// Catch's REQUIRE throws, and Lua would swallow that inside a C function, so the frame reports through these.
++static int frameTop = -1;
++static int frameMismatches = -1;
++
++static int CheckFrame(lua_State* L)
++{
++	frameTop = lua_gettop(L);
++	frameMismatches = CountMismatches(L);
++	frameMismatches += (lua_tointeger(L, lua_absindex(L, lua_upvalueindex(2))) != 22);
++
++	lua_checkstack(L, 4);
++	for (int i = 0; i < 3; i++)
++		lua_pushinteger(L, i);
++
++	frameMismatches += CountMismatches(L);
++	return 0;
++}
++
++static void PushCheckFrame(lua_State* L)
++{
++	lua_pushinteger(L, 11);
++	lua_pushinteger(L, 22);
++	lua_pushcclosure(L, CheckFrame, 2);
++}
++
++TEST_CASE("LuaAbsIndex")
++{
++	State s;
++	lua_State* L = s.L;
++	REQUIRE(L != nullptr);
++
++	SECTION("relative, absolute and pseudo-indices") {
++		for (int i = 0; i < 8; i++)
++			lua_pushinteger(L, i);
++
++		REQUIRE(CountMismatches(L) == 0);
++		REQUIRE(lua_absindex(L, INT_MAX) == INT_MAX);
++	}
++
++	SECTION("an absolute index keeps its value while more is pushed") {
++		lua_newtable(L);
++		const int table = lua_absindex(L, -1);
++
++		lua_pushnil(L);
++		lua_pushnil(L);
++		lua_pushnil(L);
++
++		REQUIRE(lua_istable(L, table));
++		REQUIRE(lua_absindex(L, -1) == table + 3);
++	}
++
++	SECTION("inside a C function with arguments and upvalues") {
++		PushCheckFrame(L);
++		for (int i = 0; i < 5; i++)
++			lua_pushinteger(L, 100 + i);
++		lua_call(L, 5, 0);
++
++		REQUIRE(frameTop == 5);
++		REQUIRE(frameMismatches == 0);
++	}
++
++	SECTION("in a coroutine") {
++		lua_State* co = lua_newthread(L);
++		for (int i = 0; i < 4; i++)
++			lua_pushinteger(co, i);
++		REQUIRE(CountMismatches(co) == 0);
++
++		lua_settop(co, 0);
++		PushCheckFrame(co);
++		lua_pushinteger(co, 1);
++		lua_pushinteger(co, 2);
++		REQUIRE(lua_resume(co, 2) == 0);
++
++		REQUIRE(frameTop == 2);
++		REQUIRE(frameMismatches == 0);
++	}
++
++	SECTION("after the stack has been reallocated") {
++		REQUIRE(lua_checkstack(L, 5000) != 0);
++		for (int i = 0; i < 4000; i++)
++			lua_pushinteger(L, i);
++
++		REQUIRE(CountMismatches(L) == 0);
++		REQUIRE(lua_absindex(L, -4000) == 1);
++	}
++}
++
++TEST_CASE("Lua number conversion preserves x86 results")
++{
++	State s;
++	lua_State* L = s.L;
++	REQUIRE(L != nullptr);
++
++	const auto toInteger = [L](float value) {
++		lua_pushnumber(L, value);
++		const int result = lua_tointeger(L, -1);
++		lua_pop(L, 1);
++		return result;
++	};
++
++	CHECK(toInteger(3.75f) == 3);
++	CHECK(toInteger(-3.75f) == -3);
++	CHECK(toInteger(2147483520.0f) == 2147483520); // last float below 2^31
++	CHECK(toInteger(2147483648.0f) == INT_MIN);
++	CHECK(toInteger(-2147483648.0f) == INT_MIN);
++	CHECK(toInteger(-2147483904.0f) == INT_MIN);
++	CHECK(toInteger(4294967296.0f) == INT_MIN); // Scavenger Boss signal mask
++	CHECK(toInteger(std::numeric_limits<float>::infinity()) == INT_MIN);
++	CHECK(toInteger(-std::numeric_limits<float>::infinity()) == INT_MIN);
++	CHECK(toInteger(std::numeric_limits<float>::quiet_NaN()) == INT_MIN);
++
++	// Only -2^31 round-trips through int and reaches luaH_getnum.
++	REQUIRE(luaL_dostring(L, "local t = {[-2^31] = 42, [2^31] = 43}; return t[-2^31], t[2^31]") == 0);
++	CHECK(lua_tointeger(L, -2) == 42);
++	CHECK(lua_tointeger(L, -1) == 43);
++	lua_pop(L, 2);
++
++	lua_pushnumber(L, 2147483648.0f);
++	CHECK(std::string_view(lua_tostring(L, -1)) == "2147483648");
++}
++
++TEST_CASE("Lua character formatting preserves x86 results")
++{
++	State s;
++	lua_State* L = s.L;
++	REQUIRE(L != nullptr);
++	SPRING_LUA_OPEN_LIB(L, luaopen_string);
++
++	// Overflow converts to INT_MIN, whose low byte terminates the formatted string.
++	REQUIRE(luaL_dostring(L, "return string.format('%c%c%c', 65, 2^31, 66)") == 0);
++	CHECK(luaL_tosstring(L, -1) == "AB");
++	CHECK(luaL_dostring(L, "return string.format('%c', {})") != 0);
++}
+diff --git a/test/engine/System/testSyncedFloatToInt.cpp b/test/engine/System/testSyncedFloatToInt.cpp
+new file mode 100644
+index 000000000..3e9ab335c
+--- /dev/null
++++ b/test/engine/System/testSyncedFloatToInt.cpp
+@@ -0,0 +1,28 @@
++/* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
++
++#include <catch_amalgamated.hpp>
++#include <limits>
++
++#include "System/SafeUtil.h"
++
++TEST_CASE("Synced integer conversion truncates and uses INT_MIN for invalid values")
++{
++	constexpr int min = std::numeric_limits<int>::min();
++	CHECK(spring::SyncedFloatToInt(-3.75f) == -3);
++	CHECK(spring::SyncedFloatToInt(2147483520.0f) == 2147483520);
++	CHECK(spring::SyncedFloatToInt(0x1p31f) == min);
++	CHECK(spring::SyncedFloatToInt(-0x1p31f) == min);
++	CHECK(spring::SyncedFloatToInt(-2147483904.0f) == min);
++	CHECK(spring::SyncedFloatToInt(std::numeric_limits<float>::infinity()) == min);
++	CHECK(spring::SyncedFloatToInt(std::numeric_limits<float>::quiet_NaN()) == min);
++}
++
++TEST_CASE("Synced headings wrap after conversion to int")
++{
++	CHECK(spring::SyncedFloatToShort(32768.0f) == -32768);
++	CHECK(spring::SyncedFloatToShort(-32769.0f) == 32767);
++	CHECK(spring::SyncedFloatToShort(65535.75f) == -1);
++	CHECK(spring::SyncedFloatToShort(65536.0f) == 0);
++	CHECK(spring::SyncedFloatToShort(0x1p31f) == 0);
++	CHECK(spring::SyncedFloatToShort(std::numeric_limits<float>::quiet_NaN()) == 0);
++}
