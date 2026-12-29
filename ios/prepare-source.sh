@@ -4,6 +4,7 @@
 # patches), as a local git repo, with patches/recoil/0*.patch applied and committed, ios-*.patch, touch-*.patch, mem-*.patch, astc-*.patch, cache-*.patch, net-*.patch, perf-*.patch and restart-*.patch applied on top.
 #   prepare-source.sh PATCH_DIR
 # DST picks another tree (the graphical build uses ~/build/bar/ios/recoil-gfx).
+# SYNCDBG=1 also applies syncdbg-*.patch (Mac replay builds only).
 # AI=1 also exports BARb (AI/Skirmish/BARb), for the offline skirmish build (docs/offline.md).
 # SRC picks another checkout to export (default ~/build/bar/recoil).
 set -eu
@@ -39,5 +40,10 @@ for p in "$PATCHES"/cache-*.patch; do [ -e "$p" ] || continue; git apply "$p"; e
 for p in "$PATCHES"/net-*.patch; do [ -e "$p" ] || continue; git apply "$p"; echo "applied $(basename "$p")"; done
 # GPU time: model instance data written without ending Zink's render pass (graphics.md).
 for p in "$PATCHES"/perf-*.patch; do [ -e "$p" ] || continue; git apply "$p"; echo "applied $(basename "$p")"; done
+# Mac replay builds only (SYNCDBG=1): desync hunting switches such as
+# SPRING_DUMP_STATE_RANGE (docs/sync.md). Never in the phone builds.
+if [ "${SYNCDBG:-0}" = 1 ]; then
+  for p in "$PATCHES"/syncdbg-*.patch; do [ -e "$p" ] || continue; git apply "$p"; echo "applied $(basename "$p")"; done
+fi
 # More than one game per process: infolog closed at the end, state reset between games (ios-app.md).
 for p in "$PATCHES"/restart-*.patch; do [ -e "$p" ] || continue; git apply "$p"; echo "applied $(basename "$p")"; done
