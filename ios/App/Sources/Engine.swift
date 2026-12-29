@@ -99,6 +99,9 @@ struct EngineLaunch {
     var scriptPassword: String? = nil
     /// An offline game instead of a join; host and port are then unused.
     var skirmish: Skirmish? = nil
+    /// A room on BAR's official lobby: the touch path follows Settings.barRoomTouch.
+    /// Every other game keeps the Touch overlay (TouchWidgets.swift).
+    var barRoom = false
 
     /// Client script, as `bar-script client` prints it (docs/server.md), with the
     /// lobby's password when there is one (docs/lobby-protocol.md, Start and the game).
@@ -137,6 +140,8 @@ struct EngineLaunch {
         }
         // The quality tier's values go over the profile's at every join (Quality.swift).
         try Quality.apply(to: settings)
+        // The Touch overlay, or our widgets as user widgets in BAR's rooms when chosen.
+        try TouchWidgets.prepare(barRoom && skirmish == nil ? Settings.barRoomTouch : .overlay, settings: settings)
         // The screen's safe area, for the HUD (widgets/Include/mobile_safe.lua): points,
         // as UIKit reports them for the game screen once it has turned to landscape.
         try SettingsMerge.set([

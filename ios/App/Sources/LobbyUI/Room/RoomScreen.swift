@@ -95,6 +95,7 @@ struct RoomScreen: View {
                     .padding(.bottom, 8)
                 }
                 .scrollDisabled(drag != nil)
+                touchPanel
                 contentPanel
                 votePanel
                 chatStrip
@@ -104,6 +105,7 @@ struct RoomScreen: View {
         .coordinateSpace(name: "room")
         .animation(.easeInOut(duration: 0.2), value: model.vote)
         .animation(.easeInOut(duration: 0.2), value: model.contentStage)
+        .animation(.easeInOut(duration: 0.2), value: model.touchBlock)
         .animation(.easeInOut(duration: 0.2), value: model.voteResult?.text)
         .onPreferenceChange(DropFramesKey.self) { targets = $0 }
         .overlay {
@@ -362,6 +364,13 @@ struct RoomScreen: View {
         } else if case .failed(let why) = model.mapState {
             BarButton("Map failed: retry", kind: .negative, size: 12, height: Bar.primaryTouch) { model.retryMap() }
                 .accessibilityHint(why)
+        } else if model.touchBlock != nil && !model.amReady {
+            // Not playable by touch: the panel above says why; a tap says it again.
+            Button { Task { await model.toggleReady() } } label: {
+                twoLine(icon: .ready(false), "NOT READY", "Not playable by touch", colour: Bar.white.opacity(0.5))
+            }
+            .buttonStyle(.bar(.simple, focused: false))
+            .accessibilityLabel("Not ready. Not playable by touch")
         } else if model.content != .ready && !model.amReady {
             // BAR's rooms: the game and map first (the panel above).
             twoLine(icon: .ready(false), "NOT READY", "After the download", colour: Bar.white.opacity(0.5))
@@ -413,6 +422,24 @@ struct RoomScreen: View {
         .padding(.horizontal, 6)
         .frame(maxWidth: .infinity)
         .frame(height: Bar.primaryTouch)
+    }
+
+    // MARK: Not playable by touch
+
+    /// The room's options stop the phone's touch controls (lobby-ui.md, Not playable by
+    /// touch): why, above the buttons; Ready is blocked. Watching still works.
+    @ViewBuilder private var touchPanel: some View {
+        if let why = model.touchBlock {
+            HStack(spacing: 10) {
+                BarIcon(.ready(false), size: 22)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(why.short).barText(13, .heading, Bar.orange).lineLimit(1)
+                    Text(why.reason + ". You can still watch.").barText(10.5, .regular, Bar.grey).lineLimit(3)
+                }
+                Spacer(minLength: 0)
+            }
+            .contentWindow()
+        }
     }
 
     // MARK: BAR room download

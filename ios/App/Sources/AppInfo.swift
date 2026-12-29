@@ -243,6 +243,13 @@ enum Settings {
     static var lobbyPort: Int {
         let p = d.integer(forKey: "BarLobbyPort"); return (1...65535).contains(p) ? p : 8200
     }
+    /// How touch reaches a game in BAR's rooms (TouchWidgets.swift): the Touch overlay
+    /// until the user widget path has been tried on a phone, then user widgets. Settings,
+    /// or `-BarRoomTouch overlay|userWidgets` for test runs.
+    static var barRoomTouch: TouchPath {
+        get { d.string(forKey: "BarRoomTouch").flatMap(TouchPath.init(rawValue:)) ?? .overlay }
+        set { d.set(newValue.rawValue, forKey: "BarRoomTouch") }
+    }
     /// Debug switch: the in-memory lobby with made-up players instead of the real one
     /// (`-BarLocalLobby YES`).
     static var useLocalLobby: Bool { d.bool(forKey: "BarLocalLobby") }

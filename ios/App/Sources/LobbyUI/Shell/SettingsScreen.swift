@@ -2,7 +2,8 @@ import BarLobby
 import SwiftUI
 
 /// Settings, from the gear on Home (docs/lobby-design.md, Settings). Holds what exists
-/// today: graphics tier, the server (BAR's official lobby or ours), name or BAR account,
+/// today: graphics tier, the server (BAR's official lobby or ours), how touch reaches
+/// BAR's rooms, name or BAR account,
 /// the account as the server sees it, build and content, and the hidden direct join.
 struct SettingsScreen: View {
     @Environment(LobbyApp.self) private var app
@@ -11,6 +12,7 @@ struct SettingsScreen: View {
     @State private var contentSize = ""
     @State private var renaming = false
     @State private var server = Settings.lobbyServer
+    @State private var touch = Settings.barRoomTouch
 
     var body: some View {
         BarScreen(background: .room) {
@@ -39,6 +41,22 @@ struct SettingsScreen: View {
                     }
                     .padding(12).frame(maxWidth: .infinity, alignment: .leading).barPanel()
 
+                    if server == .official {
+                        // Interim switch until the user widget path is tried on a phone
+                        // (mobile-game.md, Touch in BAR rooms).
+                        BarHeading("Touch in BAR rooms").padding(.top, 10)
+                        VStack(alignment: .leading, spacing: 8) {
+                            BarSegment(selection: $touch,
+                                       items: [(TouchPath.overlay, "Touch overlay", 0),
+                                               (TouchPath.userWidgets, "User widgets", 0)],
+                                       scrolls: false)
+                            Text(touch == .overlay ? "Touch controls load as part of the game, as on our server."
+                                 : "Touch controls load as your own widgets, as BAR allows; no overlay.")
+                                .barText(10.5, .regular, Bar.grey)
+                        }
+                        .padding(12).frame(maxWidth: .infinity, alignment: .leading).barPanel()
+                    }
+
                     BarHeading("Account").padding(.top, 10)
                     if Settings.lobbyServer == .official {
                         barAccount
@@ -65,6 +83,7 @@ struct SettingsScreen: View {
             .scrollIndicators(.hidden)
         }
         .onChange(of: quality) { _, v in Quality.choice = QualityTier(rawValue: v) }
+        .onChange(of: touch) { _, v in Settings.barRoomTouch = v }
         .onChange(of: server) { _, v in if v != Settings.lobbyServer { app.switchServer(to: v) } }
         .task { contentSize = await Task.detached { SettingsScreen.size(AppPaths.contentDir) }.value }
     }

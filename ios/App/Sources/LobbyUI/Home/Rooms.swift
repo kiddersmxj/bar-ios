@@ -42,6 +42,8 @@ struct RoomExtras: Sendable, Hashable {
     var botCount: Int = 0
     var startedAt: Date?
     var friendNames: [String] = []
+    /// The room's options stop touch controls, as far as the phone knows (BattleSummary).
+    var touchBlock: TouchBlock?
 
     init() {}
 
@@ -52,6 +54,7 @@ struct RoomExtras: Sendable, Hashable {
         pve = s.pveAI.flatMap(RoomPvE.init(botShortName:))
         botCount = s.bots
         startedAt = s.startedAt
+        touchBlock = s.touchBlock
         self.friendNames = friendNames
     }
 }

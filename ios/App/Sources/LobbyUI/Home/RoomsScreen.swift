@@ -119,14 +119,19 @@ struct RoomRow: View {
 
     var body: some View {
         let s = room.summary
-        let slow = warning ? model.paceWarning(room) : nil
-        BarListRow(height: slow == nil ? 62 : 76, action: action) {
+        // Not playable by touch outranks the pace warning on the fourth line.
+        let blocked = room.extras.touchBlock
+        let slow = warning && blocked == nil ? model.paceWarning(room) : nil
+        BarListRow(height: slow == nil && blocked == nil ? 62 : 76, action: action) {
             mapPicture(s.map)
                 .onTapGesture { pickMap?() }
             VStack(alignment: .leading, spacing: 0) {
                 Text(s.title).barText(14, .medium).lineLimit(1)
                 Text(s.map).barText(11, .regular, Bar.grey).lineLimit(1)
                 Text(whoLine).barText(10, .regular, Bar.dim).lineLimit(1)
+                if let blocked {
+                    Text(blocked.short).barText(10, .regular, Bar.orange).lineLimit(1)
+                }
                 if let slow {
                     Text("Your phone may slow this: \(slow)").barText(10, .regular, Bar.orange).lineLimit(1)
                         .minimumScaleFactor(0.8)

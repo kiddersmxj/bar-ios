@@ -121,8 +121,10 @@ final class MapFiles: @unchecked Sendable {
 }
 
 extension EngineLaunch {
-    /// The started battle, as the engine joins it, with the lobby's script password.
+    /// The started battle, as the engine joins it, with the lobby's script password, and
+    /// whether the room is BAR's (the touch path).
     init(_ g: GameLaunch) {
         self.init(host: g.host, port: g.port, playerName: g.playerName, scriptPassword: g.scriptPassword)
+        barRoom = Settings.lobbyServer == .official
     }
 }

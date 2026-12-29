@@ -222,6 +222,8 @@ final class RoomModel {
             battle = b
             if newMap || newGame { checkContent() }
             if newMap { checkMap() }
+            // The boss turned touch off while we were ready: not ready any more.
+            if b.touchBlock != nil, amReady { Task { await setReady(false) } }
         case .leftBattle(let why):
             stop()
             env.onLeave(why)
@@ -343,12 +345,26 @@ final class RoomModel {
     }
 
     func toggleReady() async {
-        guard var s = mine?.status, s.isPlayer else { return }
+        guard let s = mine?.status, s.isPlayer else { return }
         guard (mapState == .ready && content == .ready) || s.ready else { return }
-        s.ready.toggle()
-        UIImpactFeedbackGenerator(style: s.ready ? .heavy : .light).impactOccurred()
+        if !s.ready, let why = touchBlock {
+            // Not playable by touch: Ready stays off, with the reason.
+            await run { throw LobbyError.refused(why.reason) }
+            return
+        }
+        UIImpactFeedbackGenerator(style: s.ready ? .light : .heavy).impactOccurred()
+        await setReady(!s.ready)
+    }
+
+    private func setReady(_ on: Bool) async {
+        guard var s = mine?.status, s.isPlayer, s.ready != on else { return }
+        s.ready = on
         await run { try await self.env.service.setMyStatus(s, colour: nil) }
     }
+
+    /// Set when the room's options stop the phone's touch controls (BarLobby TouchCheck):
+    /// Ready is blocked; watching is not, as BAR gives spectators user widgets always.
+    var touchBlock: TouchBlock? { battle.touchBlock }
 
     /// Spectate, or take a seat on the emptiest team.
     func toggleSpectate() async {
