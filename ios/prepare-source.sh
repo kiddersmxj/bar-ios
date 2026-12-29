@@ -28,7 +28,7 @@ git add -A && git -c user.name=ios -c user.email=ios@localhost commit -qm "share
 git tag "$(git -C "$SRC" describe --tags)"
 # iOS patches stay uncommitted, so `git diff` in the tree is the iOS change set.
 for p in "$PATCHES"/ios-*.patch; do [ -e "$p" ] || continue; git apply "$p"; echo "applied $(basename "$p")"; done
-# Touch call-ins (TouchDown, TouchMove, TouchUp, TouchMouseEmulation), also uncommitted.
+# Touch: call-ins, haptics, then touch v2 (GetTouches, touch to mouse), also uncommitted.
 for p in "$PATCHES"/touch-*.patch; do [ -e "$p" ] || continue; git apply "$p"; echo "applied $(basename "$p")"; done
 # Memory savings for phones (TextureDetail), also uncommitted.
 for p in "$PATCHES"/mem-*.patch; do [ -e "$p" ] || continue; git apply "$p"; echo "applied $(basename "$p")"; done

@@ -1,0 +1,1160 @@
+diff --git a/rts/Game/UI/InfoConsole.cpp b/rts/Game/UI/InfoConsole.cpp
+index 55c7060..face33b 100644
+--- a/rts/Game/UI/InfoConsole.cpp
++++ b/rts/Game/UI/InfoConsole.cpp
+@@ -12,6 +12,24 @@
+ 
+ static constexpr int IC_BORDER = 7;
+ 
++// Log sections of the engine's own statistics and touch notes: the infolog has
++// them, the console and LuaUI's AddConsoleLine (where a game's chat shows every
++// line) do not, below L_WARNING.
++static constexpr const char* QUIET_SECTIONS[] = {"LuaMemPool", "Touch"};
++
++static bool IsQuiet(int level, const std::string& section)
++{
++	if (level >= LOG_LEVEL_WARNING)
++		return false;
++
++	for (const char* s: QUIET_SECTIONS) {
++		if (section == s)
++			return true;
++	}
++
++	return false;
++}
++
+ CONFIG(int, InfoMessageTime).defaultValue(10).description("Time until old messages disappear from the ingame console.");
+ CONFIG(std::string, InfoConsoleGeometry).defaultValue("0.26 0.96 0.41 0.205");
+ 
+@@ -212,6 +230,9 @@ size_t CInfoConsole::GetRawLines(std::vector<RawLine>& lines)
+ void CInfoConsole::RecordLogMessage(int level, const std::string& section, const std::string& message)
+ {
+ 	RECOIL_DETAILED_TRACY_ZONE;
++	if (IsQuiet(level, section))
++		return;
++
+ 	std::lock_guard<decltype(infoConsoleMutex)> scoped_lock(infoConsoleMutex);
+ 
+ 	newLines += (newLines < maxRawLines);
+diff --git a/rts/Game/UI/MouseHandler.cpp b/rts/Game/UI/MouseHandler.cpp
+index 3a3e37e..c8184a8 100644
+--- a/rts/Game/UI/MouseHandler.cpp
++++ b/rts/Game/UI/MouseHandler.cpp
+@@ -39,6 +39,7 @@
+ #include "System/StringUtil.h"
+ #include "System/Input/KeyInput.h"
+ #include "System/Input/MouseInput.h"
++#include "System/Input/TouchInput.h"
+ #include "Rml/Backends/RmlUi_Backend.h"
+ 
+ #include "System/Misc/TracyDefs.h"
+@@ -377,6 +378,12 @@ void CMouseHandler::MousePress(int x, int y, int button)
+ 	}
+ 
+ 
++	if (touchLuaOnly) {
++		if (luaInputReceiver->MousePress(x, y, button) && activeReceiver == nullptr)
++			activeReceiver = luaInputReceiver;
++		return;
++	}
++
+ 	if (activeReceiver != nullptr && activeReceiver->MousePress(x, y, button))
+ 		return;
+ 
+@@ -537,6 +544,17 @@ void CMouseHandler::MouseRelease(int x, int y, int button)
+ 	buttons[button].pressed = false;
+ 	pressedBitMask &= ~(1 << button);
+ 
++	if (touchLuaOnly) {
++		if (RmlGui::ProcessMouseRelease(x, y, button))
++			return;
++
++		if (activeReceiver == luaInputReceiver) {
++			activeReceiver->MouseRelease(x, y, button);
++			activeReceiver = nullptr;
++		}
++		return;
++	}
++
+ 	if (inMapDrawer != nullptr && inMapDrawer->IsDrawMode()) {
+ 		inMapDrawer->MouseRelease(x, y, button);
+ 		return;
+@@ -782,6 +800,9 @@ std::string CMouseHandler::GetCurrentTooltip() const
+ void CMouseHandler::Update()
+ {
+ 	RECOIL_DETAILED_TRACY_ZONE;
++	// touch to mouse holds and injected fingers, before the cursor follows them
++	touchInput.Update();
++
+ 	// Rml is very polite about asking for changes to the cursor
+ 	// so let's make sure it's not ignored!
+ 	if (RmlGui::IsMouseInteractingWith())
+@@ -1084,6 +1105,10 @@ void CMouseHandler::DrawCursor()
+ 	if (hideCursor)
+ 		return;
+ 
++	// a touch device has nothing to point with
++	if (touchInput.HideCursor())
++		return;
++
+ 	if (hardwareCursor && loadedCursors[activeCursorIdx].IsHWValid()) {
+ 		loadedCursors[activeCursorIdx].UpdateHwCursor();
+ 		return;
+diff --git a/rts/Game/UI/MouseHandler.h b/rts/Game/UI/MouseHandler.h
+index 1c4a8a7..a8cb4fd 100644
+--- a/rts/Game/UI/MouseHandler.h
++++ b/rts/Game/UI/MouseHandler.h
+@@ -129,6 +129,9 @@ public:
+ 	bool offscreen = false;
+ 	bool mmbScroll = false;
+ 	uint32_t pressedBitMask = 0;
++	// set by CTouchInput around a press or release it makes while the engine has a
++	// building armed: only LuaUI may take it, so it can never place the building
++	bool touchLuaOnly = false;
+ 
+ private:
+ 	bool hideCursor = true;
+diff --git a/rts/Game/UnsyncedGameCommands.cpp b/rts/Game/UnsyncedGameCommands.cpp
+index 19a96ed..4c2c61a 100644
+--- a/rts/Game/UnsyncedGameCommands.cpp
++++ b/rts/Game/UnsyncedGameCommands.cpp
+@@ -106,6 +106,7 @@
+ #include "System/Log/ILog.h"
+ #include "System/Config/ConfigHandler.h"
+ #include "System/FileSystem/SimpleParser.h"
++#include "System/Input/TouchInput.h"
+ #include "System/Sound/ISound.h"
+ #include "System/Sound/ISoundChannels.h"
+ #include "System/Sync/DumpState.h"
+@@ -2510,6 +2511,23 @@ public:
+ 
+ 
+ 
++class TouchInjectActionExecutor : public IUnsyncedActionExecutor {
++public:
++	TouchInjectActionExecutor() : IUnsyncedActionExecutor("TouchInject", "Plays fingers as if from a touch screen, for tests; only with BAR_TOUCH_INJECT=1 in the environment") {
++	}
++
++	bool Execute(const UnsyncedAction& action) const final {
++		const std::string msg = touchInput.Inject(CSimpleParser::Tokenize(action.GetArgs()));
++
++		if (!msg.empty())
++			LOG_SL("Touch", L_NOTICE, "%s", msg.c_str());
++
++		return true;
++	}
++};
++
++
++
+ class GrabInputActionExecutor : public IUnsyncedActionExecutor {
+ public:
+ 	GrabInputActionExecutor() : IUnsyncedActionExecutor("GrabInput", "Prevents/Enables the mouse from leaving the game window (windowed mode only)") {
+@@ -4050,6 +4068,7 @@ void UnsyncedGameCommands::AddDefaultActionExecutors()
+ 	if (!actionExecutors.empty())
+ 		return;
+ 
++	AddActionExecutor(AllocActionExecutor<TouchInjectActionExecutor>());
+ 	AddActionExecutor(AllocActionExecutor<SelectActionExecutor>());
+ 	AddActionExecutor(AllocActionExecutor<SelectUnitsActionExecutor>());
+ 	AddActionExecutor(AllocActionExecutor<SelectCycleActionExecutor>());
+diff --git a/rts/Lua/LuaMemPool.cpp b/rts/Lua/LuaMemPool.cpp
+index 99ed4ee..8d2d00d 100644
+--- a/rts/Lua/LuaMemPool.cpp
++++ b/rts/Lua/LuaMemPool.cpp
+@@ -14,6 +14,10 @@
+ 
+ #include "System/Misc/TracyDefs.h"
+ 
++// the infolog keeps these lines; the console, and so LuaUI's chat, drops them (InfoConsole.cpp)
++#define LOG_SECTION_LUA_MEM_POOL "LuaMemPool"
++LOG_REGISTER_SECTION_GLOBAL(LOG_SECTION_LUA_MEM_POOL)
++
+ // global, affects all pool instances
+ bool LuaMemPool::enabled = false;
+ 
+@@ -242,6 +246,7 @@ void LuaMemPool::LogStats(const char* handle, const char* lctype)
+ 		allocStats[STAT_NTF],
+ 		allocStats[STAT_NTE]
+ 	);
+-	LOG("%s", msg.c_str());
++	// L_NOTICE: the lowest level a named section logs in a release build
++	LOG_SL(LOG_SECTION_LUA_MEM_POOL, L_NOTICE, "%s", msg.c_str());
+ 	allocStats = {};
+ }
+diff --git a/rts/Lua/LuaUnsyncedCtrl.cpp b/rts/Lua/LuaUnsyncedCtrl.cpp
+index 794a65b..da5a397 100644
+--- a/rts/Lua/LuaUnsyncedCtrl.cpp
++++ b/rts/Lua/LuaUnsyncedCtrl.cpp
+@@ -11,6 +11,7 @@
+ #include "LuaOpenGLUtils.h"
+ #include "LuaParser.h"
+ #include "LuaTextures.h"
++#include "LuaUI.h"
+ #include "LuaUtils.h"
+ 
+ #include "ExternalAI/EngineOutHandler.h"
+@@ -75,6 +76,7 @@
+ #include "Sim/Units/UnitHandler.h"
+ #include "System/Config/ConfigHandler.h"
+ #include "System/EventHandler.h"
++#include "System/Input/TouchInput.h"
+ #include "System/GlobalConfig.h"
+ #include "System/Log/DefaultFilter.h"
+ #include "System/Log/ILog.h"
+@@ -265,6 +267,7 @@ bool LuaUnsyncedCtrl::PushEntries(lua_State* L)
+ 
+ 	REGISTER_LUA_CFUNC(SetMouseCursor);
+ 	REGISTER_LUA_CFUNC(TouchHaptic);
++	REGISTER_LUA_CFUNC(SetTouchRegions);
+ 	REGISTER_LUA_CFUNC(WarpMouse);
+ 
+ 	REGISTER_LUA_CFUNC(SetClipboard);
+@@ -3235,6 +3238,48 @@ int LuaUnsyncedCtrl::TouchHaptic(lua_State* L)
+ }
+ 
+ 
++/*** Screen areas the touch widgets own, such as their panels. A finger that goes
++ * down in one never becomes mouse input (config `TouchToMouse`). Only LuaUI sets
++ * them; each call replaces the last, and no argument or an empty table clears them.
++ *
++ * @function Spring.SetTouchRegions
++ * @param rects table[]? each `{ x0, y0, x1, y1 }`, pixels with the origin bottom left, as `MousePress`
++ * @return nil
++ */
++int LuaUnsyncedCtrl::SetTouchRegions(lua_State* L)
++{
++	if (CLuaHandle::GetHandle(L) != luaUI)
++		return 0;
++
++	std::vector<float4> rects;
++
++	if (lua_istable(L, 1)) {
++		for (int i = 1; ; i++) {
++			lua_rawgeti(L, 1, i);
++
++			if (!lua_istable(L, -1)) {
++				lua_pop(L, 1);
++				break;
++			}
++
++			float v[4] = {0.0f, 0.0f, 0.0f, 0.0f};
++
++			for (int j = 0; j < 4; j++) {
++				lua_rawgeti(L, -1, j + 1);
++				v[j] = luaL_optfloat(L, -1, 0.0f);
++				lua_pop(L, 1);
++			}
++
++			lua_pop(L, 1);
++			rects.emplace_back(std::min(v[0], v[2]), std::min(v[1], v[3]), std::max(v[0], v[2]), std::max(v[1], v[3]));
++		}
++	}
++
++	touchInput.SetRegions(std::move(rects));
++	return 0;
++}
++
++
+ /******************************************************************************
+  * LOS Colors
+  * @section loscolors
+@@ -3324,6 +3369,37 @@ int LuaUnsyncedCtrl::SetNanoProjectileParams(lua_State* L)
+ 
+ static constexpr const char* ConfigReadOnlyAdjectives[] = { "read-only", "deprecated" };
+ 
++CONFIG(bool, TouchConfigCaps).defaultValue(false).description("Whether Lua may not raise MaxTextureAtlasSizeX and MaxTextureAtlasSizeY above 4096, or CubeTexSizeReflection and BumpWaterTexSizeReflection above the values the engine started with. For phones, whose game's LuaIntro forces desktop sizes.");
++
++// TouchConfigCaps: the value Lua may set for an integer config key
++static int CapConfigInt(const std::string& key, int val)
++{
++	if (!configHandler->GetBool("TouchConfigCaps"))
++		return val;
++
++	int cap = val;
++
++	if (key == "MaxTextureAtlasSizeX" || key == "MaxTextureAtlasSizeY") {
++		cap = 4096;
++	} else if (key == "CubeTexSizeReflection" || key == "BumpWaterTexSizeReflection") {
++		// the value before any Lua write, which is the profile's: Lua never raised it
++		static spring::unordered_map<std::string, int> startValues;
++		auto it = startValues.find(key);
++
++		if (it == startValues.end())
++			it = startValues.emplace(key, configHandler->GetInt(key)).first;
++
++		cap = it->second;
++	} else {
++		return val;
++	}
++
++	if (val > cap)
++		LOG_SL("Touch", L_NOTICE, "[Spring.SetConfig] %s %d capped to %d (TouchConfigCaps)", key.c_str(), val, cap);
++
++	return std::min(val, cap);
++}
++
+ /***
+  *
+  * @function Spring.SetConfigInt
+@@ -3343,7 +3419,7 @@ int LuaUnsyncedCtrl::SetConfigInt(lua_State* L)
+ 		return 0;
+ 	}
+ 
+-	const int val = luaL_checkint(L, 2);
++	const int val = CapConfigInt(key, luaL_checkint(L, 2));
+ 	const bool uo = luaL_optboolean(L, 3, false);
+ 
+ 	configHandler->EnableWriting(globalConfig.luaWritableConfigFile);
+@@ -3372,7 +3448,10 @@ int LuaUnsyncedCtrl::SetConfigFloat(lua_State* L)
+ 	}
+ 
+ 	configHandler->EnableWriting(globalConfig.luaWritableConfigFile);
+-	configHandler->Set(key, luaL_checkfloat(L, 2), luaL_optboolean(L, 3, false));
++	const float val = luaL_checkfloat(L, 2);
++	const int capped = CapConfigInt(key, static_cast<int>(val));
++
++	configHandler->Set(key, (capped < static_cast<int>(val))? static_cast<float>(capped): val, luaL_optboolean(L, 3, false));
+ 	configHandler->EnableWriting(true);
+ 	return 0;
+ }
+@@ -3397,7 +3476,9 @@ int LuaUnsyncedCtrl::SetConfigString(lua_State* L)
+ 	}
+ 
+ 	configHandler->EnableWriting(globalConfig.luaWritableConfigFile);
+-	configHandler->SetString(key, val, luaL_optboolean(L, 3, false));
++	const int capped = CapConfigInt(key, StringToInt(val));
++
++	configHandler->SetString(key, (capped < StringToInt(val))? IntToString(capped): val, luaL_optboolean(L, 3, false));
+ 	configHandler->EnableWriting(true);
+ 	return 0;
+ }
+diff --git a/rts/Lua/LuaUnsyncedCtrl.h b/rts/Lua/LuaUnsyncedCtrl.h
+index 41c7581..fbc079d 100644
+--- a/rts/Lua/LuaUnsyncedCtrl.h
++++ b/rts/Lua/LuaUnsyncedCtrl.h
+@@ -160,6 +160,7 @@ class LuaUnsyncedCtrl {
+ 
+ 		static int SetMouseCursor(lua_State* L);
+ 		static int TouchHaptic(lua_State* L);
++		static int SetTouchRegions(lua_State* L);
+ 		static int SetClipboard(lua_State* L);
+ 
+ 		static int SetCameraOffset(lua_State* L);
+diff --git a/rts/Lua/LuaUnsyncedRead.cpp b/rts/Lua/LuaUnsyncedRead.cpp
+index ab771de..f504cb5 100644
+--- a/rts/Lua/LuaUnsyncedRead.cpp
++++ b/rts/Lua/LuaUnsyncedRead.cpp
+@@ -8,6 +8,7 @@
+ #include "LuaHashString.h"
+ #include "LuaUtils.h"
+ #include "LuaRules.h"
++#include "LuaUI.h"
+ #include "Game/Camera.h"
+ #include "Game/CameraHandler.h"
+ #include "Game/Game.h"
+@@ -67,6 +68,7 @@
+ #include "System/Config/ConfigHandler.h"
+ #include "System/Config/ConfigVariable.h"
+ #include "System/Input/KeyInput.h"
++#include "System/Input/TouchInput.h"
+ #include "System/LoadSave/DemoReader.h"
+ #include "System/LoadSave/DemoRecorder.h"
+ #include "System/Log/DefaultFilter.h"
+@@ -254,6 +256,7 @@ bool LuaUnsyncedRead::PushEntries(lua_State* L)
+ 	REGISTER_LUA_CFUNC(GetMouseButtonsPressed);
+ 	REGISTER_LUA_CFUNC(GetMouseState);
+ 	REGISTER_LUA_CFUNC(GetMouseCursor);
++	REGISTER_LUA_CFUNC(GetTouches);
+ 	REGISTER_LUA_CFUNC(GetMouseStartPosition);
+ 
+ 	REGISTER_LUA_CFUNC(GetKeyFromScanSymbol);
+@@ -3942,6 +3945,59 @@ int LuaUnsyncedRead::GetMouseState(lua_State* L)
+ }
+ 
+ 
++/*** The finger events since the last call, oldest first.
++ *
++ * Only LuaUI reads them; other handles get an empty table. The first call turns
++ * the engine's queue on, so it returns nothing. The queue holds at most 512 events.
++ * A touch the system cancelled gives `"cancel"` and no `"up"`.
++ *
++ * @function Spring.GetTouches
++ * @return table[] events each `{ type, id, x, y, pressure, nx, ny, t, mouse }`, plus `dx, dy` for `"move"`.
++ * `type` is `"down"`, `"move"`, `"up"` or `"cancel"`. `x, y` are pixels with the origin
++ * bottom left, as `MousePress`; `dx, dy` pixels moved, up positive; `nx, ny` 0 to 1 of
++ * the touch device, origin bottom left; `pressure` 0 to 1; `t` seconds on the engine clock;
++ * `mouse` true while the engine has the finger as the mouse (config `TouchToMouse`): a
++ * finger it gives back (a second finger came down before it pressed) gets a `"cancel"`
++ * with `mouse` true, then a new `"down"` with `mouse` false.
++ */
++int LuaUnsyncedRead::GetTouches(lua_State* L)
++{
++	static constexpr const char* kindNames[] = {"down", "move", "up", "cancel"};
++	static std::vector<CTouchInput::TouchEvent> events;
++
++	events.clear();
++
++	if (CLuaHandle::GetHandle(L) == luaUI)
++		touchInput.TakeEvents(events);
++
++	lua_createtable(L, events.size(), 0);
++
++	for (size_t i = 0; i < events.size(); i++) {
++		const CTouchInput::TouchEvent& e = events[i];
++
++		lua_createtable(L, 0, 11);
++		LuaPushNamedString(L, "type", kindNames[e.kind]);
++		LuaPushNamedNumber(L, "id", e.id);
++		LuaPushNamedNumber(L, "x", e.x);
++		LuaPushNamedNumber(L, "y", e.y);
++		LuaPushNamedNumber(L, "pressure", e.pressure);
++		LuaPushNamedNumber(L, "nx", e.nx);
++		LuaPushNamedNumber(L, "ny", e.ny);
++		LuaPushNamedNumber(L, "t", e.t);
++		LuaPushNamedBool(L, "mouse", e.mouse);
++
++		if (e.kind == CTouchInput::EVENT_MOVE) {
++			LuaPushNamedNumber(L, "dx", e.dx);
++			LuaPushNamedNumber(L, "dy", e.dy);
++		}
++
++		lua_rawseti(L, -2, i + 1);
++	}
++
++	return 1;
++}
++
++
+ /***
+  *
+  * @function Spring.GetMouseCursor
+diff --git a/rts/Lua/LuaUnsyncedRead.h b/rts/Lua/LuaUnsyncedRead.h
+index 3926912..cc0aa63 100644
+--- a/rts/Lua/LuaUnsyncedRead.h
++++ b/rts/Lua/LuaUnsyncedRead.h
+@@ -152,6 +152,7 @@ class LuaUnsyncedRead {
+ 		static int GetMouseButtonsPressed(lua_State* L);
+ 		static int GetMouseState(lua_State* L);
+ 		static int GetMouseCursor(lua_State* L);
++		static int GetTouches(lua_State* L);
+ 		static int GetMouseStartPosition(lua_State* L);
+ 
+ 		static int GetKeyFromScanSymbol(lua_State* L);
+diff --git a/rts/System/CMakeLists.txt b/rts/System/CMakeLists.txt
+index 41bbdbd..d9bf55c 100644
+--- a/rts/System/CMakeLists.txt
++++ b/rts/System/CMakeLists.txt
+@@ -25,6 +25,7 @@ make_global_var(sources_engine_System_common
+ 		"${CMAKE_CURRENT_SOURCE_DIR}/Input/InputHandler.cpp"
+ 		"${CMAKE_CURRENT_SOURCE_DIR}/Input/KeyInput.cpp"
+ 		"${CMAKE_CURRENT_SOURCE_DIR}/Input/MouseInput.cpp"
++		"${CMAKE_CURRENT_SOURCE_DIR}/Input/TouchInput.cpp"
+ 		"${CMAKE_CURRENT_SOURCE_DIR}/LoadSave/CregLoadSaveHandler.cpp"
+ 		"${CMAKE_CURRENT_SOURCE_DIR}/LoadSave/Demo.cpp"
+ 		"${CMAKE_CURRENT_SOURCE_DIR}/LoadSave/DemoFileExtension.cpp"
+diff --git a/rts/System/Input/MouseInput.cpp b/rts/System/Input/MouseInput.cpp
+index 7af9d97..d28aef3 100644
+--- a/rts/System/Input/MouseInput.cpp
++++ b/rts/System/Input/MouseInput.cpp
+@@ -21,6 +21,7 @@
+ 
+ #include "MouseInput.h"
+ #include "InputHandler.h"
++#include "TouchInput.h"
+ 
+ #include "Game/UI/MouseHandler.h"
+ #include "Rendering/GlobalRendering.h"
+@@ -60,7 +61,8 @@ IMouseInput::IMouseInput(bool relModeWarp)
+ 	// with emulation off, fingers only reach Lua through the Touch* call-ins,
+ 	// so a widget can turn them into (emulated) mouse input itself; mouse
+ 	// clicks are never echoed back as touches
+-	if (!configHandler->GetBool("TouchMouseEmulation")) {
++	// TouchToMouse: the engine makes the clicks itself (TouchInput.cpp)
++	if (!configHandler->GetBool("TouchMouseEmulation") || configHandler->GetBool("TouchToMouse")) {
+ 		SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
+ 		SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
+ 	}
+@@ -106,31 +108,26 @@ bool IMouseInput::HandleSDLMouseEvent(const SDL_Event& event)
+ 
+ 		} break;
+ 		// SDL gives finger positions and deltas as 0..1 fractions of the touch
+-		// device (the window on a touch screen); scale to window coordinates,
+-		// the space mouse events use. Touches SDL makes from mouse clicks
+-		// (SDL_MOUSE_TOUCHID) are dropped: Lua sees those as mouse events.
++		// device (the window on a touch screen); CTouchInput scales them to
++		// window coordinates, the space mouse events use. Touches SDL makes from
++		// mouse clicks (SDL_MOUSE_TOUCHID) are dropped: Lua sees those as mouse events.
+ 		case SDL_FINGERDOWN: {
+ 			const auto& tf = event.tfinger;
+ 			if (tf.touchId == SDL_MOUSE_TOUCHID)
+ 				break;
+-			eventHandler.TouchDown(tf.fingerId, tf.x * globalRendering->winSizeX, tf.y * globalRendering->winSizeY, tf.x, tf.y, tf.pressure);
++			touchInput.FingerDown(tf.fingerId, tf.x, tf.y, tf.pressure);
+ 		} break;
+ 		case SDL_FINGERMOTION: {
+ 			const auto& tf = event.tfinger;
+ 			if (tf.touchId == SDL_MOUSE_TOUCHID)
+ 				break;
+-			eventHandler.TouchMove(
+-				tf.fingerId,
+-				tf.x * globalRendering->winSizeX, tf.y * globalRendering->winSizeY,
+-				tf.dx * globalRendering->winSizeX, tf.dy * globalRendering->winSizeY,
+-				tf.x, tf.y, tf.pressure
+-			);
++			touchInput.FingerMove(tf.fingerId, tf.x, tf.y, tf.dx, tf.dy, tf.pressure);
+ 		} break;
+ 		case SDL_FINGERUP: {
+ 			const auto& tf = event.tfinger;
+ 			if (tf.touchId == SDL_MOUSE_TOUCHID)
+ 				break;
+-			eventHandler.TouchUp(tf.fingerId, tf.x * globalRendering->winSizeX, tf.y * globalRendering->winSizeY, tf.x, tf.y);
++			touchInput.FingerUp(tf.fingerId, tf.x, tf.y);
+ 		} break;
+ 		case SDL_WINDOWEVENT: {
+ 			switch (event.window.event) {
+diff --git a/rts/System/Input/TouchInput.cpp b/rts/System/Input/TouchInput.cpp
+new file mode 100644
+index 0000000..c1d5a5a
+--- /dev/null
++++ b/rts/System/Input/TouchInput.cpp
+@@ -0,0 +1,525 @@
++/* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
++
++#include "TouchInput.h"
++
++#include <algorithm>
++#include <cmath>
++#include <cstdlib>
++
++#include "Game/Game.h"
++#include "Game/UI/GuiHandler.h"
++#include "Game/UI/InputReceiver.h"
++#include "Game/UI/MouseHandler.h"
++#include "Lua/LuaInputReceiver.h"
++#include "Rendering/GlobalRendering.h"
++#include "System/Config/ConfigHandler.h"
++#include "System/EventHandler.h"
++#include "System/Log/ILog.h"
++#include "System/Misc/SpringTime.h"
++
++#if defined(__APPLE__)
++#include <TargetConditionals.h>
++#endif
++
++#include <SDL_mouse.h>
++
++
++CONFIG(bool, TouchToMouse).defaultValue(false).description("Whether the engine turns a one finger tap or drag into left mouse button events when it starts on the game's interface (where LuaUI IsAbove says so, or the minimap) and outside the regions set by Spring.SetTouchRegions, or anywhere before the game starts. Also turns SDL's own touch to mouse off.");
++CONFIG(bool, TouchHideCursor).defaultValue(false).description("Whether the mouse cursor is not drawn. Always so on iOS.");
++
++// notes the console (and so a game's chat) leaves out (InfoConsole.cpp)
++LOG_REGISTER_SECTION_GLOBAL("Touch")
++
++CTouchInput touchInput;
++
++// the queue keeps at most this many events when LuaUI stops reading it
++static constexpr size_t MAX_EVENTS = 512;
++// a tap that has not moved this far, or been held this long, is still a tap
++static constexpr float HOLD_SECS = 0.35f;
++
++static float SlopPixels()
++{
++	return std::max(8.0f, 0.02f * std::min(globalRendering->winSizeX, globalRendering->winSizeY));
++}
++
++static float Now() { return spring_gettime().toSecsf(); }
++
++
++bool CTouchInput::ToMouse() const
++{
++	return configHandler->GetBool("TouchToMouse");
++}
++
++bool CTouchInput::HideCursor() const
++{
++#if defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
++	return true;
++#else
++	return configHandler->GetBool("TouchHideCursor");
++#endif
++}
++
++
++CTouchInput::Finger* CTouchInput::FindFinger(int64_t id)
++{
++	for (Finger& f: fingers) {
++		if (f.id == id)
++			return &f;
++	}
++	return nullptr;
++}
++
++
++void CTouchInput::Queue(int kind, int64_t id, float nx, float ny, float dnx, float dny, float pressure)
++{
++	if (!queueOn)
++		return;
++
++	TouchEvent e;
++	e.kind = kind;
++	e.id = id;
++	e.x = nx * globalRendering->winSizeX - globalRendering->viewPosX;
++	e.y = globalRendering->viewSizeY - ny * globalRendering->winSizeY - 1;
++	e.dx = dnx * globalRendering->winSizeX;
++	e.dy = -dny * globalRendering->winSizeY;
++	e.pressure = pressure;
++	e.nx = nx;
++	e.ny = 1.0f - ny;
++	e.t = Now();
++	e.mouse = (mouseState != MOUSE_NONE && mouseFinger == id);
++
++	if (events.size() >= MAX_EVENTS)
++		events.pop_front();
++
++	events.push_back(e);
++}
++
++
++void CTouchInput::TakeEvents(std::vector<TouchEvent>& out)
++{
++	queueOn = true;
++	out.assign(events.begin(), events.end());
++	events.clear();
++}
++
++
++void CTouchInput::FingerDown(int64_t id, float nx, float ny, float pressure)
++{
++	const float wx = nx * globalRendering->winSizeX;
++	const float wy = ny * globalRendering->winSizeY;
++
++	if (FindFinger(id) == nullptr)
++		fingers.push_back({id, nx, ny, false});
++
++	eventHandler.TouchDown(id, wx, wy, nx, ny, pressure);
++	// decided first, so the event says whether the engine took the finger
++	MouseDown(id, nx, ny);
++	Queue(EVENT_DOWN, id, nx, ny, 0.0f, 0.0f, pressure);
++}
++
++
++void CTouchInput::FingerMove(int64_t id, float nx, float ny, float dnx, float dny, float pressure)
++{
++	const float wx = nx * globalRendering->winSizeX;
++	const float wy = ny * globalRendering->winSizeY;
++
++	eventHandler.TouchMove(id, wx, wy, dnx * globalRendering->winSizeX, dny * globalRendering->winSizeY, nx, ny, pressure);
++
++	Finger* f = FindFinger(id);
++
++	if (f == nullptr || f->cancelled)
++		return;
++
++	f->nx = nx;
++	f->ny = ny;
++
++	// the iOS app marks a touch the system cancelled with a move of pressure -1
++	// before the lift (BAR_TOUCH_CANCEL): one cancel event, the lift is dropped
++	if (pressure < 0.0f) {
++		f->cancelled = true;
++		Queue(EVENT_CANCEL, id, nx, ny, 0.0f, 0.0f, 0.0f);
++		MouseUp(id, nx, ny, true);
++		return;
++	}
++
++	Queue(EVENT_MOVE, id, nx, ny, dnx, dny, pressure);
++	MouseMove(id, nx, ny);
++}
++
++
++void CTouchInput::FingerUp(int64_t id, float nx, float ny)
++{
++	const float wx = nx * globalRendering->winSizeX;
++	const float wy = ny * globalRendering->winSizeY;
++
++	eventHandler.TouchUp(id, wx, wy, nx, ny);
++
++	Finger* f = FindFinger(id);
++	const bool cancelled = (f != nullptr && f->cancelled);
++
++	fingers.erase(std::remove_if(fingers.begin(), fingers.end(), [id](const Finger& g) { return g.id == id; }), fingers.end());
++
++	if (cancelled)
++		return;
++
++	Queue(EVENT_UP, id, nx, ny, 0.0f, 0.0f, 0.0f);
++	MouseUp(id, nx, ny, false);
++}
++
++
++/******************************************************************************/
++// touch to mouse
++
++bool CTouchInput::InRegion(float lx, float ly) const
++{
++	for (const float4& r: regions) {
++		if (lx >= r.x && lx <= r.z && ly >= r.y && ly <= r.w)
++			return true;
++	}
++	return false;
++}
++
++
++bool CTouchInput::OverInterface(int wx, int wy, bool luaOnly) const
++{
++	// receivers take the mouse convention: window x, y from the top of the view
++	const int y = wy - globalRendering->viewWindowOffsetY;
++
++	if (luaInputReceiver->IsAbove(wx, y))
++		return true;
++
++	if (luaOnly || (game != nullptr && game->hideInterface))
++		return false;
++
++	for (CInputReceiver* recv: CInputReceiver::GetReceivers()) {
++		if (recv != nullptr && recv->IsAbove(wx, y))
++			return true;
++	}
++
++	return false;
++}
++
++
++bool CTouchInput::BuildArmed() const
++{
++	if (guihandler == nullptr || guihandler->inCommand < 0)
++		return false;
++
++	const size_t i = static_cast<size_t>(guihandler->inCommand);
++	return (i < guihandler->commands.size() && guihandler->commands[i].id < 0);
++}
++
++
++void CTouchInput::MouseDown(int64_t id, float nx, float ny)
++{
++	if (!ToMouse() || mouse == nullptr)
++		return;
++
++	// a second finger: a pending tap was the start of a gesture, not a click.
++	// LuaUI gets the first finger back: a cancel of it as the mouse, then a new
++	// down that is its own. A press already made keeps its one finger until that
++	// finger lifts.
++	if (fingers.size() > 1) {
++		if (mouseState == MOUSE_PENDING) {
++			if (const Finger* f = FindFinger(mouseFinger); f != nullptr) {
++				Queue(EVENT_CANCEL, f->id, f->nx, f->ny, 0.0f, 0.0f, 0.0f);
++				mouseState = MOUSE_NONE;
++				Queue(EVENT_DOWN, f->id, f->nx, f->ny, 0.0f, 0.0f, 1.0f);
++			}
++			mouseState = MOUSE_NONE;
++		}
++		return;
++	}
++
++	if (mouseState != MOUSE_NONE)
++		return;
++
++	const int wx = static_cast<int>(nx * globalRendering->winSizeX);
++	const int wy = static_cast<int>(ny * globalRendering->winSizeY);
++	const float lx = wx - globalRendering->viewPosX;
++	const float ly = globalRendering->viewSizeY - wy - 1;
++
++	if (InRegion(lx, ly))
++		return;
++
++	// With a building armed in the engine (the touch widgets arm one to keep the
++	// game's previews under their ghost) a press that reached the minimap, the map
++	// or anything but LuaUI would place it. So then only LuaUI's own interface,
++	// and the press goes to LuaUI alone (CMouseHandler::touchLuaOnly).
++	const bool luaOnly = BuildArmed();
++	const bool beforeStart = (game == nullptr || !game->playing);
++
++	if ((luaOnly || !beforeStart) && !OverInterface(wx, wy, luaOnly))
++		return;
++
++	mouseState = MOUSE_PENDING;
++	mouseFinger = id;
++	mouseLuaOnly = luaOnly;
++	startX = lastX = wx;
++	startY = lastY = wy;
++	downTime = Now();
++}
++
++
++void CTouchInput::MouseTo(int wx, int wy)
++{
++	const int dx = wx - mouse->lastx;
++	const int dy = wy - globalRendering->viewWindowOffsetY - mouse->lasty;
++
++	mouse->MouseMove(wx, wy, dx, dy);
++	lastX = wx;
++	lastY = wy;
++}
++
++
++void CTouchInput::MouseButton(bool down, int wx, int wy)
++{
++	if (mouse->IsButtonEmulated(SDL_BUTTON_LEFT))
++		return;
++
++	mouse->touchLuaOnly = mouseLuaOnly;
++
++	if (down) {
++		mouse->MousePress(wx, wy, SDL_BUTTON_LEFT);
++	} else {
++		mouse->MouseRelease(wx, wy, SDL_BUTTON_LEFT);
++	}
++
++	mouse->touchLuaOnly = false;
++}
++
++
++void CTouchInput::MousePress()
++{
++	MouseTo(startX, startY);
++	MouseButton(true, startX, startY);
++	mouseState = MOUSE_PRESSED;
++
++	if (!mouseLuaOnly || CInputReceiver::GetActiveReceiverRef() == luaInputReceiver)
++		return;
++
++	// LuaUI did not take it: let go at once, and the finger is done with the mouse
++	MouseButton(false, startX, startY);
++	mouseState = MOUSE_SPENT;
++}
++
++
++void CTouchInput::MouseMove(int64_t id, float nx, float ny)
++{
++	if (mouseState == MOUSE_NONE || mouseState == MOUSE_SPENT || id != mouseFinger || mouse == nullptr)
++		return;
++
++	const int wx = static_cast<int>(nx * globalRendering->winSizeX);
++	const int wy = static_cast<int>(ny * globalRendering->winSizeY);
++
++	if (mouseState == MOUSE_PENDING) {
++		if (std::hypot(float(wx - startX), float(wy - startY)) <= SlopPixels())
++			return;
++
++		MousePress();
++
++		if (mouseState != MOUSE_PRESSED)
++			return;
++	}
++
++	MouseTo(wx, wy);
++}
++
++
++void CTouchInput::MouseUp(int64_t id, float nx, float ny, bool cancel)
++{
++	if (mouseState == MOUSE_NONE || id != mouseFinger || mouse == nullptr)
++		return;
++
++	if (mouseState == MOUSE_SPENT) {
++		mouseState = MOUSE_NONE;
++		return;
++	}
++
++	if (mouseState == MOUSE_PENDING) {
++		mouseState = MOUSE_NONE;
++
++		if (cancel)
++			return;
++
++		// a tap: press and release where the finger went down
++		MousePress();
++
++		if (mouseState == MOUSE_PRESSED)
++			MouseButton(false, startX, startY);
++
++		mouseState = MOUSE_NONE;
++		return;
++	}
++
++	// a cancel cannot take a press back; it lets go where the finger was last
++	const int wx = cancel? lastX: static_cast<int>(nx * globalRendering->winSizeX);
++	const int wy = cancel? lastY: static_cast<int>(ny * globalRendering->winSizeY);
++
++	MouseTo(wx, wy);
++	MouseButton(false, wx, wy);
++	mouseState = MOUSE_NONE;
++}
++
++
++/******************************************************************************/
++
++void CTouchInput::Update()
++{
++	// a finger held still on the interface: press, so sliders and drags start
++	if (mouseState == MOUSE_PENDING && mouse != nullptr && (Now() - downTime) >= HOLD_SECS)
++		MousePress();
++
++	while (!scripts.empty()) {
++		const std::vector<Step>& script = scripts.front();
++
++		if (scriptStart < 0.0f) {
++			scriptStart = Now();
++			scriptStep = 0;
++		}
++
++		const float elapsed = Now() - scriptStart;
++
++		while (scriptStep < script.size() && script[scriptStep].at <= elapsed)
++			PlayStep(script[scriptStep++]);
++
++		if (scriptStep < script.size())
++			break;
++
++		scripts.pop_front();
++		scriptStart = -1.0f;
++	}
++}
++
++
++void CTouchInput::PlayStep(const Step& s)
++{
++	Finger* f = FindFinger(s.id);
++
++	switch (s.kind) {
++		case EVENT_DOWN: {
++			FingerDown(s.id, s.nx, s.ny, s.pressure);
++		} break;
++		case EVENT_MOVE: {
++			const float dnx = (f != nullptr)? s.nx - f->nx: 0.0f;
++			const float dny = (f != nullptr)? s.ny - f->ny: 0.0f;
++			FingerMove(s.id, s.nx, s.ny, dnx, dny, s.pressure);
++		} break;
++		case EVENT_UP: {
++			FingerUp(s.id, s.nx, s.ny);
++		} break;
++		case EVENT_CANCEL: {
++			const float nx = (f != nullptr)? f->nx: s.nx;
++			const float ny = (f != nullptr)? f->ny: s.ny;
++			FingerMove(s.id, nx, ny, 0.0f, 0.0f, -1.0f);
++			FingerUp(s.id, nx, ny);
++		} break;
++	}
++}
++
++
++bool CTouchInput::InjectAllowed() const
++{
++	// an environment variable, so no Lua (which may change config) can turn it on
++	static const bool allowed = []() {
++		const char* v = std::getenv("BAR_TOUCH_INJECT");
++		return (v != nullptr && v[0] == '1');
++	}();
++	return allowed;
++}
++
++
++static bool ParseFloat(const std::string& s, float& out)
++{
++	char* end = nullptr;
++	out = std::strtof(s.c_str(), &end);
++	return (end != s.c_str() && *end == '\0' && std::isfinite(out));
++}
++
++
++// /touchinject down|move|up ID FX FY, cancel ID, tap FX FY, hold FX FY SECS,
++// drag FX FY TX TY [SECS] [cancel]. FX, FY: 0..1 of the window, origin bottom left
++// (as /touchsim). down, move, up and cancel play at once; tap, hold and drag are
++// scripts that play over the next frames, one after another.
++std::string CTouchInput::Inject(const std::vector<std::string>& args)
++{
++	if (!InjectAllowed())
++		return "touchinject: off (start the engine with BAR_TOUCH_INJECT=1)";
++
++	if (args.empty())
++		return "touchinject: down|move|up ID FX FY, cancel ID, tap FX FY, hold FX FY SECS, drag FX FY TX TY [SECS] [cancel]";
++
++	const std::string& cmd = args[0];
++	std::vector<float> v;
++
++	for (size_t i = 1; i < args.size(); i++) {
++		float f = 0.0f;
++		if (!ParseFloat(args[i], f))
++			break;
++		v.push_back(f);
++	}
++
++	// injected finger ids start here, clear of the app's slots 0 to 9
++	static constexpr int64_t SCRIPT_ID = 900;
++
++	if (cmd == "down" || cmd == "move" || cmd == "up") {
++		if (v.size() < 3)
++			return "touchinject: " + cmd + " needs ID FX FY";
++
++		Step s;
++		s.kind = (cmd == "down")? EVENT_DOWN: ((cmd == "move")? EVENT_MOVE: EVENT_UP);
++		s.id = static_cast<int64_t>(v[0]);
++		s.nx = v[1];
++		s.ny = 1.0f - v[2];
++		s.pressure = (v.size() > 3)? v[3]: 1.0f;
++		PlayStep(s);
++		return "";
++	}
++	if (cmd == "cancel") {
++		if (v.empty())
++			return "touchinject: cancel needs ID";
++
++		Step s;
++		s.kind = EVENT_CANCEL;
++		s.id = static_cast<int64_t>(v[0]);
++		PlayStep(s);
++		return "";
++	}
++
++	std::vector<Step> script;
++
++	if (cmd == "tap" || cmd == "hold") {
++		if (v.size() < 2 || (cmd == "hold" && v.size() < 3))
++			return "touchinject: " + cmd + " needs FX FY" + ((cmd == "hold")? " SECS": "");
++
++		const float nx = v[0];
++		const float ny = 1.0f - v[1];
++		const float secs = (cmd == "hold")? v[2]: 0.08f;
++
++		script.push_back({0.0f, EVENT_DOWN, SCRIPT_ID, nx, ny, 1.0f});
++		script.push_back({secs, EVENT_UP, SCRIPT_ID, nx, ny, 1.0f});
++	} else if (cmd == "drag") {
++		if (v.size() < 4)
++			return "touchinject: drag needs FX FY TX TY [SECS] [cancel]";
++
++		const float fx = v[0], fy = 1.0f - v[1];
++		const float tx = v[2], ty = 1.0f - v[3];
++		const float secs = std::max((v.size() > 4)? v[4]: 0.6f, 0.05f);
++		const bool cancel = (args.back() == "cancel");
++		const int moves = std::max(2, static_cast<int>(secs * 30.0f));
++
++		script.push_back({0.0f, EVENT_DOWN, SCRIPT_ID, fx, fy, 1.0f});
++
++		for (int i = 1; i <= moves; i++) {
++			const float a = float(i) / moves;
++			script.push_back({secs * a, EVENT_MOVE, SCRIPT_ID, fx + (tx - fx) * a, fy + (ty - fy) * a, 1.0f});
++		}
++
++		script.push_back({secs + 0.02f, cancel? EVENT_CANCEL: EVENT_UP, SCRIPT_ID, tx, ty, 1.0f});
++	} else {
++		return "touchinject: unknown \"" + cmd + "\"";
++	}
++
++	scripts.push_back(std::move(script));
++	return "";
++}
+diff --git a/rts/System/Input/TouchInput.h b/rts/System/Input/TouchInput.h
+new file mode 100644
+index 0000000..0e3e9c3
+--- /dev/null
++++ b/rts/System/Input/TouchInput.h
+@@ -0,0 +1,107 @@
++/* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
++
++#ifndef TOUCH_INPUT_H
++#define TOUCH_INPUT_H
++
++#include <cstdint>
++#include <deque>
++#include <string>
++#include <vector>
++
++#include "System/float4.h"
++
++// Fingers from SDL (or injected by /touchinject), in one place:
++// - the TouchDown, TouchMove and TouchUp call-ins, as before
++// - a queue LuaUI reads with Spring.GetTouches()
++// - with TouchToMouse on, a one finger tap or drag that starts on the game's own
++//   interface (LuaUI IsAbove, the minimap), or anywhere before the game starts, and
++//   outside the regions Spring.SetTouchRegions marks, becomes a real left press,
++//   move and release. Nothing in Lua can ask for a click.
++class CTouchInput
++{
++public:
++	enum EventKind { EVENT_DOWN = 0, EVENT_MOVE = 1, EVENT_UP = 2, EVENT_CANCEL = 3 };
++
++	struct TouchEvent {
++		int kind = EVENT_DOWN;
++		int64_t id = 0;
++		float x = 0.0f, y = 0.0f;   // pixels, origin bottom left (MousePress)
++		float dx = 0.0f, dy = 0.0f; // moves only, pixels, up positive
++		float pressure = 0.0f;
++		float nx = 0.0f, ny = 0.0f; // 0..1 of the touch device, origin bottom left
++		float t = 0.0f;             // seconds, engine clock
++		bool mouse = false;         // the engine has this finger as the mouse
++	};
++
++	// nx, ny, dnx, dny as SDL gives them: 0..1 of the touch device, origin top left
++	void FingerDown(int64_t id, float nx, float ny, float pressure);
++	void FingerMove(int64_t id, float nx, float ny, float dnx, float dny, float pressure);
++	void FingerUp(int64_t id, float nx, float ny);
++
++	// once a frame: the hold timer of a pending tap and the injected scripts
++	void Update();
++
++	// the events since the last call; the first call turns the queue on
++	void TakeEvents(std::vector<TouchEvent>& out);
++	// rectangles {x0, y0, x1, y1}, pixels, origin bottom left
++	void SetRegions(std::vector<float4>&& rects) { regions = std::move(rects); }
++
++	bool ToMouse() const;
++	bool HideCursor() const;
++
++	// /touchinject, only when the engine was started with BAR_TOUCH_INJECT=1
++	bool InjectAllowed() const;
++	std::string Inject(const std::vector<std::string>& args);
++
++private:
++	struct Finger {
++		int64_t id = 0;
++		float nx = 0.0f, ny = 0.0f;
++		bool cancelled = false;
++	};
++	struct Step {
++		float at = 0.0f; // seconds after the script starts
++		int kind = EVENT_DOWN;
++		int64_t id = 0;
++		float nx = 0.0f, ny = 0.0f;
++		float pressure = 1.0f;
++	};
++	// PENDING: down, not yet a press (could be a tap, a drag or a gesture's first
++	// finger). SPENT: a press LuaUI did not take with a building armed, let go at once.
++	enum MouseState { MOUSE_NONE = 0, MOUSE_PENDING = 1, MOUSE_PRESSED = 2, MOUSE_SPENT = 3 };
++
++	Finger* FindFinger(int64_t id);
++	void Queue(int kind, int64_t id, float nx, float ny, float dnx, float dny, float pressure);
++
++	bool InRegion(float lx, float ly) const;
++	bool OverInterface(int wx, int wy, bool luaOnly) const;
++	bool BuildArmed() const;
++	void MouseDown(int64_t id, float nx, float ny);
++	void MouseMove(int64_t id, float nx, float ny);
++	void MouseUp(int64_t id, float nx, float ny, bool cancel);
++	void MousePress();
++	void MouseButton(bool down, int wx, int wy);
++	void MouseTo(int wx, int wy);
++
++	void PlayStep(const Step& s);
++
++	std::vector<Finger> fingers;
++	std::deque<TouchEvent> events;
++	std::vector<float4> regions;
++	bool queueOn = false;
++
++	int mouseState = MOUSE_NONE;
++	int64_t mouseFinger = 0;
++	bool mouseLuaOnly = false;
++	int startX = 0, startY = 0; // window pixels, origin top left
++	int lastX = 0, lastY = 0;
++	float downTime = 0.0f;
++
++	std::deque<std::vector<Step>> scripts;
++	float scriptStart = -1.0f;
++	size_t scriptStep = 0;
++};
++
++extern CTouchInput touchInput;
++
++#endif
