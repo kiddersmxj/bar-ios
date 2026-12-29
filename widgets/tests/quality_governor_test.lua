@@ -326,9 +326,9 @@ do
 	check("user: shutdown switches no widget", switched, false)
 end
 
--- TouchUserPath 1 takes the user widget way from a game widget (full debug)
+-- TouchDirect 1 takes the user widget way from a game widget (full debug)
 do
-	local tconfig = setmetatable({ TouchUserPath = 1 }, { __index = config })
+	local tconfig = setmetatable({ TouchDirect = 1 }, { __index = config })
 	local tenv = setmetatable({
 		Spring = setmetatable({
 			GetConfigInt = function(k, d) return tonumber(tconfig[k]) or d end,
@@ -339,7 +339,7 @@ do
 	tenv.widget = tenv
 	setfenv(c, tenv)
 	c()
-	check("TouchUserPath 1: no real handler asked for", tenv.widget:GetInfo().handler, false)
+	check("TouchDirect 1: no real handler asked for", tenv.widget:GetInfo().handler, false)
 	local genv = setmetatable({ WG = {} }, { __index = env })
 	local g = assert(loadfile("widgets/quality_governor.lua"))
 	genv.widget = genv

@@ -191,7 +191,7 @@ local steps = {
 		shot("ui029-energy-steps")
 	end },
 	-- the player list: folded, the menu's Players opens it, a map tap folds it. As user
-	-- widgets (or TouchUserPath 1) it is Mobile Players and BAR's list never loaded; as
+	-- widgets (or TouchDirect 1) it is Mobile Players and BAR's list never loaded; as
 	-- game widgets it is BAR's own, switched by the HUD
 	{ 25, function()
 		check("player list folded at the start", not hud().playersOpen())

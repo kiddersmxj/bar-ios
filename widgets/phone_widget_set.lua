@@ -12,14 +12,14 @@
 -- them back on. As a BAR user widget (LuaUI/Widgets in the write dir, official rooms)
 -- there is no real handler and no widget switching, so DEFAULT_OFF and the effect widgets
 -- the quality governor would cut go into `replaces` and stay off while this one runs
--- (docs/touch-controls.md, Touch as BAR user widgets). TouchUserPath 1 takes the user
+-- (docs/touch-controls.md, Touch as BAR user widgets). TouchDirect 1 takes the user
 -- widget way from a game widget too, for tests.
 
 local widget = widget ---@type Widget
 
 -- BAR's sandbox gives a user widget a `debug` with only traceback and getinfo
 -- (luaui/barwidgets.lua at 2e6272b); a game widget has the whole library.
-local USER_PATH = rawget(debug, "getlocal") == nil or Spring.GetConfigInt("TouchUserPath", 0) == 1
+local USER_PATH = rawget(debug, "getlocal") == nil or Spring.GetConfigInt("TouchDirect", 0) == 1
 
 local REPLACED = {
 	-- Screen effects. Each keeps screen sized render targets or its own instance buffers and

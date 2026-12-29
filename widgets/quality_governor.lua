@@ -17,13 +17,13 @@
 -- set is fixed at load through Phone Widget Set's `replaces`. The engine knobs (shadows,
 -- particles, distances, ground detail, drawers, the sound cap) work the same, and the
 -- memory figures come from the app's copy in LuaUI/Config, the only place BAR lets a user
--- widget read. TouchUserPath 1 takes this way from a game widget too, for tests.
+-- widget read. TouchDirect 1 takes this way from a game widget too, for tests.
 
 local widget = widget ---@type Widget
 
 -- BAR's sandbox gives a user widget a `debug` with only traceback and getinfo
 -- (luaui/barwidgets.lua at 2e6272b); a game widget has the whole library.
-local USER_PATH = rawget(debug, "getlocal") == nil or Spring.GetConfigInt("TouchUserPath", 0) == 1
+local USER_PATH = rawget(debug, "getlocal") == nil or Spring.GetConfigInt("TouchDirect", 0) == 1
 
 function widget:GetInfo()
 	return {

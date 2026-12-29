@@ -243,8 +243,8 @@ do
 end
 
 do
-	local _, info = load("widgets/phone_widget_set.lua", "game", { config = { TouchUserPath = 1 } })
-	check("set, TouchUserPath 1: the user widget way", info.handler == false and contains(info.replaces, "Converter Usage"))
+	local _, info = load("widgets/phone_widget_set.lua", "game", { config = { TouchDirect = 1 } })
+	check("set, TouchDirect 1: the user widget way", info.handler == false and contains(info.replaces, "Converter Usage"))
 end
 
 --------------------------------------------------------------------------------

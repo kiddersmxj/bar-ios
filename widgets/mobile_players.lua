@@ -1,7 +1,7 @@
 -- BAR Mobile's player list for official rooms: folded until the game menu's Players
 -- opens it, then a phone sized panel above the order row on the right.
 --
--- Runs only as a BAR user widget (or with TouchUserPath 1). A user widget may not switch
+-- Runs only as a BAR user widget (or with TouchDirect 1). A user widget may not switch
 -- BAR's widgets during a game, so Mobile HUD cannot fold BAR's AdvPlayersList live as it
 -- does as a game widget; this one takes the place of AdvPlayersList and its clock line
 -- (GetInfo `replaces`) and folds itself. It reads Mobile HUD's playersOpen each frame;
@@ -17,7 +17,7 @@ local widget = widget ---@type Widget
 
 -- BAR's sandbox gives a user widget a `debug` with only traceback and getinfo
 -- (luaui/barwidgets.lua at 2e6272b); a game widget has the whole library.
-local USER_PATH = rawget(debug, "getlocal") == nil or Spring.GetConfigInt("TouchUserPath", 0) == 1
+local USER_PATH = rawget(debug, "getlocal") == nil or Spring.GetConfigInt("TouchDirect", 0) == 1
 
 function widget:GetInfo()
 	return {

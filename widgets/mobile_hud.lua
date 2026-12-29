@@ -24,13 +24,13 @@
 -- line are replaced at load by Mobile Players (mobile_players.lua), which folds and opens
 -- itself from playersOpen here, and BAR's Minimap is left to whatever runs it. As a game
 -- widget (the Touch overlay, our server's game) the player list folds by switching BAR's
--- widgets, as before. TouchUserPath 1 takes the user widget way from a game widget too.
+-- widgets, as before. TouchDirect 1 takes the user widget way from a game widget too.
 
 local widget = widget ---@type Widget
 
 -- BAR's sandbox gives a user widget a `debug` with only traceback and getinfo
 -- (luaui/barwidgets.lua at 2e6272b); a game widget has the whole library.
-local USER_PATH = rawget(debug, "getlocal") == nil or Spring.GetConfigInt("TouchUserPath", 0) == 1
+local USER_PATH = rawget(debug, "getlocal") == nil or Spring.GetConfigInt("TouchDirect", 0) == 1
 
 function widget:GetInfo()
 	return {
@@ -1559,7 +1559,7 @@ function widget:Initialize()
 	layout()
 	registerPanels()
 	WG.mobileHud = {
-		userPath = USER_PATH, -- loaded as a BAR user widget (or TouchUserPath 1)
+		userPath = USER_PATH, -- loaded as a BAR user widget (or TouchDirect 1)
 		buildMenuOpen = function()
 			return buildOpen
 		end,
