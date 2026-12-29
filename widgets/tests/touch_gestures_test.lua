@@ -1,4 +1,4 @@
--- Off-engine tests for the touch gesture recogniser.
+-- Off-engine tests for the touch gesture recogniser and Touch Input's direct path.
 -- Run from the repo root with LuaJIT (Lua 5.1, as in Recoil):
 --   luajit widgets/tests/touch_gestures_test.lua
 
@@ -29,7 +29,7 @@ local function check(name, got, want)
 		print("ok   " .. name)
 	else
 		failures = failures + 1
-		print("FAIL " .. name .. "\n     got:  " .. got .. "\n     want: " .. want)
+		print("FAIL " .. name .. "\n     got:  " .. tostring(got) .. "\n     want: " .. tostring(want))
 	end
 end
 
@@ -496,6 +496,510 @@ do -- phase reports what the touch is
 	local b = g:phase()
 	g:up(1, 200, 100, 0.1)
 	check("phase", a .. " " .. b .. " " .. g:phase(), "pending pan idle")
+end
+
+--------------------------------------------------------------------------------
+-- Touch Input's direct path (docs/touch-controls.md, Touch as BAR user widgets): the
+-- order maths in Include/touch_orders.lua, then the widget itself loaded with stubs for
+-- BAR's user widget sandbox (a debug table with no emulate functions, Spring.GetTouches
+-- in place of the call-ins), fingers fed through GetTouches and widget:Update.
+
+CMD = {
+	MOVE = 10, PATROL = 15, FIGHT = 16, ATTACK = 20, GUARD = 25, REPAIR = 40,
+	RECLAIM = 90, RESURRECT = 125, CAPTURE = 130, MANUALFIRE = 105, LOAD_UNITS = 75,
+}
+CMDTYPE = { ICON_MAP = 10, ICON_AREA = 11, ICON_UNIT = 12, ICON_UNIT_OR_MAP = 13, ICON_UNIT_OR_AREA = 16,
+	ICON_UNIT_FEATURE_OR_AREA = 17 }
+
+local Orders = dofile("widgets/Include/touch_orders.lua")
+
+local function near(a, b, eps)
+	return math.abs(a - b) <= (eps or 0.01)
+end
+
+do -- point orders: unit, feature or ground by command
+	local p = Orders.pointParams(CMD.ATTACK, "unit", 7, 1, 2, 3, 32000)
+	check("attack on a unit takes the unit", table.concat(p, ","), "7")
+	p = Orders.pointParams(CMD.MOVE, "unit", 7, 1, 2, 3, 32000)
+	check("move on a unit goes to the ground point", table.concat(p, ","), "1,2,3")
+	p = Orders.pointParams(CMD.RECLAIM, "feature", 5, 1, 2, 3, 32000)
+	check("reclaim on a feature takes feature id past maxUnits", table.concat(p, ","), "32005")
+	p = Orders.pointParams(CMD.ATTACK, "feature", 5, 1, 2, 3, 32000)
+	check("attack on a feature goes to the ground", table.concat(p, ","), "1,2,3")
+	check("no ground and no target gives nothing", tostring((Orders.pointParams(CMD.MOVE, nil, nil, nil))), "nil")
+end
+
+do -- area orders
+	check("a circle is the area form", table.concat(Orders.areaParams(1, 2, 3, 80), ","), "1,2,3,80")
+	check("a tiny circle is a point order", table.concat(Orders.areaParams(1, 2, 3, 10), ","), "1,2,3")
+	check("formation commands", tostring(Orders.isFormation(CMD.FIGHT)) .. tostring(Orders.isFormation(CMD.ATTACK)),
+		"truefalse")
+end
+
+do -- formation points spread evenly along a bent path
+	local pts = { { 0, 0, 0 }, { 100, 0, 0 }, { 100, 0, 100 } }
+	local t = Orders.formationTargets(pts, 3)
+	check("three along a bent path: ends and middle", string.format("%d,%d %d,%d %d,%d",
+		t[1][1], t[1][3], t[2][1], t[2][3], t[3][1], t[3][3]), "0,0 100,0 100,100")
+	t = Orders.formationTargets(pts, 1)
+	check("one unit goes to the end", t[1][1] .. "," .. t[1][3], "100,100")
+	t = Orders.formationTargets(pts, 5)
+	check("five points, quarter spacing", string.format("%d,%d", t[2][1], t[2][3]), "50,0")
+end
+
+do -- units matched along the line's direction, so they do not cross
+	local pts = { { 0, 0, 0 }, { 300, 0, 0 } }
+	local units = { { 11, 290, 50 }, { 12, 10, 50 }, { 13, 150, 50 } }
+	local a = Orders.formation(pts, units)
+	local got = {}
+	for _, e in ipairs(a) do
+		got[#got + 1] = e[1] .. "@" .. math.floor(e[2][1])
+	end
+	check("formation matched by place along the line", table.concat(got, " "), "12@0 13@150 11@300")
+end
+
+do -- box pick and rectangle
+	local mobile = { [1] = true, [3] = true }
+	local function isMobile(u) return mobile[u] == true end
+	check("box with mobile units drops buildings", table.concat(Orders.boxPick({ 1, 2, 3 }, isMobile), ","), "1,3")
+	check("box of buildings only keeps them", table.concat(Orders.boxPick({ 2, 4 }, isMobile), ","), "2,4")
+	check("rect from any two corners", table.concat({ Orders.rect(50, 10, 20, 40) }, ","), "20,40,50,10")
+end
+
+do -- GetTouches entries
+	local e = Orders.touchEvent({ type = "down", id = 3, x = 10, y = 20, pressure = 1 })
+	check("touch event by name", e.kind .. e.id .. "," .. e.x .. "," .. e.y, "down3,10,20")
+	e = Orders.touchEvent({ "cancel", 4, 1, 2 })
+	check("touch event as array", e.kind .. e.id, "cancel4")
+	check("unknown kind dropped", tostring(Orders.touchEvent({ type = "hover", id = 1, x = 1, y = 1 })), "nil")
+end
+
+-- the widget in a stub world: screen px are world x and z (y 0), so a tap at (x, y) is
+-- the ground point (x, 0, y)
+local function loadWidget(opts)
+	opts = opts or {}
+	local w = {
+		clock = 0, touches = {}, orders = {}, selected = {}, warps = {}, emulated = {},
+		active = nil, units = {}, config = { TouchPixelsPerPoint = 1, TouchDirect = opts.touchDirect },
+		globals = {}, camera = {},
+	}
+	local function unitAt(x, y, r)
+		for _, u in ipairs(w.units) do
+			if math.abs(u.x - x) <= (r or 4) and math.abs(u.y - y) <= (r or 4) then
+				return u
+			end
+		end
+	end
+	local function byID(id)
+		for _, u in ipairs(w.units) do
+			if u.id == id then return u end
+		end
+	end
+	local mouseX, mouseY = 0, 0
+	local Sp = {
+		GetTimer = function() return w.clock end,
+		DiffTimers = function(a, b) return a - b end,
+		Echo = function() end,
+		GetActiveCommand = function()
+			if w.active then return 1, w.active end
+		end,
+		SetActiveCommand = function(c) if c == nil then w.active = nil end end,
+		SelectUnitArray = function(list) w.selected = { unpack(list) } end,
+		GetSelectedUnits = function() return { unpack(w.selected) } end,
+		GetSelectedUnitsCount = function() return #w.selected end,
+		TraceScreenRay = function(x, y)
+			local u = unitAt(x, y)
+			if u then return "unit", u.id end
+			return "ground", { x, 0, y }
+		end,
+		GetUnitTeam = function(id) local u = byID(id) return u and u.team end,
+		GetMyTeamID = function() return 0 end,
+		IsAboveMiniMap = function(x, y) return x < 50 and y < 50 end,
+		SendCommands = function() end,
+		GetConfigFloat = function(k, d) return tonumber(w.config[k]) or d end,
+		GetConfigInt = function(k, d) return tonumber(w.config[k]) or d end,
+		SetConfigInt = function(k, v) w.config[k] = v end,
+		GetViewGeometry = function() return 1000, 500 end,
+		GetCameraPosition = function() return 0, 1000, 0 end,
+		GetPixelDir = function() return 0, -1, 0 end,
+		GetGroundHeight = function() return 0 end,
+		GetUnitIsBeingBuilt = function() return false end,
+		GetUnitDefID = function(id) local u = byID(id) return u and u.def end,
+		GetVisibleUnits = function(team)
+			local out = {}
+			for _, u in ipairs(w.units) do
+				if u.team == team then out[#out + 1] = u.id end
+			end
+			return out
+		end,
+		GetUnitPosition = function(id) local u = byID(id) if u then return u.x, 0, u.y end end,
+		GiveOrderToUnitArray = function(units, id, params, o)
+			w.orders[#w.orders + 1] = { units = units, id = id, params = params, opts = o }
+		end,
+		GiveOrderToUnit = function(u, id, params, o)
+			w.orders[#w.orders + 1] = { units = { u }, id = id, params = params, opts = o }
+		end,
+		GetCmdDescIndex = function(id) return id end,
+		GetActiveCmdDesc = function(i)
+			if i == CMD.ATTACK or i == CMD.RECLAIM or i == CMD.REPAIR then return { type = CMDTYPE.ICON_UNIT_OR_AREA } end
+			return { type = CMDTYPE.ICON_MAP }
+		end,
+		WarpMouse = function(x, y) mouseX, mouseY = x, y; w.warps[#w.warps + 1] = { x, y } end,
+		GetDefaultCommand = function()
+			local u = unitAt(mouseX, mouseY)
+			if u and u.team ~= 0 then return 2, CMD.ATTACK end
+			return 1, CMD.MOVE
+		end,
+		GetBuildFacing = function() return 1 end,
+		Pos2BuildPos = function(udid, x, y, z) return math.floor(x / 16) * 16 + 8, 0, math.floor(z / 16) * 16 + 8 end,
+		GetUnitsInScreenRectangle = function(l, t, r, b, team)
+			local out = {}
+			for _, u in ipairs(w.units) do
+				if u.team == team and u.x >= l and u.x <= r and u.y >= b and u.y <= t then
+					out[#out + 1] = u.id
+				end
+			end
+			return out
+		end,
+		WorldToScreenCoords = function(x, y, z) return x, z end,
+	}
+	if opts.getTouches ~= false then
+		Sp.GetTouches = function()
+			local list = w.touches
+			w.touches = {}
+			return list
+		end
+	end
+	local dbg = { traceback = debug.traceback }
+	if opts.emulate then
+		dbg.emulateMouseMove = function(x, y) w.emulated[#w.emulated + 1] = "move" end
+		dbg.emulateMousePress = function(b) w.emulated[#w.emulated + 1] = "press" .. b end
+		dbg.emulateMouseRelease = function(b) w.emulated[#w.emulated + 1] = "release" .. b end
+	end
+	local env = setmetatable({
+		Spring = Sp,
+		debug = dbg,
+		VFS = {
+			Include = function(path) return dofile(path) end,
+			FileExists = function() return false end,
+		},
+		LUAUI_DIRNAME = "widgets/",
+		Script = {
+			GetCallInList = function()
+				return opts.callins and { TouchDown = {}, TouchMove = {}, TouchUp = {} } or {}
+			end,
+			UpdateCallIn = function() end,
+		},
+		widgetHandler = {
+			AddAction = function() end,
+			RemoveAction = function() end,
+			RemoveWidget = function() w.removed = true end,
+			-- BAR refuses a user widget an engine call-in name
+			RegisterGlobal = function(_, name, fn)
+				if opts.sandbox then return false end
+				w.globals[name] = fn
+				return true
+			end,
+			DeregisterGlobal = function() end,
+		},
+		WG = {
+			touchCamera = {
+				begin = function() w.camera[#w.camera + 1] = "begin" end,
+				pan = function() w.camera[#w.camera + 1] = "pan" end,
+				zoom = function() w.camera[#w.camera + 1] = "zoom" end,
+				rotate = function() end, finish = function() end,
+			},
+		},
+		UnitDefs = {
+			[1] = { speed = 60 }, -- a tank
+			[2] = { speed = 60 }, -- another kind
+			[3] = { isImmobile = true, speed = 0, xsize = 4, zsize = 4 }, -- a building
+		},
+		Game = { maxUnits = 32000, mapSizeX = 4000, mapSizeZ = 4000 },
+		CMD = CMD, CMDTYPE = CMDTYPE,
+		gl = setmetatable({}, { __index = function() return function() end end }),
+		GL = {},
+	}, { __index = _G })
+	env.widget = env
+	local chunk = assert(loadfile("widgets/touch_input.lua"))
+	setfenv(chunk, env)
+	chunk()
+	env.widget:Initialize()
+	w.env = env
+	w.widget = env.widget
+	w.WG = env.WG
+	return w
+end
+
+-- steps: { dt, kind, id, x, y }; each step is one frame. A step with kind "wait" only
+-- advances the clock.
+local function play(w, steps)
+	for _, s in ipairs(steps) do
+		w.clock = w.clock + s[1]
+		if s[2] ~= "wait" then
+			if w.globals.TouchDown then
+				local fn = ({ down = "TouchDown", move = "TouchMove", up = "TouchUp" })[s[2]]
+				w.globals[fn](s[3], s[4], s[5], 1)
+			else
+				w.touches[#w.touches + 1] = { type = s[2], id = s[3], x = s[4], y = s[5], pressure = 1 }
+			end
+		end
+		w.widget:Update()
+	end
+	-- let any double tap window close
+	w.clock = w.clock + 1
+	w.widget:Update()
+end
+
+local function tap(x, y)
+	return { { 0, "down", 1, x, y }, { 0.08, "up", 1, x, y } }
+end
+
+local function lastOrder(w)
+	return w.orders[#w.orders]
+end
+
+local function fmt(params)
+	local out = {}
+	for _, v in ipairs(params or {}) do
+		out[#out + 1] = string.format("%g", math.floor(v + 0.5))
+	end
+	return table.concat(out, ",")
+end
+
+local function world()
+	local w = loadWidget({ sandbox = true })
+	w.units = {
+		{ id = 1, team = 0, def = 1, x = 300, y = 200 },
+		{ id = 2, team = 0, def = 1, x = 400, y = 200 },
+		{ id = 3, team = 0, def = 2, x = 500, y = 200 },
+		{ id = 4, team = 0, def = 3, x = 340, y = 240 }, -- my building
+		{ id = 9, team = 1, def = 1, x = 700, y = 300 }, -- an enemy
+	}
+	return w
+end
+
+do -- load in the sandbox
+	local w = world()
+	check("direct path picked with no emulate functions", tostring(w.WG.touchInput.direct), "true")
+	check("fingers from GetTouches, no call-ins registered", tostring(next(w.globals)), "nil")
+	check("not removed in the sandbox", tostring(w.removed), "nil")
+	check("touchGestures published", tostring(w.WG.touchGestures ~= nil), "true")
+end
+
+do -- tap select, forgiving 9 pt
+	local w = world()
+	play(w, tap(300, 200))
+	check("tap selects my unit", table.concat(w.selected, ","), "1")
+	play(w, tap(407, 200))
+	check("7 pt off still selects it", table.concat(w.selected, ","), "2")
+	check("no orders from selecting", #w.orders, 0)
+end
+
+do -- a tap on an enemy with nothing selected selects nothing
+	local w = world()
+	play(w, tap(700, 300))
+	check("enemy not selected", #w.selected, 0)
+	check("no order with nothing selected", #w.orders, 0)
+end
+
+do -- double tap: all of that def in view
+	local w = world()
+	play(w, { { 0, "down", 1, 300, 200 }, { 0.06, "up", 1, 300, 200 }, { 0.1, "down", 1, 300, 200 },
+		{ 0.06, "up", 1, 300, 200 } })
+	table.sort(w.selected)
+	check("double tap selects that def in view", table.concat(w.selected, ","), "1,2")
+end
+
+do -- context order on the ground: BAR's default command, move
+	local w = world()
+	w.selected = { 1, 2 }
+	play(w, tap(600, 100))
+	local o = lastOrder(w)
+	check("context order is a move", o and o.id, CMD.MOVE)
+	check("move to the ground point", o and fmt(o.params), "600,0,100")
+	check("cursor warped to the point first", w.warps[#w.warps][1] .. "," .. w.warps[#w.warps][2], "600,100")
+	check("no queue, no shift", o and #o.opts, 0)
+	check("context order keeps the selection", table.concat(w.selected, ","), "1,2")
+end
+
+do -- context order on an enemy: attack on the unit, queued with Queue on
+	local w = world()
+	w.selected = { 1 }
+	w.WG.mobileQueue = { on = function() return true end, opts = function() return { "shift" } end }
+	play(w, tap(706, 300))
+	local o = lastOrder(w)
+	check("context order on an enemy attacks it", o and (o.id .. ":" .. fmt(o.params)), CMD.ATTACK .. ":9")
+	check("Queue on adds shift", o and table.concat(o.opts, ","), "shift")
+end
+
+do -- hold then drag: our own box, my mobile units only
+	local w = world()
+	w.selected = { 3 }
+	play(w, { { 0, "down", 1, 280, 180 }, { 0.35, "wait" }, { 0.02, "move", 1, 300, 200 },
+		{ 0.05, "move", 1, 380, 230 }, { 0.05, "move", 1, 420, 260 }, { 0.05, "up", 1, 420, 260 } })
+	table.sort(w.selected)
+	check("box selects my mobile units, not the building", table.concat(w.selected, ","), "1,2")
+	check("no orders from a box", #w.orders, 0)
+end
+
+do -- the box is drawn while dragged
+	local w = world()
+	play(w, { { 0, "down", 1, 280, 180 }, { 0.35, "wait" }, { 0.05, "move", 1, 330, 230 } })
+	check("box state while dragging", w.WG.touchGestures.state(), "box")
+end
+
+do -- one finger drag pans, two fingers pinch: unchanged
+	local w = world()
+	play(w, { { 0, "down", 1, 300, 300 }, { 0.03, "move", 1, 350, 300 }, { 0.03, "move", 1, 400, 300 },
+		{ 0.03, "up", 1, 400, 300 } })
+	check("one finger drag pans", table.concat(w.camera, " "):sub(1, 9), "begin pan")
+	check("pan selects nothing", #w.selected, 0)
+end
+
+do -- two finger tap deselects
+	local w = world()
+	w.selected = { 1 }
+	play(w, { { 0, "down", 1, 300, 300 }, { 0.02, "down", 2, 360, 300 }, { 0.08, "up", 1, 300, 300 },
+		{ 0, "up", 2, 360, 300 } })
+	check("two finger tap deselects", #w.selected, 0)
+end
+
+do -- Fight armed in the engine: a drawn formation line, each unit its own point
+	local w = world()
+	w.selected = { 1, 2, 3 }
+	w.active = CMD.FIGHT
+	play(w, { { 0, "down", 1, 200, 400 }, { 0.12, "move", 1, 260, 400 }, { 0.03, "move", 1, 330, 400 },
+		{ 0.03, "move", 1, 400, 400 }, { 0.03, "up", 1, 400, 400 } })
+	check("one order per unit", #w.orders, 3)
+	local got = {}
+	for _, o in ipairs(w.orders) do
+		got[#got + 1] = o.units[1] .. "@" .. fmt(o.params)
+	end
+	check("units spread along the line in order", table.concat(got, " "), "1@200,0,400 2@300,0,400 3@400,0,400")
+	check("fight orders", w.orders[1].id, CMD.FIGHT)
+	check("disarmed after the order without Queue", tostring(w.active), "nil")
+end
+
+do -- Move armed with Queue on: stays armed, shift in options
+	local w = world()
+	w.selected = { 1 }
+	w.active = CMD.MOVE
+	w.WG.mobileQueue = { on = function() return true end, opts = function() return { "shift" } end }
+	play(w, tap(800, 100))
+	local o = lastOrder(w)
+	check("armed move on a tap", o and (o.id .. ":" .. fmt(o.params)), CMD.MOVE .. ":800,0,100")
+	check("queued armed order has shift", o and table.concat(o.opts, ","), "shift")
+	check("stays armed with Queue on", w.active, CMD.MOVE)
+end
+
+do -- Patrol armed, one unit: the line's end
+	local w = world()
+	w.selected = { 1 }
+	w.active = CMD.PATROL
+	play(w, { { 0, "down", 1, 200, 400 }, { 0.12, "move", 1, 260, 400 }, { 0.03, "move", 1, 330, 420 },
+		{ 0.03, "up", 1, 330, 420 } })
+	local o = lastOrder(w)
+	check("patrol line with one unit goes to the end", o and (o.id .. ":" .. fmt(o.params)), CMD.PATROL .. ":330,0,420")
+end
+
+do -- area attack: a drawn circle, radius computed here
+	local w = world()
+	w.selected = { 1, 2 }
+	w.active = CMD.ATTACK
+	play(w, { { 0, "down", 1, 600, 300 }, { 0.12, "move", 1, 640, 300 }, { 0.03, "move", 1, 680, 300 },
+		{ 0.03, "up", 1, 680, 300 } })
+	local o = lastOrder(w)
+	check("area attack params", o and (o.id .. ":" .. fmt(o.params)), CMD.ATTACK .. ":600,0,300,80")
+	check("area order to the whole selection", o and #o.units, 2)
+end
+
+do -- area reclaim and repair; repair tapped on a unit
+	local w = world()
+	w.selected = { 1 }
+	w.active = CMD.RECLAIM
+	play(w, { { 0, "down", 1, 600, 100 }, { 0.12, "move", 1, 650, 100 }, { 0.03, "up", 1, 650, 100 } })
+	local o = lastOrder(w)
+	check("area reclaim params", o and (o.id .. ":" .. fmt(o.params)), CMD.RECLAIM .. ":600,0,100,50")
+	w.active = CMD.REPAIR
+	play(w, tap(343, 240))
+	o = lastOrder(w)
+	check("repair tapped on a unit takes the unit", o and (o.id .. ":" .. fmt(o.params)), CMD.REPAIR .. ":4")
+end
+
+do -- a building armed in the engine: the ghost follows the cursor, a hold and drag lays a row
+	local w = world()
+	w.selected = { 1 }
+	w.active = -3
+	w.widget:Update() -- the ghost parks mid view (500, 250)
+	check("cursor parked on the ghost for BAR's previews", w.warps[1] and (w.warps[1][1] .. "," .. w.warps[1][2]),
+		"500,250")
+	play(w, { { 0, "down", 1, 300, 200 }, { 0.35, "wait" }, { 0.02, "move", 1, 330, 200 },
+		{ 0.05, "move", 1, 396, 200 }, { 0.05, "up", 1, 396, 200 } })
+	local got = {}
+	for _, o in ipairs(w.orders) do
+		got[#got + 1] = fmt(o.params) .. (o.opts[1] and "+" or "")
+	end
+	check("row of buildings through Pos2BuildPos with facing", table.concat(got, " "),
+		"296,0,248,1 328,0,248,1+ 360,0,248,1+ 392,0,248,1+")
+	check("row given as build orders", w.orders[1] and w.orders[1].id, -3)
+	check("nothing emulated for the row", #w.emulated, 0)
+end
+
+do -- a cancelled finger acts on nothing
+	local w = world()
+	w.selected = { 1 }
+	w.active = CMD.FIGHT
+	play(w, { { 0, "down", 1, 200, 400 }, { 0.12, "move", 1, 260, 400 }, { 0.03, "move", 1, 330, 400 },
+		{ 0.03, "cancel", 1, 330, 400 } })
+	check("cancelled line gives no order", #w.orders, 0)
+	check("finger count back to none", next(w.WG.touchGestures.fingers()) == nil, true)
+end
+
+do -- a finger on BAR's interface is left to the engine
+	local w = world()
+	w.selected = { 1 }
+	play(w, tap(20, 20))
+	check("tap on the minimap gives no order", #w.orders, 0)
+	check("and keeps the selection", table.concat(w.selected, ","), "1")
+end
+
+do -- a finger the engine gave to the mouse (BAR's interface) is left alone
+	local w = world()
+	w.selected = { 1 }
+	w.touches = { { type = "down", id = 1, x = 600, y = 100, mouse = true } }
+	w.widget:Update()
+	play(w, { { 0.08, "up", 1, 600, 100 } })
+	check("flagged finger gives no order", #w.orders, 0)
+	w.widget:MousePress(600, 100, 1) -- the engine's press, just before the finger reaches us
+	play(w, tap(600, 100))
+	check("finger after an engine press gives no order", #w.orders, 0)
+	play(w, tap(600, 100))
+	check("the next finger is ours again", #w.orders, 1)
+end
+
+do -- TouchDirect 1 in a game widget with the call-ins: direct, fingers from the call-ins
+	local w = loadWidget({ emulate = true, callins = true, getTouches = false, touchDirect = 1 })
+	w.units = { { id = 1, team = 0, def = 1, x = 300, y = 200 } }
+	check("TouchDirect 1 picks the direct path", tostring(w.WG.touchInput.direct), "true")
+	check("call-ins registered for the shim", w.globals.TouchDown ~= nil, true)
+	play(w, tap(300, 200))
+	check("shim fingers select directly", table.concat(w.selected, ","), "1")
+	check("nothing emulated on the direct path", #w.emulated, 0)
+end
+
+do -- our server's game: a game widget with emulation keeps the emulated path
+	local w = loadWidget({ emulate = true, callins = true, getTouches = false })
+	w.units = { { id = 1, team = 0, def = 1, x = 300, y = 200 } }
+	check("emulated path with emulate functions", tostring(w.WG.touchInput.direct), "false")
+	play(w, tap(300, 200))
+	check("emulated tap is an emulated left click", table.concat(w.emulated, " "):find("press1 release1") ~= nil, true)
+	check("emulated tap selects nothing itself", #w.selected, 0)
+end
+
+do -- GetTouches wins over the call-ins when the engine has both
+	local w = loadWidget({ emulate = true, callins = true })
+	check("GetTouches polled, call-ins left alone", tostring(next(w.globals)), "nil")
 end
 
 if failures > 0 then

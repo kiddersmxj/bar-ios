@@ -89,24 +89,38 @@
 -- panel puts back what it changed); on the map an armed shape or a building row is
 -- dropped unfinished. A plain left or right drag still lets go of its emulated button.
 --
--- Ships inside the game archive (luaui/Widgets), not as a user widget: user
--- widgets get a sandboxed debug table without the emulate functions.
+-- Two paths, picked at load:
+--   * emulated (our server's game, through the Touch overlay as a game widget): the above,
+--     with debug.emulateMouse* clicks and drags;
+--   * direct (docs/touch-controls.md, Touch as BAR user widgets): as a user widget in
+--     the write dir's LuaUI/Widgets, whose sandboxed debug has no emulate functions, or
+--     with TouchDirect 1. No emulated input at all: a tap selects with SelectUnitArray, a
+--     double tap selects that def in view, a tap with a selection gives BAR's default
+--     command (WarpMouse to the point, GetDefaultCommand, GiveOrderToUnitArray), a hold
+--     and drag draws our own box (GetUnitsInScreenRectangle, my units), and an order or
+--     building armed in the engine is drawn and given here (formation points and area
+--     radius from Include/touch_orders.lua). Queue is "shift" in each order's options.
+--     Taps on BAR's interface are left to the engine (touch patch v2, touch to mouse).
+-- Fingers come from Spring.GetTouches() polled each frame when the engine has it (touch
+-- patch v2); otherwise from the call-ins above, which BAR refuses a user widget.
 
 local widget = widget ---@type Widget
 
 function widget:GetInfo()
 	return {
 		name = "Touch Input",
-		desc = "Touch gestures to mouse and camera, for phones",
+		desc = "Touch gestures to selection, orders and camera, for phones",
 		author = "kiddersmxj",
 		date = "2026-11-29",
 		license = "GNU GPL, v2 or later",
 		layer = -2000000, -- before everything else
 		enabled = true,
+		control = true, -- gives orders: BAR skips it where unit control widgets are off
 	}
 end
 
 local Gestures = VFS.Include(LUAUI_DIRNAME .. "Include/touch_gestures.lua")
+local Orders = VFS.Include(LUAUI_DIRNAME .. "Include/touch_orders.lua")
 
 -- the phone panel kit (panel registry, drawing); absent in archives before v2
 local ui
@@ -132,6 +146,11 @@ local emulateMouseMove = debug.emulateMouseMove
 local emulateMousePress = debug.emulateMousePress
 local emulateMouseRelease = debug.emulateMouseRelease
 local clearEmulatedInput = debug.clearEmulatedInput
+
+-- the direct path (header): BAR's user widget sandbox has no emulate functions;
+-- TouchDirect 1 picks it in a game widget too
+local direct = not (emulateMouseMove and emulateMousePress and emulateMouseRelease)
+	or Spring.GetConfigInt("TouchDirect", 0) == 1
 
 local LEFT, RIGHT = 1, 3
 
@@ -181,6 +200,7 @@ end
 -- armed orders (WG.touchGestures.arm)
 
 local armedSpec -- the spec in force, or nil
+local engineArmedSpec -- direct path: a spec made for this touch from an order armed in the engine
 local drawn     -- what one finger is drawing now (WG.touchGestures.drawing)
 local heldDrag  -- the drag in progress started from a still hold
 
@@ -236,6 +256,12 @@ local function pickMyUnit(x, y)
 	return pickUnit(x, y, true)
 end
 
+-- the spec one finger draws: one armed through WG.touchGestures, else on the direct path
+-- the one made at touch-down for an order armed in the engine
+local function drawSpec()
+	return armedSpec or engineArmedSpec
+end
+
 -- units that help build or repair (BAR's builders and the commander; not factories)
 local canRepair = {}
 for udid, ud in pairs(UnitDefs) do
@@ -266,6 +292,178 @@ local function repairsFrame(uid)
 end
 
 --------------------------------------------------------------------------------
+-- direct orders (the direct path, header): what the emulated clicks and drags did,
+-- given with GiveOrder* and SelectUnitArray
+
+local spGiveOrderToUnitArray = Spring.GiveOrderToUnitArray
+local spGiveOrderToUnit = Spring.GiveOrderToUnit
+
+local function queueHeld()
+	local tc = WG.touchCommands
+	return tc and tc.queueHeld and tc.queueHeld()
+end
+
+-- Queue on: Mobile Orders' Queue, else the 0.10 touch buttons' hold
+local function queueOn()
+	local q = WG.mobileQueue
+	if q and q.on then
+		return q.on() and true or false
+	end
+	return queueHeld() and true or false
+end
+
+local function orderOpts()
+	local q = WG.mobileQueue
+	if q and q.opts then
+		return q.opts()
+	end
+	return queueHeld() and { "shift" } or {}
+end
+
+local function debugOrder(what, id, n)
+	if debugLog then
+		spEcho(string.format("[touch] direct %s cmd %s units %d", what, tostring(id), n or 0))
+	end
+end
+
+-- an order armed in the engine is given: it stays armed only with Queue on, as with
+-- shift held on the desktop
+local function afterArmed()
+	if not queueOn() then
+		spSetActiveCommand(nil)
+	end
+	haptic("light")
+end
+
+local function giveArmed(id, params)
+	local sel = Spring.GetSelectedUnits()
+	if params and #sel > 0 then
+		spGiveOrderToUnitArray(sel, id, params, orderOpts())
+		debugOrder("order", id, #sel)
+	end
+	afterArmed()
+end
+
+-- a formation line: each unit to its own point along it (Include/touch_orders.lua)
+local function giveLine(id, points)
+	local sel = Spring.GetSelectedUnits()
+	if #sel == 0 or not points or #points == 0 then
+		afterArmed()
+		return
+	end
+	if #sel == 1 or #points == 1 then
+		local p = points[#points]
+		giveArmed(id, { p[1], p[2], p[3] })
+		return
+	end
+	local units = {}
+	for i, u in ipairs(sel) do
+		local ux, _, uz = Spring.GetUnitPosition(u)
+		units[i] = { u, ux, uz }
+	end
+	local opts = orderOpts()
+	for _, a in ipairs(Orders.formation(points, units)) do
+		spGiveOrderToUnit(a[1], id, a[2], opts)
+	end
+	debugOrder("line", id, #sel)
+	afterArmed()
+end
+
+-- whether the command takes an area (CMDTYPE ICON_AREA and the unit or area forms)
+local function takesArea(id)
+	local index = Spring.GetCmdDescIndex and Spring.GetCmdDescIndex(id)
+	local desc = index and Spring.GetActiveCmdDesc(index)
+	local t = desc and desc.type
+	return t ~= nil and CMDTYPE ~= nil and (t == CMDTYPE.ICON_AREA or t == CMDTYPE.ICON_UNIT_OR_AREA
+		or t == CMDTYPE.ICON_UNIT_FEATURE_OR_AREA)
+end
+
+-- a spec for an order armed in the engine with no spec of its own: Move, Fight and Patrol
+-- draw a formation line, area orders a circle, the rest a point
+local function engineSpec(id)
+	local shape = Orders.isFormation(id) and "line" or (takesArea(id) and "circle" or "point")
+	local spec = { owner = "touch_input", shape = shape, engine = id }
+	function spec.onPoint(x, y, z, uid, sx, sy)
+		local kind, hit
+		if uid then
+			kind, hit = "unit", uid
+		elseif sx then
+			kind, hit = spTraceScreenRay(sx, sy)
+		end
+		giveArmed(id, Orders.pointParams(id, kind, hit, x, y, z, Game.maxUnits))
+	end
+	function spec.onCircle(x, y, z, radius)
+		giveArmed(id, Orders.areaParams(x, y, z, radius))
+	end
+	function spec.onLine(points)
+		giveLine(id, points)
+	end
+	return spec
+end
+
+-- A tap on the map with units selected: BAR's default command there (move, attack,
+-- repair, reclaim, guard, rally) on the unit or feature under the finger, else the ground.
+-- The cursor goes to the point first so the engine picks the command it would for a
+-- right click there. BAR widgets that hook CommandNotify do not see it.
+local function contextOrder(x, y)
+	local sel = Spring.GetSelectedUnits()
+	if #sel == 0 then
+		return
+	end
+	local uid, ux, uy = pickUnit(x, y, false)
+	local px, py = ux or x, uy or y
+	Spring.WarpMouse(math.floor(px + 0.5), math.floor(py + 0.5))
+	local _, id = Spring.GetDefaultCommand()
+	id = id or CMD.MOVE
+	local kind, hit
+	if uid then
+		kind, hit = "unit", uid
+	else
+		kind, hit = spTraceScreenRay(px, py)
+	end
+	local wx, wy, wz = groundPoint(px, py)
+	local params = Orders.pointParams(id, kind, hit, wx, wy, wz, Game.maxUnits)
+	if params then
+		spGiveOrderToUnitArray(sel, id, params, orderOpts())
+		debugOrder("context", id, #sel)
+	end
+	haptic("light")
+end
+
+-- a building armed in the engine placed where the finger put its ghost
+local function placeBuilding(x, y)
+	local _, id = spGetActiveCommand()
+	if not (id and id < 0) then
+		return
+	end
+	local wx, wy, wz = groundPoint(x, y)
+	local sel = Spring.GetSelectedUnits()
+	if wx and #sel > 0 then
+		local facing = Spring.GetBuildFacing() or 0
+		local bx, by, bz = Spring.Pos2BuildPos(-id, wx, wy, wz, facing)
+		spGiveOrderToUnitArray(sel, id, { bx, by, bz, facing }, orderOpts())
+		debugOrder("build", id, #sel)
+	end
+	if not queueOn() then
+		spSetActiveCommand(nil)
+	end
+	haptic("success")
+end
+
+-- our own selection box (BAR's box is driven by the mouse button we no longer press)
+local box -- { x0, y0, x1, y1 } in screen px while a hold drag on the map boxes
+
+local function boxSelect(b)
+	local l, t, r, bt = Orders.rect(b.x0, b.y0, b.x1, b.y1)
+	local units = Spring.GetUnitsInScreenRectangle(l, t, r, bt, spGetMyTeamID()) or {}
+	units = Orders.boxPick(units, function(u)
+		return not isStatic[Spring.GetUnitDefID(u) or -1]
+	end)
+	spSelectUnitArray(units)
+	debugOrder("box", nil, #units)
+end
+
+--------------------------------------------------------------------------------
 -- what a touch means, decided at touch-down
 
 -- commands a drag turns into a formation line (BAR's customformations2 takes
@@ -282,6 +480,12 @@ local PROFILES = {
 	ghost = { drag = "hover", hold = "left", long = false },
 	armedLeft = { drag = "left", long = true },
 	armedRight = { drag = "right", long = true },
+}
+
+-- the direct path presses no mouse button: no long press right click
+local DIRECT_PROFILES = {
+	ui = { drag = "left" },
+	boxmode = { drag = "left" },
 }
 
 local mode = "map" -- the profile name of the touch in progress
@@ -351,6 +555,8 @@ end
 
 local function classify(x, y)
 	heldDrag = nil
+	engineArmedSpec = nil
+	box = nil
 	local tc = commands()
 	if phoneMenuOpen() then
 		mode = "ui" -- the game menu covers everything, the touch buttons too
@@ -365,6 +571,9 @@ local function classify(x, y)
 		local id = activeCmd()
 		if id and id < 0 then
 			mode = "ghost"
+		elseif id and direct then
+			engineArmedSpec = engineSpec(id)
+			mode = "draw"
 		elseif id then
 			mode = FORMATION[id] and "armedRight" or "armedLeft"
 		elseif tc and tc.boxMode and tc.boxMode() then
@@ -373,7 +582,13 @@ local function classify(x, y)
 			mode = "map"
 		end
 	end
-	return PROFILES[mode]
+	if direct and mode == "ui" then
+		-- the engine turns this finger into the mouse (touch patch v2); a building armed
+		-- only for Mobile Build's previews must not take the click
+		uiHeld = true
+		dropPreview()
+	end
+	return (direct and DIRECT_PROFILES[mode]) or PROFILES[mode]
 end
 
 -- the build ghost sits this far above the finger, so the finger does not hide it
@@ -388,7 +603,8 @@ end
 -- the finger places the building where the ghost is. The legacy ghost (a building
 -- armed in the engine, no spec) keeps the offset for every touch.
 local function place(x, y, lifted)
-	if mode == "ghost" or (lifted and mode == "draw" and armedSpec and armedSpec.shape == "ghost") then
+	local spec = drawSpec()
+	if mode == "ghost" or (lifted and mode == "draw" and spec and spec.shape == "ghost") then
 		return x, y + ghostOffset()
 	end
 	return x, y
@@ -402,18 +618,31 @@ local function camera()
 end
 
 local function cursorTo(x, y)
+	if direct then
+		Spring.WarpMouse(math.floor(x + 0.5), math.floor(y + 0.5))
+		return
+	end
 	emulateMouseMove(math.floor(x + 0.5), math.floor(y + 0.5))
 end
 
 local function press(button)
+	if direct then
+		return
+	end
 	emitting = true
 	emulateMousePress(button)
 	emitting = false
 end
 
+local function release(button)
+	if not direct then
+		emulateMouseRelease(button)
+	end
+end
+
 local function click(button)
 	press(button)
-	emulateMouseRelease(button)
+	release(button)
 end
 
 -- with the echo, a left click on interface or a touch button has already happened
@@ -425,7 +654,7 @@ end
 local LINE_STEP = 8 -- elmos between line points
 
 local function drawStart(x, y)
-	local spec = armedSpec
+	local spec = drawSpec()
 	if not spec then
 		return
 	end
@@ -453,7 +682,7 @@ local function drawStart(x, y)
 end
 
 local function drawMove(x, y)
-	local spec = armedSpec
+	local spec = drawSpec()
 	if not (spec and drawn) then
 		return
 	end
@@ -489,7 +718,7 @@ end
 
 local function drawEnd(x, y)
 	drawMove(x, y)
-	local spec, d = armedSpec, drawn
+	local spec, d = drawSpec(), drawn
 	drawn = nil
 	if not (spec and d) then
 		return
@@ -521,7 +750,7 @@ local function drawEnd(x, y)
 end
 
 local function drawTap(x, y)
-	local spec = armedSpec
+	local spec = drawSpec()
 	local sx, sy = place(x, y, false)
 	local wx, wy, wz = groundPoint(sx, sy)
 	local uid
@@ -548,11 +777,11 @@ function handlers.hover(x, y)
 	cursorTo(x, y)
 	if mode == "ghost" then
 		ghostX, ghostY = x, y
-	elseif mode == "draw" and armedSpec and armedSpec.shape == "ghost" then
+	elseif mode == "draw" and drawSpec() and drawSpec().shape == "ghost" then
 		-- a finger that has not moved yet: the ghost sits under it, where a tap places it
 		local wx, wy, wz = groundPoint(x, y)
 		if wx then
-			call(armedSpec.onGhost, wx, wy, wz, x, y, false)
+			call(drawSpec().onGhost, wx, wy, wz, x, y, false)
 		end
 	end
 end
@@ -578,7 +807,7 @@ function handlers.tap(x, y)
 		end
 		return
 	end
-	if mode == "draw" and armedSpec then
+	if mode == "draw" and drawSpec() then
 		drawTap(x, y)
 		return
 	end
@@ -586,12 +815,25 @@ function handlers.tap(x, y)
 		local near = 22 * pxPerPoint()
 		if ghostX and math.abs(x - ghostX) <= near and math.abs(y - ghostY) <= near then
 			cursorTo(ghostX, ghostY)
-			click(LEFT)
-			haptic("success")
+			if direct then
+				placeBuilding(ghostX, ghostY)
+			else
+				click(LEFT)
+				haptic("success")
+			end
 		else
 			ghostX, ghostY = place(x, y)
 			cursorTo(ghostX, ghostY)
 		end
+		return
+	end
+	if direct and mode == "ui" then
+		return -- the engine's touch to mouse clicks BAR's interface
+	end
+	if direct and activeCmd() then
+		-- armed after this finger came down: given as a tap on that order
+		engineArmedSpec = engineSpec(activeCmd())
+		drawTap(x, y)
 		return
 	end
 	if mode == "ui" or activeCmd() then
@@ -634,6 +876,10 @@ function handlers.tap(x, y)
 		-- context order, which the engine makes repair (BAR's right click on a nanoframe).
 		-- Mobile Orders adds shift when Queue is on, as for any context order.
 		lastTapT = nil
+		if direct then
+			contextOrder(ux, uy)
+			return
+		end
 		cursorTo(ux, uy)
 		click(RIGHT)
 		haptic("light")
@@ -641,6 +887,14 @@ function handlers.tap(x, y)
 	end
 	if uid or spGetSelectedUnitsCount() == 0 then
 		lastTapX, lastTapY, lastTapT = x, y, t
+	end
+	if direct then
+		if uid then
+			spSelectUnitArray({ uid })
+		elseif spGetSelectedUnitsCount() > 0 then
+			contextOrder(x, y)
+		end
+		return
 	end
 	if uid then
 		cursorTo(ux, uy)
@@ -667,11 +921,6 @@ end
 -- Positions are snapped with Pos2BuildPos, one footprint apart along the longer
 -- axis of the drag, as the engine's line does.
 local row -- {udid, x0, z0, x1, z1, points}
-
-local function queueHeld()
-	local tc = commands()
-	return tc and tc.queueHeld and tc.queueHeld()
-end
 
 local function rowPoints(udid, x0, z0, x1, z1)
 	local ud = UnitDefs[udid]
@@ -727,7 +976,7 @@ local function rowFinish()
 		return
 	end
 	local sel = Spring.GetSelectedUnits()
-	local queue = queueHeld()
+	local queue = (direct and queueOn()) or queueHeld()
 	for i, p in ipairs(row.points) do
 		local opts = (queue or i > 1) and { "shift" } or {}
 		Spring.GiveOrderToUnitArray(sel, -row.udid, p, opts)
@@ -750,6 +999,12 @@ function handlers.lpress(x, y)
 		rowStart(x, y)
 		return
 	end
+	if direct then
+		if mode == "map" or mode == "boxmode" then
+			box = { x0 = x, y0 = y, x1 = x, y1 = y }
+		end
+		return
+	end
 	if echoDidIt() then
 		return
 	end
@@ -770,6 +1025,8 @@ function handlers.ldrag(x, y)
 	if mode == "ghost" then
 		ghostX, ghostY = x, y
 		rowMove(x, y)
+	elseif box then
+		box.x1, box.y1 = x, y
 	end
 end
 
@@ -789,10 +1046,16 @@ function handlers.lrelease(x, y)
 		haptic("success")
 		return
 	end
+	if box then
+		box.x1, box.y1 = x, y
+		boxSelect(box)
+		box = nil
+		return
+	end
 	if echoDidIt() then
 		return
 	end
-	emulateMouseRelease(LEFT)
+	release(LEFT)
 end
 
 -- the system cancelled a left drag: an armed shape or a building row is dropped
@@ -808,12 +1071,16 @@ function handlers.lcancel(x, y)
 		row = nil
 		return
 	end
+	if box then
+		box = nil
+		return
+	end
 	if echoDidIt() then
 		return
 	end
 	x, y = place(x, y)
 	cursorTo(x, y)
-	emulateMouseRelease(LEFT)
+	release(LEFT)
 end
 
 function handlers.rarm(x, y)
@@ -856,7 +1123,7 @@ function handlers.rrelease(x, y)
 		return
 	end
 	cursorTo(x, y)
-	emulateMouseRelease(RIGHT)
+	release(RIGHT)
 end
 
 function handlers.camstart(cx, cy)
@@ -952,8 +1219,17 @@ end
 local cameraKinds = { camstart = true, pan = true, pinch = true, twist = true, tilt = true, camend = true, camlock = true }
 local cameraOnly = false
 
+local UI_ENDS = { tap = true, lrelease = true, lcancel = true, rrelease = true }
+
 local function emit(kind, ...)
 	if cameraOnly and not cameraKinds[kind] then
+		return
+	end
+	if direct and mode == "ui" and not cameraKinds[kind] then
+		-- the engine's touch to mouse has this finger; Mobile Build waits for it to lift
+		if UI_ENDS[kind] then
+			uiHeld = false
+		end
 		return
 	end
 	if debugLog and kind ~= "hover" and kind ~= "pan" and kind ~= "ldrag" and kind ~= "rdrag" and kind ~= "tilt" then
@@ -1038,34 +1314,94 @@ local function fingerLift(id, x, y)
 end
 
 --------------------------------------------------------------------------------
--- engine touch call-ins (registered as globals, see Initialize). x, y are
--- screen pixels in the MousePress convention; the engine also passes nx, ny
--- (0..1 of the touch device) last, unused here. Returning nothing lets other
--- handlers see the event too.
+-- Finger events, one list for both sources: Spring.GetTouches() (touch patch v2) polled
+-- each Update, or the engine's touch call-ins (registered as globals, see Initialize),
+-- turned into the same events as they arrive. x, y are screen pixels in the MousePress
+-- convention; the device 0..1 position is unused here.
 
+local touchSource -- "poll", "callins" or nil (only /touchsim)
+local fingerIsDown = {} -- real fingers down now, so an up or cancel is counted once
+
+-- Polled fingers the engine turned into the mouse (touch patch v2, touch to mouse on
+-- BAR's interface) are left alone: known by a mouse flag on the event, or by a left press
+-- this widget did not make (it makes none) arriving just before the finger.
+local mouseFinger = {}
+local enginePressT
+
+local function touchEvent(kind, id, x, y, pressure, toMouse)
+	if touchSource == "poll" then
+		if kind == "down" and (toMouse or (enginePressT and now() - enginePressT < 0.25)) then
+			enginePressT = nil
+			mouseFinger[id] = true
+			return
+		end
+		if mouseFinger[id] then
+			if kind == "up" or kind == "cancel" then
+				mouseFinger[id] = nil
+			end
+			return
+		end
+	end
+	if kind == "down" then
+		if not fingerIsDown[id] then
+			fingerIsDown[id] = true
+			fingersDown = fingersDown + 1
+		end
+		fingerDown(id, x, y)
+	elseif kind == "move" then
+		if pressure and pressure < 0 then
+			cancelled[id] = true -- the app's cancel mark; the up follows
+			return
+		end
+		fingerMove(id, x, y)
+	elseif kind == "up" or kind == "cancel" then
+		if fingerIsDown[id] then
+			fingerIsDown[id] = nil
+			fingersDown = math.max(0, fingersDown - 1)
+		end
+		if kind == "cancel" then
+			cancelled[id] = true
+		end
+		fingerLift(id, x, y)
+	end
+end
+
+local function pollTouches()
+	local list = Spring.GetTouches()
+	if type(list) ~= "table" then
+		return
+	end
+	for _, raw in ipairs(list) do
+		local e = Orders.touchEvent(raw)
+		if e then
+			touchEvent(e.kind, e.id, e.x, e.y, e.pressure, e.mouse)
+		end
+	end
+end
+
+-- Returning nothing lets other handlers see the event too.
 local function touchDown(id, x, y, pressure)
-	fingersDown = fingersDown + 1
-	fingerDown(id, x, y)
+	touchEvent("down", id, x, y, pressure)
 end
 
 local function touchMove(id, x, y, dx, dy, pressure)
-	if pressure and pressure < 0 then
-		cancelled[id] = true -- the app's cancel mark; the TouchUp follows
-		return
-	end
-	fingerMove(id, x, y)
+	touchEvent("move", id, x, y, pressure)
 end
 
 local function touchUp(id, x, y)
-	fingersDown = math.max(0, fingersDown - 1)
-	fingerLift(id, x, y)
+	touchEvent("up", id, x, y)
 end
 
 -- A left press while a finger is down that this widget did not make is SDL's
 -- echo of the finger. Seen once, it is there for the rest of this engine run.
 -- Never claims the press: the echo still has to reach the interface.
 function widget:MousePress(x, y, button)
-	if engineHasTouch and button == LEFT and not emitting and fingersDown > 0 and not echoMode then
+	if touchSource == "poll" and button == LEFT then
+		enginePressT = now()
+		return false
+	end
+	if touchSource == "callins" and not direct and button == LEFT and not emitting and fingersDown > 0
+		and not echoMode then
 		echoMode = true
 		spEcho("Touch Input: SDL also sends fingers as mouse clicks; clicking on interface is left to it, "
 			.. "and TouchMouseEmulation is set to 0 for the next start")
@@ -1427,12 +1763,6 @@ end
 --------------------------------------------------------------------------------
 
 function widget:Initialize()
-	if not (emulateMouseMove and emulateMousePress and emulateMouseRelease) then
-		spEcho("Touch Input: debug.emulateMouse* missing, needs to run as a game widget on a recent engine")
-		widgetHandler:RemoveWidget()
-		return
-	end
-
 	timer0 = spGetTimer()
 	cameraOnly = Spring.GetConfigInt("TouchCameraOnly", 0) == 1
 	-- No edge scrolling (BAR Mobile 0.24): a finger leaves the cursor where it lifted, and
@@ -1452,21 +1782,36 @@ function widget:Initialize()
 	}, classify)
 
 	local callins = Script.GetCallInList and Script.GetCallInList() or {}
-	engineHasTouch = callins.TouchDown ~= nil and callins.TouchMove ~= nil and callins.TouchUp ~= nil
-	if engineHasTouch then
-		widgetHandler:RegisterGlobal("TouchDown", touchDown)
-		widgetHandler:RegisterGlobal("TouchMove", touchMove)
-		widgetHandler:RegisterGlobal("TouchUp", touchUp)
-		Script.UpdateCallIn("TouchDown")
-		Script.UpdateCallIn("TouchMove")
-		Script.UpdateCallIn("TouchUp")
+	if Spring.GetTouches then
+		touchSource = "poll"
+	elseif callins.TouchDown ~= nil and callins.TouchMove ~= nil and callins.TouchUp ~= nil then
+		-- BAR refuses a user widget engine call-in names: RegisterGlobal says false. Older
+		-- handlers return nothing, and the emulated path registers as it always has.
+		local ok = widgetHandler:RegisterGlobal("TouchDown", touchDown)
+		if ok ~= false or not direct then
+			widgetHandler:RegisterGlobal("TouchMove", touchMove)
+			widgetHandler:RegisterGlobal("TouchUp", touchUp)
+			Script.UpdateCallIn("TouchDown")
+			Script.UpdateCallIn("TouchMove")
+			Script.UpdateCallIn("TouchUp")
+			touchSource = "callins"
+		else
+			spEcho("Touch Input: the touch call-ins are refused here and the engine has no "
+				.. "Spring.GetTouches, only /touchsim works")
+		end
 	else
 		spEcho("Touch Input: engine has no touch call-ins, only /touchsim works")
+	end
+	engineHasTouch = touchSource ~= nil
+	if direct then
+		spEcho("Touch Input: direct orders (no emulated input), fingers from "
+			.. (touchSource == "poll" and "Spring.GetTouches" or touchSource or "/touchsim only"))
 	end
 
 	widgetHandler:AddAction("touchsim", runSim, nil, "t")
 	WG.touchInput = {
 		engineHasTouch = engineHasTouch,
+		direct = direct, -- orders given directly, no emulated input (header)
 		-- where a parked build ghost is, for the confirm button
 		ghost = function() return ghostX, ghostY end,
 		haptic = haptic,
@@ -1482,10 +1827,10 @@ function widget:Shutdown()
 		p.touch("cancel", id)
 	end
 	panelFinger = {}
-	if clearEmulatedInput then
+	if clearEmulatedInput and not direct then
 		clearEmulatedInput()
 	end
-	if engineHasTouch then
+	if touchSource == "callins" then
 		for _, name in ipairs({ "TouchDown", "TouchMove", "TouchUp" }) do
 			widgetHandler:DeregisterGlobal(name)
 			Script.UpdateCallIn(name)
@@ -1517,6 +1862,9 @@ local function watchBuild()
 end
 
 function widget:Update()
+	if touchSource == "poll" then
+		pollTouches()
+	end
 	watchBuild()
 	stepSim()
 	if gestures then
@@ -1528,6 +1876,49 @@ function widget:Update()
 	if kit and kit.update and not WG.mobileHud then
 		kit.update() -- panel hold timers, when Mobile HUD is not there to run them
 	end
+end
+
+-- direct path: what one finger draws for an order armed in the engine (Mobile Orders
+-- draws its own orders), a line with a dot per unit or the area circle
+function widget:DrawWorld()
+	local d = drawn
+	if not (d and engineArmedSpec and not armedSpec) then
+		return
+	end
+	gl.DepthTest(false)
+	gl.Color(0.5, 1, 0.5, 0.85)
+	gl.LineWidth(3)
+	if d.shape == "line" and d.points then
+		local pts = d.points
+		if d.tail then
+			pts = { unpack(pts) }
+			pts[#pts + 1] = d.tail
+		end
+		gl.BeginEnd(GL.LINE_STRIP, function()
+			for _, p in ipairs(pts) do
+				gl.Vertex(p[1], p[2] + 4, p[3])
+			end
+		end)
+		local n = math.max(1, Spring.GetSelectedUnitsCount())
+		gl.PointSize(8)
+		gl.BeginEnd(GL.POINTS, function()
+			for _, t in ipairs(Orders.formationTargets(pts, n)) do
+				gl.Vertex(t[1], t[2] + 5, t[3])
+			end
+		end)
+		gl.PointSize(1)
+	elseif d.shape == "circle" and d.radius and d.radius > 0 then
+		gl.BeginEnd(GL.LINE_LOOP, function()
+			for i = 0, 47 do
+				local a = i / 48 * 2 * math.pi
+				local x, z = d.x + math.cos(a) * d.radius, d.z + math.sin(a) * d.radius
+				gl.Vertex(x, (Spring.GetGroundHeight(x, z) or d.y) + 4, z)
+			end
+		end)
+	end
+	gl.LineWidth(1)
+	gl.Color(1, 1, 1, 1)
+	gl.DepthTest(true)
 end
 
 local function ring(x, y, t, r, g, b, maxPt, minPt)
@@ -1578,6 +1969,22 @@ function widget:DrawScreen()
 		end)
 		gl.LineWidth(1)
 		ring(d.fx, d.fy, now() - 1, w[1], w[2], w[3], 7, 7)
+	end
+	-- the direct path's own selection box: a light fill and an outline, as BAR's
+	local b = box
+	if b and (b.x0 ~= b.x1 or b.y0 ~= b.y1) then
+		local l, t, r, bt = Orders.rect(b.x0, b.y0, b.x1, b.y1)
+		gl.Color(1, 1, 1, 0.12)
+		gl.Rect(l, bt, r, t)
+		gl.Color(1, 1, 1, 0.85)
+		gl.LineWidth(1.5 * pxPerPoint())
+		gl.BeginEnd(GL.LINE_LOOP, function()
+			gl.Vertex(l, bt)
+			gl.Vertex(r, bt)
+			gl.Vertex(r, t)
+			gl.Vertex(l, t)
+		end)
+		gl.LineWidth(1)
 	end
 	-- a row of buildings being laid: a square per footprint
 	if row and row.points then
