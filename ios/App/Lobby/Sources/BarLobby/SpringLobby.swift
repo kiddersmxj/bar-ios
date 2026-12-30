@@ -643,6 +643,8 @@ public actor SpringLobby: LobbyService {
                               sync: options.hasContent(b.map, b.game) ? .synced : .unsynced, side: myStatus.side)
         // Not counting us: our own JOINEDBATTLE entry has no status yet.
         if b.players.filter({ $0.id != me.id }).count + b.bots.count >= b.maxPlayers { st.isPlayer = false }
+        // BAR: a room whose game runs is watched, as Chobby joins it (rejoinGame).
+        if bar && b.inGame { st.isPlayer = false }
         myStatus = st
         myColour = freeColour(b)
         sendMyStatus()
@@ -874,10 +876,20 @@ public actor SpringLobby: LobbyService {
     }
 
     /// Chobby's Rejoin (Interface:RejoinBattle): connect to the running game with the
-    /// script password this room join was made with.
+    /// script password this room join was made with. On BAR it says `!joinas spec` in the
+    /// room first, as Chobby's BAR lobby does: SPADS then adds us to the running game
+    /// (`/adduser` with our script password), which a player who was not in the start
+    /// script needs before the engine lets them in. A player of the game is already in.
     public func rejoinGame() async throws {
-        let r = try currentRoom()
+        var r = try currentRoom()
         guard r.battle.inGame, let me = myself else { throw LobbyError.refused("No game is running in this room") }
+        if bar {
+            try await spadsCommand("joinas spec", inBattle: true, ok: {
+                $0.hasPrefix("Adding user \(me.name) as spectator") || $0.contains("\"\(me.name)\" has already been added")
+            })
+            r = try currentRoom()
+            guard r.battle.inGame else { throw LobbyError.refused("The game has ended") }
+        }
         hub.send(.gameStarting(GameLaunch(host: r.ip, port: r.port, playerName: me.name,
                                           scriptPassword: scriptPassword, spectator: !myStatus.isPlayer)))
     }
@@ -1490,10 +1502,27 @@ public actor SpringLobby: LobbyService {
             if rooms[id]?.battle.bosses.contains(String(m.1)) == false { rooms[id]?.battle.bosses.append(String(m.1)) }
         } else if text.hasPrefix("Boss mode disabled by ") {
             rooms[id]?.battle.bosses = []
+        } else if text.hasPrefix("A game is in progress since "), rooms[id]?.battle.inGame == true,
+                  rooms[id]?.battle.startedAt == nil, let age = Self.spadsAge(text) {
+            // SPADS's welcome to a room whose game runs: the one place BAR says how long a
+            // game that was running at sign in has run.
+            rooms[id]?.battle.startedAt = Date().addingTimeInterval(-age)
         } else {
             return
         }
         changed(id)
+    }
+
+    /// Seconds in SPADS's game age ("1 hour, 2 minutes and 5 seconds", its secToTime), in
+    /// "A game is in progress since <age>."; nil when it says no age ("unknown").
+    static func spadsAge(_ text: String) -> TimeInterval? {
+        let unit: [String: Double] = ["year": 31_536_000, "day": 86_400, "hour": 3_600, "minute": 60, "second": 1]
+        var total = 0.0, found = false
+        for m in text.matches(of: #/(\d+) (year|day|hour|minute|second)s?\b/#) {
+            total += (Double(m.1) ?? 0) * (unit[String(m.2)] ?? 0)
+            found = true
+        }
+        return found ? total : nil
     }
 
     /// BAR: SPADS's vote as BarManager sends it: command (words), user, manualVoters

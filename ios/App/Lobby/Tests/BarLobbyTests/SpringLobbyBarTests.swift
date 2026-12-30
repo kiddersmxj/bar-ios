@@ -32,6 +32,7 @@ final class FakeTeiserver: @unchecked Sendable {
     private var ready = false
     private var bosses: [String] = []
     private var vote: String?
+    private var addedInGame = false
     var port: Int { Int(listener.port?.rawValue ?? 0) }
 
     init() throws {
@@ -191,6 +192,14 @@ final class FakeTeiserver: @unchecked Sendable {
             spads(c, battle: "Vote in progress: \"\(v)\" [y:2/2, n:0/2] (24s remaining)")
         case "password":
             spads(c, privately: "Your password has been set to \"\(arg)\"")
+        case "joinas" where inBattle && arg == "spec":
+            // spads.pl hJoinAs: /adduser with our script password, once.
+            if addedInGame {
+                spads(c, battle: "Player \"\(name)\" has already been added in game")
+            } else {
+                addedInGame = true
+                spads(c, battle: "Adding user \(name) as spectator")
+            }
         default:
             spads(c, privately: "Invalid command \"\(w[0])\"")
         }
@@ -259,6 +268,14 @@ final class FakeTeiserver: @unchecked Sendable {
                 if id == 104 { send(c, "CLIENTBATTLESTATUS carol \(player) 255") }
                 send(c, "REQUESTBATTLESTATUS")
                 stateLine(c)
+                // Room 102's game runs: SPADS's welcomeMsgInGame (BAR's spads.conf), said
+                // to us alone (SAYBATTLEPRIVATEEX, which reaches us as SAIDBATTLEEX).
+                if id == 102 {
+                    addedInGame = false
+                    spads(c, battle: "Hi \(name) (Newbie), welcome to [teh]host2 .")
+                    spads(c, battle: "A game is in progress since 12 minutes and 5 seconds.")
+                    spads(c, battle: "Say \"!joinas spec\" to watch as a spectator")
+                }
             }
         case "MYBATTLESTATUS":
             let p = rest.split(separator: " ")
@@ -498,6 +515,63 @@ final class SpringLobbyBarTests: XCTestCase {
         XCTAssertNotNil(left)
         XCTAssertFalse(f.lines().contains { $0.contains("!password") })
         await l.signOut()
+    }
+
+    /// Joining room 102, whose game runs: we join as a spectator, the room's start time
+    /// comes from SPADS's welcome, and rejoinGame says `!joinas spec` in the room and,
+    /// once SPADS adds us, sends gameStarting as a spectator with the room's address and
+    /// our script password (Chobby's RejoinBattle on BAR). Again: SPADS says we are
+    /// already in, and it launches again. Once the game ends there is nothing to watch.
+    func testWatchRunningRoom() async throws {
+        let (f, l) = try fake()
+        let log = Log(l.events())
+        _ = try await l.signIn(name: "kestrel", password: "secret")
+        _ = await log.wait { _ in self.lastRooms(log).first?.maxPlayers == 8 }
+        let before = Date()
+        let b = try await l.joinBattle(102, password: nil)
+        XCTAssertTrue(b.inGame)
+        _ = await log.wait { _ in self.lastRoom(log)?.user("kestrel") != nil }
+        try await Task.sleep(nanoseconds: 200_000_000)
+        let status = try XCTUnwrap(f.lines().last { $0.hasPrefix("MYBATTLESTATUS ") })
+        let bits = try XCTUnwrap(Int(status.split(separator: " ")[1]))
+        XCTAssertEqual(bits & 1024, 0, "a running room is joined as a spectator")
+        _ = await log.wait { _ in self.lastRoom(log)?.startedAt != nil }
+        let started = try XCTUnwrap(lastRoom(log)?.startedAt)
+        XCTAssertEqual(before.timeIntervalSince(started), 725, accuracy: 3)
+        _ = await log.wait { _ in self.lastRoom(log)?.user("kestrel")?.status.isPlayer == false }
+        XCTAssertEqual(lastRoom(log)?.user("kestrel")?.isSpectator, true)
+
+        try await l.rejoinGame()
+        XCTAssertTrue(f.lines().contains("SAYBATTLE !joinas spec"))
+        let go = await log.wait { if case .gameStarting = $0 { return true }; return false }
+        guard case .gameStarting(let launch)? = go else { return XCTFail("no gameStarting") }
+        let join = try XCTUnwrap(f.lines().last { $0.hasPrefix("JOINBATTLE ") })
+        XCTAssertEqual(launch.host, "1.2.3.5")
+        XCTAssertEqual(launch.port, 8453)
+        XCTAssertEqual(launch.scriptPassword, String(join.split(separator: " ")[3]))
+        XCTAssertEqual(launch.playerName, "kestrel")
+        XCTAssertTrue(launch.spectator)
+
+        try await l.rejoinGame()
+        func starts() -> Int { log.all.filter { if case .gameStarting = $0 { return true }; return false }.count }
+        _ = await log.wait { _ in starts() == 2 }
+        XCTAssertEqual(starts(), 2)
+        XCTAssertEqual(f.lines().filter { $0 == "SAYBATTLE !joinas spec" }.count, 2)
+
+        f.push("CLIENTSTATUS [teh]host2 64")
+        _ = await log.wait { _ in self.lastRoom(log)?.inGame == false }
+        do { try await l.rejoinGame(); XCTFail() } catch {
+            XCTAssertEqual(error as? LobbyError, .refused("No game is running in this room"))
+        }
+        try await l.leaveBattle()
+        await l.signOut()
+    }
+
+    func testSpadsAge() {
+        XCTAssertEqual(SpringLobby.spadsAge("A game is in progress since 12 minutes and 5 seconds."), 725)
+        XCTAssertEqual(SpringLobby.spadsAge("A game is in progress since 1 hour, 2 minutes and 1 second."), 3721)
+        XCTAssertEqual(SpringLobby.spadsAge("A game is in progress since 40 seconds."), 40)
+        XCTAssertNil(SpringLobby.spadsAge("A game is in progress since unknown."))
     }
 
     /// Room 101 has another player, so SPADS puts an ask to a vote: setMap throws
