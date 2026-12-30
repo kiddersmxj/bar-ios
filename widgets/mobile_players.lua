@@ -273,6 +273,11 @@ function widget:Initialize()
 		return
 	end
 	refresh()
+	-- the engine's own player roster (ShowPlayerInfo), which BAR's AdvPlayersList turns
+	-- off the same way; without it the roster's header stood in the bottom right corner
+	if Spring.GetConfigInt("ShowPlayerInfo", 1) == 1 then
+		Spring.SendCommands("info 0")
+	end
 	WG.advplayerlist_api = api
 	WG.mobilePlayers = {
 		isOpen = isOpen,

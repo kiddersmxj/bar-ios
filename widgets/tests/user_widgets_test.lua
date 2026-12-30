@@ -269,6 +269,7 @@ do
 	env.widget:Initialize()
 	check("players, user: running", calls.removed == nil and WG.mobilePlayers ~= nil)
 	check("players, user: answers BAR's player list API", WG.advplayerlist_api ~= nil)
+	check("players, user: the engine's own roster off (info 0)", contains(calls.commands, "info 0"))
 	check("players, user: folded with the HUD's state", WG.mobilePlayers.isOpen(), false)
 	check("players, user: folded, no rect", WG.mobilePlayers.rect(), nil)
 	local p = WG.advplayerlist_api.GetPosition()
