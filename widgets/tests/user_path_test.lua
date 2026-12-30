@@ -30,6 +30,8 @@ local mobileSafe = VFS.Include(LUAUI_DIRNAME .. "Include/mobile_safe.lua")
 local results = { pass = 0, fail = 0 }
 local STARTS = { { 0.5, 0.5 }, { 0.35, 0.35 }, { 0.65, 0.65 }, { 0.35, 0.65 }, { 0.65, 0.35 } }
 local tries = 0
+local SPOTS = { { 160, -120 }, { -160, 160 }, { 200, 200 }, { -220, -160 }, { 260, 0 }, { 0, 260 } }
+local spot = 0
 local t, step = 0, 0
 local sx, sy, sz
 local com
@@ -205,14 +207,28 @@ function widget:Update(dt)
 		Spring.SetCameraTarget(x, y, z, 0)
 		step, t = 10, 0
 	elseif step == 10 and t > 1.5 then
-		-- a tap parks the ghost, a tap on it places it
+		-- a tap parks the ghost (on open ground: the next spot if this one is blocked),
+		-- a tap on it places it
+		spot = spot + 1
+		local o = SPOTS[spot]
+		if not o then
+			check("open ground for the solar", false)
+			step, t = 12, 0
+			return
+		end
 		local x, _, z = Spring.GetUnitPosition(com)
-		local px, py = WG.mobileBuild.fingerFor(x + 160, z - 120)
+		local px, py = WG.mobileBuild.fingerFor(x + o[1], z + o[2])
 		tap(px, py)
 		step, t = 11, 0
 	elseif step == 11 and t > 1 then
+		local g = WG.mobileBuild.state().ghost
+		if not (g and g.valid) then
+			step, t = 10, 99
+			return
+		end
+		local o = SPOTS[spot]
 		local x, _, z = Spring.GetUnitPosition(com)
-		local px, py = WG.mobileBuild.fingerFor(x + 160, z - 120)
+		local px, py = WG.mobileBuild.fingerFor(x + o[1], z + o[2])
 		shot("ghost")
 		tap(px, py)
 		Spring.SendCommands("cheat 1") -- for the enemy below; the host takes a moment
@@ -221,6 +237,15 @@ function widget:Update(dt)
 		check("two finger taps place the solar (a -defID order)", buildOrders(com) > camBefore,
 			buildOrders(com) .. " build orders")
 		shot("placed")
+		-- two fingers tapped together: the armed building goes (Queue keeps it armed)
+		Spring.SendCommands(INJECT .. " down 1 0.5 0.5")
+		Spring.SendCommands(INJECT .. " down 2 0.6 0.5")
+		Spring.SendCommands(INJECT .. " up 1 0.5 0.5")
+		Spring.SendCommands(INJECT .. " up 2 0.6 0.5")
+		step, t = 120, 0
+	elseif step == 120 and t > 1 then
+		check("a two finger tap disarms the building", WG.mobileBuild.state().armed == nil,
+			tostring(WG.mobileBuild.state().armedName))
 		-- an enemy next to the commander: a tap on it attacks
 		local x, y, z = Spring.GetUnitPosition(com)
 		local enemyTeam = 1
