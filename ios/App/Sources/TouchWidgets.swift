@@ -15,8 +15,10 @@ enum TouchPath: String {
 /// The touch widgets as user widgets. They come from the any-build Touch overlay the
 /// own server manifest already lists (`games/bar-touch.sdz` in the content dir), so a widget
 /// fix reaches phones with the next overlay deploy and content sync, no app build: its
-/// `luaui/widgets/*.lua` and `luaui/include/*.lua` are the widgets and includes; its
-/// keyed overrides (`md5/...`) and LuaIntro and cursor files are not copied.
+/// `luaui/widgets/*.lua` and `luaui/include/*.lua` are the widgets and includes, and
+/// `user/luaui/widgets/*.lua` the widgets only this path runs (build-archive packs
+/// widgets/user/ there, a path the engine never serves from an overlay); its keyed
+/// overrides (`md5/...`) and LuaIntro and cursor files are not copied.
 enum TouchWidgets {
     static var archive: URL { AppPaths.contentDir.appendingPathComponent("games/bar-touch.sdz") }
     static var widgetsDir: URL { AppPaths.writeDir.appendingPathComponent("LuaUI/Widgets", isDirectory: true) }
@@ -42,6 +44,7 @@ enum TouchWidgets {
         case .userWidgets:
             let n = try install()
             try allowUserWidgets()
+            try reenableOnce()
             AppLog.write("touch: user widget path, ArchiveOverlays = \(overlays(path)), \(n) files in LuaUI from \(archive.lastPathComponent)")
         }
     }
@@ -73,7 +76,8 @@ enum TouchWidgets {
     /// at BAR's own capitalisation (the archive's paths are lowercase).
     static func target(_ path: String) -> (URL, String)? {
         let p = path.lowercased()
-        for (prefix, dir) in [("luaui/widgets/", widgetsDir), ("luaui/include/", includeDir)] where p.hasPrefix(prefix) {
+        for (prefix, dir) in [("luaui/widgets/", widgetsDir), ("luaui/include/", includeDir),
+                              ("user/luaui/widgets/", widgetsDir)] where p.hasPrefix(prefix) {
             let name = String(path.dropFirst(prefix.count))
             guard name.hasSuffix(".lua"), !name.contains("/"), !name.hasPrefix("."),
                   !skipped.contains(name.lowercased()) else { return nil }
@@ -95,6 +99,32 @@ enum TouchWidgets {
         }
         try? FileManager.default.removeItem(at: record)
         return n
+    }
+
+    /// BAR widgets that the game widget Phone Widget Set of the Touch overlay switched off
+    /// with DisableWidget from 0.23 (its ENABLE_ONCE list) and 0.24 to 0.27 turned
+    /// on again from inside the game. The user widget path never runs that code, so a
+    /// write dir last played on such an overlay would keep them off.
+    static let turnedOffByOldOverlays = ["BuildETA", "Sensor Ranges Radar", "Sensor Ranges Sonar",
+                                         "Defense Range GL4", "Attack Range GL4", "Sensor Ranges LOS"]
+    /// Written once the first switch to the user widget path has done the reset.
+    static var reenableMarker: URL { AppPaths.writeDir.appendingPathComponent("LuaUI/bar-app-user-path-reset") }
+
+    /// The first time a write dir takes the user widget path: those widgets' stored
+    /// `order = 0` entries go, so BAR starts them at its defaults. Once, with a marker;
+    /// every other entry, the player's own choices among them, stays.
+    static func reenableOnce() throws {
+        let fm = FileManager.default
+        guard !fm.fileExists(atPath: reenableMarker.path) else { return }
+        if let text = try? String(contentsOf: handlerConfig, encoding: .utf8) {
+            let r = WidgetConfig.reenable(text, widgets: turnedOffByOldOverlays)
+            if !r.reenabled.isEmpty {
+                try r.text.write(to: handlerConfig, atomically: true, encoding: .utf8)
+                AppLog.write("touch: first user widget game, turned back on: \(r.reenabled.joined(separator: ", "))")
+            }
+        }
+        try fm.createDirectory(at: reenableMarker.deletingLastPathComponent(), withIntermediateDirectories: true)
+        fm.createFile(atPath: reenableMarker.path, contents: Data())
     }
 
     /// BAR's own user widget switch (the widget selector's "Allow user widgets") on.

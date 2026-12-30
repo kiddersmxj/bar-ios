@@ -24,6 +24,10 @@ it in place only over that exact file and leaves any other build's file alone.
 --port GAME (a rapid name in --data, e.g. "Beyond All Reason test-32368-452d1d6") adds a
 copy for that build's file where a three way merge (git merge-file) of the override's
 changes onto it is clean; overrides that do not merge are left out for that build.
+widgets/user/*.lua (widgets only the user widget path runs) go in --any-build as
+user/luaui/widgets/<name>: a path the engine never serves from an overlay, which the
+app copies into the write dir's LuaUI/Widgets/ for BAR rooms on the user widget path
+(docs/mobile-game.md, Touch in BAR rooms).
 
 Defaults come from game/mobile.conf and widgets/ in the repo. Prints the path
 of the archive and its game name. The output is byte for byte reproducible:
@@ -110,6 +114,15 @@ def widget_files(widgets):
         if name.endswith(".lua"):
             out.append((f"luaui/include/{name}", os.path.join(inc, name)))
     return out
+
+
+def user_widget_files(widgets):
+    """(archive path, file path) for widgets/user/*.lua, under user/ (see --any-build)."""
+    user = os.path.join(widgets, "user")
+    if not os.path.isdir(user):
+        return []
+    return [(f"user/luaui/widgets/{name}", os.path.join(user, name))
+            for name in sorted(os.listdir(user)) if name.endswith(".lua")]
 
 
 def override_files(root):
@@ -247,7 +260,7 @@ def main():
             add(z, "modinfo.lua", ANY_MODINFO.format(mobile=args.mobile_version, builds=builds))
             for arcname, data in any_build_files(files, args):
                 add(z, arcname, data)
-            files = []
+            files = user_widget_files(args.widgets)
         elif args.overlay:
             add(z, "modinfo.lua",
                 OVERLAY_MODINFO.format(mobile=args.mobile_version, bar=args.bar_version,
