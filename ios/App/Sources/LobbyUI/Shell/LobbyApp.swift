@@ -68,6 +68,10 @@ final class LobbyApp {
             serverName: Settings.lobbyServer.serverName,
             tier: tier,
             openRoom: { [weak self] b in self?.openRoom(b) },
+            watchRoom: { [weak self] b in
+                self?.openRoom(b)
+                self?.room?.watchWhenReady()
+            },
             openSettings: { [weak self] in self?.open(.settings) },
             openFriends: { [weak self] in self?.pages.removeAll(); self?.tab = .friends },
             openSkirmish: { [weak self] in self?.open(.skirmish) },
@@ -217,7 +221,8 @@ final class LobbyApp {
     /// each action that many seconds after `-BarTestEpoch` (Unix seconds; default now),
     /// so two Simulators act on one clock. Actions are the bar://test ones, plus
     /// `room-<id>` (join), `tab-<name>` (a tab, as tapping it), `create` (the Create room
-    /// sheet), `create-go` (its Create button) and `fits-phone` (the Fits a phone chip).
+    /// sheet), `create-go` (its Create button), `fits-phone` (the Fits a phone chip) and
+    /// `watch-<id>` (the rooms list's Watch on that room).
     private func runTestSteps() {
         guard let steps = UserDefaults.standard.string(forKey: "BarTestSteps") else { return }
         let epoch = UserDefaults.standard.double(forKey: "BarTestEpoch")
@@ -237,6 +242,11 @@ final class LobbyApp {
                 if a == "create-go", let home = self?.home {
                     home.showCreate = false
                     await home.createRoom(title: "\(home.me?.name ?? "My")'s room", access: .open)
+                    return
+                }
+                if a.hasPrefix("watch-"), let id = Int(a.dropFirst(6)), let home = self?.home,
+                   let r = home.rooms.first(where: { $0.id == id }) {
+                    await home.join(r)
                     return
                 }
                 if a.hasPrefix("room-"), let id = Int(a.dropFirst(5)) { self?.handle(.room(id)) }
@@ -330,6 +340,7 @@ final class LobbyApp {
                     case "ready": await r.toggleReady()
                     case "start": await r.start()
                     case "rejoin": await r.rejoinGame()
+                    case "watch": r.watchWhenReady()
                     case "vote": await r.callStartVote()
                     case "yes": await r.vote(true)
                     case "no": await r.vote(false)

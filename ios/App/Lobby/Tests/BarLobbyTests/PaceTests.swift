@@ -113,3 +113,26 @@ final class PaceTests: XCTestCase {
                                       official: false, phoneMaps: ["Tiny"]))
     }
 }
+
+final class CatchUpTests: XCTestCase {
+    /// The estimates in docs/lobby-client.md (Watching a running game).
+    func testEstimates() throws {
+        let duel10 = try XCTUnwrap(CatchUp.seconds(gameAge: 600, kind: .duel))
+        XCTAssertEqual(duel10, 27, accuracy: 3)
+        let team5 = try XCTUnwrap(CatchUp.seconds(gameAge: 300, kind: .team))
+        XCTAssertEqual(team5, 27, accuracy: 3)
+        let team20 = try XCTUnwrap(CatchUp.seconds(gameAge: 1_200, kind: .team))
+        XCTAssertEqual(team20 / 60, 10, accuracy: 1.5)
+        XCTAssertNil(CatchUp.seconds(gameAge: 1_800, kind: .pve))
+        XCTAssertEqual(CatchUp.kind(maxPlayers: 2, pve: false), .duel)
+        XCTAssertEqual(CatchUp.kind(maxPlayers: 16, pve: false), .team)
+        XCTAssertEqual(CatchUp.kind(maxPlayers: 2, pve: true), .pve)
+    }
+
+    func testWarning() {
+        XCTAssertNil(CatchUp.warning(gameAge: 300, kind: .duel))
+        XCTAssertEqual(CatchUp.warning(gameAge: 1_200, kind: .duel), "Catching up takes about 2 min")
+        XCTAssertEqual(CatchUp.warning(gameAge: 3_600, kind: .pve), "Too far along for a phone to catch up")
+        XCTAssertEqual(CatchUp.warning(gameAge: nil, kind: .team), "Started before you came: catching up can take minutes")
+    }
+}

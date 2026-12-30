@@ -70,3 +70,50 @@ public enum Pace {
         return true
     }
 }
+
+/// Watching a running game: the engine simulates every frame from the game's start before
+/// it shows the present, drawing little meanwhile, while the game goes on. Estimates for the
+/// iPhone 12 from public BAR replays at full speed on mac-host through the phone's drawing
+/// path, scaled by the phone's own measured sim speed (docs/lobby-client.md, Watching a
+/// running game). Team games slow down most as armies grow; late PvE games may never be
+/// caught.
+public enum CatchUp {
+    public enum Kind: Sendable { case duel, team, pve }
+
+    /// Game seconds the phone simulates per wall second, for each 5 game minutes from the
+    /// start; the last holds after.
+    static func rates(_ k: Kind) -> [Double] {
+        switch k {
+        case .duel: return [25, 22, 18, 14, 11, 9]
+        case .team: return [12, 8, 3, 2, 2]
+        case .pve: return [6, 3, 1.2, 0.8]
+        }
+    }
+
+    /// A 1v1 (two seats), a game against Raptors or Scavengers, or any other team game.
+    public static func kind(maxPlayers: Int, pve: Bool) -> Kind {
+        pve ? .pve : maxPlayers == 2 ? .duel : .team
+    }
+
+    /// Wall seconds to catch up with a game `gameAge` seconds old; nil when the phone
+    /// would not catch it within `giveUp` seconds.
+    public static func seconds(gameAge: TimeInterval, kind: Kind, giveUp: TimeInterval = 1_800) -> TimeInterval? {
+        let r = rates(kind)
+        var t = 0.0, g = 0.0
+        while g < gameAge + t {
+            if t >= giveUp { return nil }
+            g += r[min(r.count - 1, Int(g / 300))]
+            t += 1
+        }
+        return t
+    }
+
+    /// The line to show before watching; nil when catching up takes a minute or less.
+    /// `gameAge` nil: BAR did not say when the game started.
+    public static func warning(gameAge: TimeInterval?, kind: Kind) -> String? {
+        guard let age = gameAge else { return "Started before you came: catching up can take minutes" }
+        guard let s = seconds(gameAge: age, kind: kind) else { return "Too far along for a phone to catch up" }
+        if s <= 60 { return nil }
+        return "Catching up takes about \(Int((s / 60).rounded(.up))) min"
+    }
+}

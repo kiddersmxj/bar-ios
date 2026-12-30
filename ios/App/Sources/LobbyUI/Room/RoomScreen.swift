@@ -97,6 +97,7 @@ struct RoomScreen: View {
                 .scrollDisabled(drag != nil)
                 touchPanel
                 contentPanel
+                catchUpPanel
                 votePanel
                 chatStrip
                 bottomBar
@@ -333,11 +334,21 @@ struct RoomScreen: View {
             .frame(width: 100)
             .disabled(model.mine == nil)
             if model.battle.inGame {
-                // Chobby: while the room's game runs, Start reads Rejoin, for everyone.
-                Button { Task { await model.rejoinGame() } } label: {
-                    twoLine(icon: .runningBattle, "REJOIN", "Game in progress", colour: Bar.white)
+                // Chobby: while the room's game runs, Start reads Rejoin, for everyone. A
+                // spectator watches; on BAR's lobby once the game and map are here.
+                let title = model.amSpectator ? "WATCH" : "REJOIN"
+                if model.content != .ready {
+                    twoLine(icon: .runningBattle, title, model.watchPending ? "Starts after the download" : "After the download",
+                            colour: Bar.white.opacity(0.5))
+                        .barPanel()
+                } else {
+                    Button { Task { await model.rejoinGame() } } label: {
+                        twoLine(icon: .runningBattle, title, model.gameAge.map { "Running \(Int($0 / 60)) min" } ?? "Game in progress",
+                                colour: Bar.white)
+                    }
+                    .buttonStyle(.bar(.ready, focused: true))
+                    .accessibilityHint(model.catchUpWarning ?? "")
                 }
-                .buttonStyle(.bar(.ready, focused: true))
             } else if model.amSpectator {
                 if model.isBoss { startButton } else {
                     BarButton("Watching", kind: .default, size: 14, height: Bar.primaryTouch) {}
@@ -435,6 +446,25 @@ struct RoomScreen: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(why.short).barText(13, .heading, Bar.orange).lineLimit(1)
                     Text(why.reason + ". You can still watch.").barText(10.5, .regular, Bar.grey).lineLimit(3)
+                }
+                Spacer(minLength: 0)
+            }
+            .contentWindow()
+        }
+    }
+
+    // MARK: Watching a running game
+
+    /// BAR's rooms: watching means catching up from the game's start; say how long when
+    /// that is over a minute, or that it is not known (lobby-ui.md, Watch).
+    @ViewBuilder private var catchUpPanel: some View {
+        if let line = model.catchUpWarning {
+            HStack(spacing: 10) {
+                BarIcon(.runningBattle, size: 22)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(line).barText(12.5, .heading, Bar.gold).lineLimit(2)
+                    Text("The phone plays the game from its start, then shows it live").barText(10.5, .regular, Bar.grey)
+                        .lineLimit(2)
                 }
                 Spacer(minLength: 0)
             }

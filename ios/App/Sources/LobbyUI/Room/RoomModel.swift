@@ -80,6 +80,13 @@ final class RoomModel {
     private var contentTask: (id: UUID, key: String, task: Task<Void, Never>)?
     /// The player tapped Download in this room: a new map or game comes down by itself.
     private var wantsContent = false
+    /// Watch was asked for (BAR's rooms list): the running game starts on the phone once
+    /// its game and map are here (tryWatch).
+    private(set) var watchPending = false
+    /// The first content and map checks have run, so `content` and `mapState` are real.
+    private var checked = false
+    /// tryWatch gave SPADS's welcome (which says the game's age) a moment to arrive.
+    private var waitedForAge = false
     private var listening: Task<Void, Never>?
 
     init(env: RoomEnvironment, battle: Battle) {
@@ -103,6 +110,8 @@ final class RoomModel {
             checkContent()
             gameData = await env.gameData()
             checkMap()
+            checked = true
+            tryWatch()
             if let h = try? await env.service.history(.battle(battle.id)) { chat = h }
             founderName = (try? await env.service.battles())?.first { $0.id == battle.id }?.founderName
         }
@@ -160,9 +169,56 @@ final class RoomModel {
             contentTask = nil
         }
         let miss = o.missing(battle.map, battle.game)
-        if !miss.game && !miss.map { content = .ready; return }
+        if !miss.game && !miss.map { content = .ready; tryWatch(); return }
         content = .missing(game: miss.game, map: miss.map)
         if wantsContent { downloadContent() }
+    }
+
+    /// Watch the room's running game as soon as the phone has its game and map: the
+    /// download starts by itself, then the engine joins as a spectator (rejoinGame).
+    func watchWhenReady() {
+        watchPending = true
+        wantsContent = true
+        if case .missing = content { downloadContent() }
+        tryWatch()
+    }
+
+    private func tryWatch() {
+        guard watchPending, checked else { return }
+        guard battle.inGame else { watchPending = false; return }
+        guard content == .ready, mapState == .ready else { return }
+        // SPADS says the game's age just after the join; give it two seconds.
+        if gameAge == nil, !waitedForAge {
+            waitedForAge = true
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                self?.tryWatch()
+            }
+            return
+        }
+        watchPending = false
+        // Catching up takes long, or is not known: the room stays open with its warning and
+        // the player decides with Watch.
+        if catchUpWarning != nil { return }
+        Task { await rejoinGame() }
+    }
+
+    /// How long the room's game has run; nil when BAR did not say (running at sign in,
+    /// before SPADS's welcome).
+    var gameAge: TimeInterval? {
+        guard battle.inGame, let t = battle.startedAt else { return nil }
+        return max(0, Date().timeIntervalSince(t))
+    }
+
+    var catchUpKind: CatchUp.Kind {
+        CatchUp.kind(maxPlayers: battle.maxPlayers, pve: battle.bots.contains { BattleSummary.pveAIs.contains($0.shortName) })
+    }
+
+    /// Watching the running game means catching up from its start: the line to show
+    /// before Watch, nil when that takes a minute or less. BAR's rooms only.
+    var catchUpWarning: String? {
+        guard battle.inGame, env.official != nil, amSpectator else { return nil }
+        return CatchUp.warning(gameAge: gameAge, kind: catchUpKind)
     }
 
     /// Fetches what the room's game and map lack from BAR's mirrors, then sends our status
@@ -186,6 +242,7 @@ final class RoomModel {
                 self.content = .ready
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
                 await self.env.service.refreshSync()
+                self.tryWatch()
             } catch {
                 guard !Task.isCancelled, !(error is CancellationError), let self else { return }
                 self.contentTask = nil
@@ -222,6 +279,8 @@ final class RoomModel {
             battle = b
             if newMap || newGame { checkContent() }
             if newMap { checkMap() }
+            // The game ended before the phone could watch it.
+            if !b.inGame { watchPending = false }
             // The boss turned touch off while we were ready: not ready any more.
             if b.touchBlock != nil, amReady { Task { await setReady(false) } }
         case .leftBattle(let why):

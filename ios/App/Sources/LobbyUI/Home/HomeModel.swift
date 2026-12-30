@@ -16,6 +16,9 @@ struct HomeEnvironment {
     var tier: String
     /// Opens the room screen for a battle the player is in (the room agent's screen).
     var openRoom: @MainActor (Battle) -> Void = { _ in }
+    /// BAR's lobby: opens a running room's screen and watches its game once the game and
+    /// map are on the phone (RoomModel.watchWhenReady).
+    var watchRoom: @MainActor (Battle) -> Void = { _ in }
     var openSettings: @MainActor () -> Void = {}
     var openFriends: @MainActor () -> Void = {}
     /// The skirmish screen: a game against BARb on this phone (docs/offline.md).
@@ -223,7 +226,9 @@ final class HomeModel {
             if r.joinAs == .spectator, b.user(self.me?.id ?? "")?.status.isPlayer == true {
                 try await self.env.service.setMyStatus(.spectator, colour: nil)
             }
-            self.env.openRoom(b)
+            // Watch on BAR's lobby: into the running game after the download, as Chobby's
+            // watch list. Our own server keeps the room's own Rejoin.
+            if b.inGame, self.env.mode == .official { self.env.watchRoom(b) } else { self.env.openRoom(b) }
         }
     }
 
