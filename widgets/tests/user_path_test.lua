@@ -240,10 +240,12 @@ function widget:Update(dt)
 		-- two fingers tapped together: the armed building goes (Queue keeps it armed)
 		Spring.SendCommands(INJECT .. " down 1 0.5 0.5")
 		Spring.SendCommands(INJECT .. " down 2 0.6 0.5")
+		step, t = 120, 0
+	elseif step == 120 and t > 0.1 then
 		Spring.SendCommands(INJECT .. " up 1 0.5 0.5")
 		Spring.SendCommands(INJECT .. " up 2 0.6 0.5")
-		step, t = 120, 0
-	elseif step == 120 and t > 1 then
+		step, t = 121, 0
+	elseif step == 121 and t > 1 then
 		check("a two finger tap disarms the building", WG.mobileBuild.state().armed == nil,
 			tostring(WG.mobileBuild.state().armedName))
 		-- an enemy next to the commander: a tap on it attacks
