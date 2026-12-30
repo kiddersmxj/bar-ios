@@ -71,8 +71,10 @@ local spTraceScreenRay = Spring.TraceScreenRay
 local spGetTimer = Spring.GetTimer
 local spDiffTimers = Spring.DiffTimers
 
-local emulateKeyPress = debug.emulateKeyPress
-local emulateKeyRelease = debug.emulateKeyRelease
+-- rawget: BAR's user widget debug answers any name the real one has with a stub that only
+-- warns, so a plain lookup is never nil there
+local emulateKeyPress = rawget(debug, "emulateKeyPress")
+local emulateKeyRelease = rawget(debug, "emulateKeyRelease")
 local KEY_LSHIFT = 304 -- SDL 1.2 keysym; KEYSYMS is not a global for BAR widgets
 -- the direct path: a BAR user widget (no input emulation), or forced for tests
 local direct = Spring.GetConfigInt("TouchDirect", 0) == 1 or not (emulateKeyPress and emulateKeyRelease)

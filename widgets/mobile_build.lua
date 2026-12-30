@@ -85,7 +85,9 @@ local spSetActiveCommand = Spring.SetActiveCommand
 local spGetCmdDescIndex = Spring.GetCmdDescIndex
 local spGetMouseState = Spring.GetMouseState
 -- a game widget's debug table has it (a user widget's does not)
-local emulateMouseMove = debug and debug.emulateMouseMove
+-- rawget: BAR's user widget debug answers any name the real one has with a stub that only
+-- warns, so a plain lookup is never nil there
+local emulateMouseMove = debug and rawget(debug, "emulateMouseMove")
 local spWarpMouse = Spring.WarpMouse
 -- the direct path: a BAR user widget (no input emulation), or forced for tests
 local direct = Spring.GetConfigInt("TouchDirect", 0) == 1 or not emulateMouseMove

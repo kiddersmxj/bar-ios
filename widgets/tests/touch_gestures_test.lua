@@ -675,6 +675,11 @@ local function loadWidget(opts)
 		dbg.emulateMouseMove = function(x, y) w.emulated[#w.emulated + 1] = "move" end
 		dbg.emulateMousePress = function(b) w.emulated[#w.emulated + 1] = "press" .. b end
 		dbg.emulateMouseRelease = function(b) w.emulated[#w.emulated + 1] = "release" .. b end
+	else
+		-- as BAR's user widget debug: any name the real debug has answers a stub that warns
+		local stubbed = { emulateMouseMove = true, emulateMousePress = true, emulateMouseRelease = true,
+			emulateKeyPress = true, emulateKeyRelease = true, clearEmulatedInput = true, getlocal = true }
+		setmetatable(dbg, { __index = function(_, k) return stubbed[k] and function() end or nil end })
 	end
 	local env = setmetatable({
 		Spring = Sp,

@@ -91,7 +91,7 @@ function widget:Update(dt)
 		end
 		check("Mobile Minimap took BAR's Minimap's place", WG.minimap and WG.minimap.owner == "Mobile Minimap",
 			WG.minimap and tostring(WG.minimap.owner) or "no WG.minimap")
-		check("no game widget emulates input (no Touch overlay)", not (debug and debug.emulateMouseClick))
+		check("no game widget emulates input (no Touch overlay)", rawget(debug, "emulateMousePress") == nil)
 		check("Mobile Orders on the direct path", WG.mobileQueue and WG.mobileQueue.direct and WG.mobileQueue.direct() == true)
 		check("Mobile Build on the direct path", WG.mobileBuild and WG.mobileBuild.direct and WG.mobileBuild.direct() == true)
 		local x0, z0, x1, z1 = Spring.GetAllyTeamStartBox(Spring.GetMyAllyTeamID())

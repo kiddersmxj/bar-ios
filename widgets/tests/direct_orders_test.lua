@@ -169,6 +169,11 @@ local function newWorld(opts)
 		dbg.emulateKeyRelease = function(k) w.keys[#w.keys + 1] = "release " .. k end
 		dbg.emulateMousePress = function() end
 		dbg.emulateMouseRelease = function() end
+	else
+		-- as BAR's user widget debug: any name the real debug has answers a stub that warns
+		local stubbed = { emulateMouseMove = true, emulateMousePress = true, emulateMouseRelease = true,
+			emulateKeyPress = true, emulateKeyRelease = true, clearEmulatedInput = true, getlocal = true }
+		setmetatable(dbg, { __index = function(_, k) return stubbed[k] and function() end or nil end })
 	end
 	w.debug = dbg
 	return w

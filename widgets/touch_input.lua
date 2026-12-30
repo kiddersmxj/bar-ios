@@ -142,10 +142,12 @@ local spGetActiveCommand = Spring.GetActiveCommand
 local spSetActiveCommand = Spring.SetActiveCommand
 local spSelectUnitArray = Spring.SelectUnitArray
 
-local emulateMouseMove = debug.emulateMouseMove
-local emulateMousePress = debug.emulateMousePress
-local emulateMouseRelease = debug.emulateMouseRelease
-local clearEmulatedInput = debug.clearEmulatedInput
+-- rawget: BAR's user widget debug answers any name the real one has with a stub that only
+-- warns, so a plain lookup is never nil there
+local emulateMouseMove = rawget(debug, "emulateMouseMove")
+local emulateMousePress = rawget(debug, "emulateMousePress")
+local emulateMouseRelease = rawget(debug, "emulateMouseRelease")
+local clearEmulatedInput = rawget(debug, "clearEmulatedInput")
 
 -- the direct path (header): BAR's user widget sandbox has no emulate functions;
 -- TouchDirect 1 picks it in a game widget too
