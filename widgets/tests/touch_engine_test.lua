@@ -7,9 +7,9 @@
 -- fields, a cancel, a finger given back when a second comes down, a pregame tap placing
 -- the start position, a tap on BAR's Ready starting the game, an owned region blocking
 -- a tap on the Settings button, the same tap opening BAR's options, a map tap making no
--- click, a minimap tap moving the camera, a building armed in the engine never placed by
--- a touch on the minimap, and touch notes kept out of chat. Logs [enginetouch] lines,
--- takes screenshots, then quits.
+-- click, a minimap tap moving the camera (when the engine minimap is on screen), a
+-- building armed in the engine never placed by a touch LuaUI does not take, and touch
+-- notes kept out of chat. Logs [enginetouch] lines, takes screenshots, then quits.
 
 function widget:GetInfo()
 	return { name = "Touch Engine Test", desc = "", author = "test", layer = -10, enabled = true }
@@ -37,6 +37,7 @@ local events = {}
 local chatLines = {}
 -- screen rect this widget answers IsAbove for (BAR 66fbac2's own panels answer none)
 local aboveRect
+local aboveAll = false
 local settingsAt
 local sx, sy, sz
 
@@ -112,6 +113,9 @@ local function camPos()
 end
 
 function widget:IsAbove(x, y)
+	if aboveAll then
+		return true
+	end
 	if aboveRect then
 		return x >= aboveRect[1] and x <= aboveRect[3] and y >= aboveRect[2] and y <= aboveRect[4]
 	end
@@ -126,7 +130,7 @@ function widget:Update(dt)
 	t = t + dt
 	local frame = Spring.GetGameFrame()
 
-	if step == 0 and t > 5 then
+	if step == 0 and frame == 0 and t > 12 then
 		check("Spring.GetTouches reaches a user widget", type(Spring.GetTouches) == "function", type(Spring.GetTouches))
 		check("Spring.SetTouchRegions reaches a user widget", type(Spring.SetTouchRegions) == "function", type(Spring.SetTouchRegions))
 		if type(Spring.GetTouches) ~= "function" then
@@ -138,14 +142,20 @@ function widget:Update(dt)
 		local cube, bump = Spring.GetConfigInt("CubeTexSizeReflection", 0), Spring.GetConfigInt("BumpWaterTexSizeReflection", 0)
 		check("projectile atlas capped at 4096", ax == 4096 and ay == 4096, ax .. " x " .. ay)
 		check("reflection sizes kept at the profile's", cube == 64 and bump == 128, "cube " .. cube .. ", bumpwater " .. bump)
-		shot("pregame-no-cursor")
+		-- the same view with and without the cursor, which sits at the centre
+		Spring.WarpMouse(vsx / 2, vsy / 2)
 		Spring.SetConfigInt("TouchHideCursor", 0, true)
 		step, t = 1, 0
 	elseif step == 1 and t > 1 then
 		shot("pregame-cursor-shown")
-		step, t = 2, 0
-	elseif step == 2 and t > 1 then
+		step, t = 51, 0
+	elseif step == 51 and t > 1.5 then
 		Spring.SetConfigInt("TouchHideCursor", 1, true)
+		step, t = 52, 0
+	elseif step == 52 and t > 1 then
+		shot("pregame-no-cursor")
+		step, t = 2, 0
+	elseif step == 2 and t > 1.5 then
 		take()
 		events = {}
 		inject("down 5 0.30 0.40")
@@ -266,39 +276,61 @@ function widget:Update(dt)
 		take()
 		check("a map tap makes no click", Spring.GetSelectedUnitsCount() == 1 and events[1] and not events[1].mouse,
 			Spring.GetSelectedUnitsCount() .. " selected; " .. describe(events))
+		-- BAR draws its own picture in picture minimap; put the engine's on screen, as
+		-- the phone's Minimap user widget does
+		Spring.SendCommands("minimap min 0")
+		Spring.SendCommands("minimap geometry 40 40 480 360")
+		step, t = 171, 0
+	elseif step == 171 and t > 1 then
 		local mx, my = minimapPoint()
-		check("minimap found", mx ~= nil)
-		if not mx then
-			step = 30
-			return
-		end
-		settingsAt.mm = { mx, my }
 		settingsAt.cam = { camPos() }
-		inject(string.format("tap %.4f %.4f", mx / vsx, my / vsy))
-		step, t = 18, 0
+		if mx then
+			settingsAt.mm = { mx, my }
+			inject(string.format("tap %.4f %.4f", mx / vsx, my / vsy))
+			step, t = 18, 0
+		else
+			-- BAR 66fbac2 keeps its picture in picture minimap, a LuaUI widget
+			log("no engine minimap on screen, minimap checks skipped")
+			step, t = 185, 0
+		end
 	elseif step == 18 and t > 1.5 then
 		local cx, cz = camPos()
 		local d = math.sqrt((cx - settingsAt.cam[1]) ^ 2 + (cz - settingsAt.cam[2]) ^ 2)
 		check("a minimap tap moves the camera", d > 200, string.format("%.0f elmos", d))
 		shot("game-minimap-tap")
+		step, t = 185, 0
+	elseif step == 185 and t > 0.5 then
 		-- a building armed in the engine, as Mobile Build does for BAR's previews
 		local com = Spring.GetTeamUnits(Spring.GetMyTeamID())[1]
 		Spring.SelectUnitArray({ com })
+		lookAt(sx, sy, sz, 1400)
 		local solar = UnitDefNames.armsolar or UnitDefNames.corsolar
 		local idx = Spring.GetCmdDescIndex(-solar.id)
 		check("solar armed in the engine", idx and Spring.SetActiveCommand(idx, 1, true, false, false, false, false, false) ~= false,
 			tostring(idx))
 		settingsAt.com = com
+		-- this widget now says IsAbove everywhere, so a map tap is a candidate click
+		aboveAll = true
 		step, t = 19, 0
-	elseif step == 19 and t > 0.5 then
-		local mm = settingsAt.mm
-		inject(string.format("tap %.4f %.4f", (mm[1] + 20) / vsx, (mm[2] + 20) / vsy))
+	elseif step == 19 and t > 1 then
+		events = {}
+		take()
+		events = {}
+		local px, py = Spring.WorldToScreenCoords(sx + 250, sy, sz + 150)
+		inject(string.format("tap %.4f %.4f", px / vsx, py / vsy))
+		if settingsAt.mm then
+			inject(string.format("tap %.4f %.4f", (settingsAt.mm[1] + 20) / vsx, (settingsAt.mm[2] + 20) / vsy))
+		end
 		step, t = 20, 0
-	elseif step == 20 and t > 1.5 then
+	elseif step == 20 and t > 2 then
+		take()
 		local q = Spring.GetUnitCommands(settingsAt.com, 10) or {}
 		local _, active = Spring.GetActiveCommand()
-		check("a minimap tap with a building armed places nothing", #q == 0, #q .. " orders")
+		check("with a building armed, a tap over IsAbove that LuaUI does not take places nothing", #q == 0 and events[1] and events[1].mouse,
+			#q .. " orders; " .. describe(events))
 		check("and the building stays armed", active and active < 0, tostring(active))
+		shot("game-armed-map-tap")
+		aboveAll = false
 		inject(string.format("tap %.4f %.4f", settingsAt[1] / vsx, settingsAt[2] / vsy))
 		step, t = 21, 0
 	elseif step == 21 and t > 1.5 then
@@ -314,6 +346,8 @@ function widget:Update(dt)
 	elseif step == 30 and t > 1 then
 		chatLines = {}
 		inject("bogus")
+		-- a line that does reach the console, so the check knows the call-in runs
+		log("console marker")
 		step, t = 31, 0
 	elseif step == 31 and t > 1 then
 		local seen = false
@@ -322,7 +356,13 @@ function widget:Update(dt)
 				seen = true
 			end
 		end
-		check("touch notes stay out of chat", not seen, #chatLines .. " console lines")
+		local marker = false
+		for _, l in ipairs(chatLines) do
+			if l:find("console marker") then
+				marker = true
+			end
+		end
+		check("touch notes stay out of chat", marker and not seen, #chatLines .. " console lines, marker " .. tostring(marker))
 		step = 99
 	elseif step == 99 then
 		log(string.format("done: %d pass, %d fail", results.pass, results.fail))

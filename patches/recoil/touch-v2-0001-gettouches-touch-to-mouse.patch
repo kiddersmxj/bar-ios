@@ -516,10 +516,10 @@ index 7af9d97..d28aef3 100644
  			switch (event.window.event) {
 diff --git a/rts/System/Input/TouchInput.cpp b/rts/System/Input/TouchInput.cpp
 new file mode 100644
-index 0000000..c1d5a5a
+index 0000000..f5a5e47
 --- /dev/null
 +++ b/rts/System/Input/TouchInput.cpp
-@@ -0,0 +1,525 @@
+@@ -0,0 +1,526 @@
 +/* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
 +
 +#include "TouchInput.h"
@@ -764,14 +764,15 @@ index 0000000..c1d5a5a
 +	if (InRegion(lx, ly))
 +		return;
 +
-+	// With a building armed in the engine (the touch widgets arm one to keep the
-+	// game's previews under their ghost) a press that reached the minimap, the map
-+	// or anything but LuaUI would place it. So then only LuaUI's own interface,
-+	// and the press goes to LuaUI alone (CMouseHandler::touchLuaOnly).
-+	const bool luaOnly = BuildArmed();
++	// With a building armed in the engine in a game (the touch widgets arm one to
++	// keep the game's previews under their ghost) a press that reached the minimap,
++	// the map or anything but LuaUI would place it. So then only LuaUI's own
++	// interface, and the press goes to LuaUI alone (CMouseHandler::touchLuaOnly).
++	// Before the start there are no units for the engine to order.
 +	const bool beforeStart = (game == nullptr || !game->playing);
++	const bool luaOnly = !beforeStart && BuildArmed();
 +
-+	if ((luaOnly || !beforeStart) && !OverInterface(wx, wy, luaOnly))
++	if (!beforeStart && !OverInterface(wx, wy, luaOnly))
 +		return;
 +
 +	mouseState = MOUSE_PENDING;
