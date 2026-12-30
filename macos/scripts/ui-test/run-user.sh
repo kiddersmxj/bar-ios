@@ -13,7 +13,8 @@
 # Env: GAME (default "Beyond All Reason test-32388-d38ff3c"), DATA (a data dir holding that
 # rapid package and the maps, default ~/build/bar/swarm-r5/data), ENGINE (a dir with the
 # engine's spring, default ~/build/bar/engine), RUNS (default ~/build/bar/swarm-r5/runs),
-# EXTRA_CFG (more settings lines).
+# EXTRA_CFG (more settings lines). The engine starts with BAR_TOUCH_INJECT=1 (/touchinject),
+# with TouchToMouse, TouchConfigCaps and TouchHideCursor on and no archive overlays.
 #
 # Files it expects next to it: zink-engine, the start scripts, phone.cfg (config/phone/springsettings.cfg),
 # tests/TEST.lua, widgets/*.lua (the user widget set: the repo's widgets/*.lua without the
@@ -59,6 +60,7 @@ sed "s/@GAME@/$GAME/" "$HERE/$SCRIPT" > "$DIR/script.txt"
 
 {
 	cat "$HERE/phone.cfg"
+	echo "ArchiveOverlays ="
 	echo "Fullscreen = 0"
 	echo "WindowBorderless = 0"
 	echo "XResolutionWindowed = 2556"
@@ -67,12 +69,16 @@ sed "s/@GAME@/$GAME/" "$HERE/$SCRIPT" > "$DIR/script.txt"
 	echo "WindowPosY = 0"
 	echo "TouchNotchMask = 1"
 	echo "Sound = 0"
+	# the touch v2 engine: fingers to the mouse on BAR's interface, phone config caps, no cursor
+	echo "TouchToMouse = 1"
+	echo "TouchConfigCaps = 1"
+	echo "TouchHideCursor = 1"
 	[ -n "${EXTRA_CFG:-}" ] && printf '%s\n' "$EXTRA_CFG"
 } > "$DIR/springsettings.cfg"
 
 echo "== $NAME: $TEST on $SCRIPT, $GAME, user widgets, engine $ENGINE, limit ${SECS}s"
 START=$(date +%s)
-cd "$DIR" && wrap render-test "$B/scripts/tlimit" "$SECS" \
+cd "$DIR" && BAR_TOUCH_INJECT=1 wrap render-test "$B/scripts/tlimit" "$SECS" \
 	"$HERE/zink-engine" "$ENGINE" --write-dir "$DIR" "$DIR/script.txt" > "$DIR/run.log" 2>&1
 CODE=$?
 TOOK=$(( $(date +%s) - START ))

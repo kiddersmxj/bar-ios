@@ -22,8 +22,8 @@ function widget:GetInfo()
 	}
 end
 
--- The engine's finger injection (touch patch v2): "<cmd> tap fx fy", fx and fy the device
--- 0..1 position from the top left, as Spring.GetTouches reports it.
+-- The engine's finger injection (touch patch v2, needs BAR_TOUCH_INJECT=1): "<cmd> tap fx fy",
+-- fx and fy fractions of the view from the bottom left, as /touchsim.
 local INJECT = "touchinject"
 
 local mobileSafe = VFS.Include(LUAUI_DIRNAME .. "Include/mobile_safe.lua")
@@ -50,10 +50,10 @@ end
 -- a finger tap through the engine at view pixel x, y (y from the bottom, as Lua has it)
 local function tap(x, y)
 	local vsx, vsy = Spring.GetViewGeometry()
-	Spring.SendCommands(string.format("%s tap %.4f %.4f", INJECT, x / vsx, 1 - y / vsy))
+	Spring.SendCommands(string.format("%s tap %.4f %.4f", INJECT, x / vsx, y / vsy))
 end
 
--- the same at a device fraction from the top left (WG.mobileBuild.where gives these)
+-- the same at view fractions from the bottom left (WG.mobileBuild.where gives these)
 local function tapFrac(fx, fy)
 	Spring.SendCommands(string.format("%s tap %.4f %.4f", INJECT, fx, fy))
 end
