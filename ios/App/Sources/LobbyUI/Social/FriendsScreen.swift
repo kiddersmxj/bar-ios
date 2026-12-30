@@ -65,6 +65,13 @@ struct FriendsScreen: View {
                 FriendActions(model: model, user: u) { picked = nil }
             }
         }
+        .onChange(of: onlineCount, initial: true) {
+            // Test hook (the Simulator takes no taps): `-BarTestFriendSheet <name>` opens that
+            // online friend's sheet once they are listed.
+            guard picked == nil, let name = UserDefaults.standard.string(forKey: "BarTestFriendSheet"),
+                  let f = model.online.first(where: { $0.user.name == name }) else { return }
+            picked = f.user
+        }
     }
 }
 

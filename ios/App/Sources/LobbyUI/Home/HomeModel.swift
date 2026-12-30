@@ -172,6 +172,11 @@ final class HomeModel {
     /// Friends who are connected, in a room first, then playing, in the lobby, away.
     var friendsOnline: [Friend] {
         friends.filter { $0.status == .friend && $0.user.online }
+            .map { f in
+                var f = f
+                f.user = f.user.seen(knowsWhereUsersAre: env.service.knowsWhereUsersAre, myRoom: current?.id)
+                return f
+            }
             .sorted { (presenceOrder($0.user), $0.user.name) < (presenceOrder($1.user), $1.user.name) }
     }
     var friendRequests: Int { friends.filter { $0.status == .requestReceived }.count }

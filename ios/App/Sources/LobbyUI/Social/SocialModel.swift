@@ -58,9 +58,16 @@ final class SocialModel {
 
     var requests: [Friend] { friends.filter { $0.status == .requestReceived }.sorted { $0.user.name < $1.user.name } }
     var sent: [Friend] { friends.filter { $0.status == .requestSent }.sorted { $0.user.name < $1.user.name } }
+    /// Online friends as far as the lobby really knows (`User.seen`): on BAR a friend
+    /// outside our room is just online.
     var online: [Friend] {
-        friends.filter { $0.status == .friend && $0.user.online }.sorted { Self.order($0.user) < Self.order($1.user) }
+        friends.filter { $0.status == .friend && $0.user.online }
+            .map { f in var f = f; f.user = seen(f.user); return f }
+            .sorted { Self.order($0.user) < Self.order($1.user) }
     }
+
+    private var knowsWhereUsersAre: Bool { env.service.knowsWhereUsersAre }
+    func seen(_ u: User) -> User { u.seen(knowsWhereUsersAre: knowsWhereUsersAre, myRoom: battle?.id) }
     var offline: [Friend] {
         friends.filter { $0.status == .friend && !$0.user.online }
             .sorted { ($0.user.since ?? .distantPast) > ($1.user.since ?? .distantPast) }
@@ -236,22 +243,12 @@ final class SocialModel {
     }
     func removeFriend(_ id: UserID) async { await run { try await self.env.service.removeFriend(id) } }
 
-    /// What a friend's row offers, by presence (docs/lobby-design.md, Friends).
-    enum FriendAction: Equatable { case join(BattleID), watch(BattleID), invite, none }
-
+    /// What a friend's row and sheet offer: by presence, and only what the lobby supports
+    /// (`FriendAction.offer`; docs/lobby-design.md, Friends; docs/lobby-ui.md).
     func action(for u: User) -> FriendAction {
-        switch u.presence {
-        case .offline: return .none
-        case .playing(let b?): return .watch(b)
-        case .playing(nil): return .none
-        case .inRoom(let b) where b == battle?.id:
-            return .none
-        case .inRoom(let b): return .join(b)
-        case .lobby, .away:
-            if let p = party, p.members.contains(where: { $0.id == u.id }) || p.invited.contains(where: { $0.id == u.id }),
-               battle == nil { return .none }
-            return .invite
-        }
+        let s = env.service
+        return .offer(for: u, myRoom: battle?.id, party: party, knowsWhereUsersAre: s.knowsWhereUsersAre,
+                      hasRoomInvites: s.hasRoomInvites, hasParties: s.hasParties)
     }
 
     func join(_ id: BattleID) async {
@@ -310,6 +307,7 @@ final class SocialModel {
 
     /// The second line of a friend row: "In room Friday 3v3", "Playing on Avalanche, 14 min".
     func presenceLine(_ u: User, now: Date = Date()) -> String {
+        if u.whereUnknown(knowsWhereUsersAre: knowsWhereUsersAre, myRoom: battle?.id) { return "Online" }
         switch u.presence {
         case .offline: return Self.ago(u.since, now: now)
         case .lobby: return "In the lobby"
