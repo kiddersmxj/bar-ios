@@ -28,6 +28,8 @@ local INJECT = "touchinject"
 
 local mobileSafe = VFS.Include(LUAUI_DIRNAME .. "Include/mobile_safe.lua")
 local results = { pass = 0, fail = 0 }
+local STARTS = { { 0.5, 0.5 }, { 0.35, 0.35 }, { 0.65, 0.65 }, { 0.35, 0.65 }, { 0.65, 0.35 } }
+local tries = 0
 local t, step = 0, 0
 local sx, sy, sz
 local com
@@ -94,11 +96,29 @@ function widget:Update(dt)
 		check("no game widget emulates input (no Touch overlay)", rawget(debug, "emulateMousePress") == nil)
 		check("Mobile Orders on the direct path", WG.mobileQueue and WG.mobileQueue.direct and WG.mobileQueue.direct() == true)
 		check("Mobile Build on the direct path", WG.mobileBuild and WG.mobileBuild.direct and WG.mobileBuild.direct() == true)
+		step, t = 100, 99
+	elseif step == 100 and t > 4 then
+		-- a start position, retried until the host takes one, as mobile_pregame_test does
+		tries = tries + 1
+		local f = STARTS[tries]
+		if not f then
+			check("start position accepted", false)
+			step, t = 1, 99
+			return
+		end
 		local x0, z0, x1, z1 = Spring.GetAllyTeamStartBox(Spring.GetMyAllyTeamID())
-		sx, sz = (x0 + x1) / 2, (z0 + z1) / 2
+		sx, sz = x0 + (x1 - x0) * f[1], z0 + (z1 - z0) * f[2]
 		sy = Spring.GetGroundHeight(sx, sz)
 		Spring.RequestStartPosition(sx, sy, sz, false)
-		step, t = 1, 0
+		step, t = 101, 0
+	elseif step == 101 and t > 3 then
+		local x, _, z = Spring.GetTeamStartPosition(myTeam)
+		if not x or (x == 0 and z == 0) or x < 0 then
+			step, t = 100, 99
+			return
+		end
+		check("start position accepted", true, string.format("%.0f, %.0f after %d tries", x, z, tries))
+		step, t = 1, 99
 	elseif step == 1 and t > 3 then
 		shot("pregame")
 		-- BAR's Ready button: gui_pregameui.lua centres it at 0.8, 0.76 of the view
@@ -124,9 +144,8 @@ function widget:Update(dt)
 		com = Spring.GetTeamUnits(myTeam)[1]
 		Spring.SelectUnitArray({ com })
 		camBefore = { Spring.GetCameraPosition() }
-		local cx = px + mw * 0.85
-		local cy = (vsy - py - mh) + mh * 0.15 -- the bottom of the map, near the bottom right
-		tap(cx, cy)
+		-- GetMiniMapGeometry's y is from the bottom of the view, as Lua's mouse y
+		tap(px + mw * 0.85, py + mh * 0.15) -- near the map's bottom right corner
 		step, t = 4, 0
 	elseif step == 4 and t > 2 then
 		local cam = { Spring.GetCameraPosition() }
@@ -161,7 +180,10 @@ function widget:Update(dt)
 		shot("ordered")
 		-- arm a solar from the build grid with a finger
 		local name = (UnitDefs[Spring.GetUnitDefID(com)].name:find("^cor") and "cor" or "arm") .. "solar"
-		local fx, fy = WG.mobileBuild and WG.mobileBuild.where("cell", name)
+		local fx, fy
+		if WG.mobileBuild then
+			fx, fy = WG.mobileBuild.where("cell", name)
+		end
 		check("solar cell on the build grid", fx ~= nil, name)
 		if fx then
 			tapFrac(fx, fy)
@@ -173,7 +195,7 @@ function widget:Update(dt)
 		-- a finger on the minimap with a building armed must not place it there
 		local before = buildOrders(com)
 		local px, py, mw, mh = Spring.GetMiniMapGeometry()
-		tap(px + mw * 0.5, vsy - py - mh * 0.5)
+		tap(px + mw * 0.5, py + mh * 0.5)
 		step, t, camBefore = 9, 0, before
 	elseif step == 9 and t > 1.5 then
 		check("a finger on the minimap with a building armed places nothing", buildOrders(com) == camBefore,
