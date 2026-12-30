@@ -346,12 +346,12 @@ final class RoomModel {
 
     func toggleReady() async {
         guard let s = mine?.status, s.isPlayer else { return }
-        guard (mapState == .ready && content == .ready) || s.ready else { return }
         if !s.ready, let why = touchBlock {
-            // Not playable by touch: Ready stays off, with the reason.
+            // Not playable by touch: Ready stays off, with the reason, download or not.
             await run { throw LobbyError.refused(why.reason) }
             return
         }
+        guard (mapState == .ready && content == .ready) || s.ready else { return }
         UIImpactFeedbackGenerator(style: s.ready ? .light : .heavy).impactOccurred()
         await setReady(!s.ready)
     }
