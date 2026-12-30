@@ -193,6 +193,7 @@ function widget:Update(dt)
 		local px, py = WG.mobileBuild.fingerFor(x + 160, z - 120)
 		shot("ghost")
 		tap(px, py)
+		Spring.SendCommands("cheat 1") -- for the enemy below; the host takes a moment
 		step, t = 12, 0
 	elseif step == 12 and t > 1.5 then
 		check("two finger taps place the solar (a -defID order)", buildOrders(com) > camBefore,
@@ -201,9 +202,7 @@ function widget:Update(dt)
 		-- an enemy next to the commander: a tap on it attacks
 		local x, y, z = Spring.GetUnitPosition(com)
 		local enemyTeam = 1
-		Spring.SendCommands("cheat 1")
 		Spring.SendCommands(string.format("give 1 corak %d @%d,%d,%d", enemyTeam, x - 200, y, z + 100))
-		Spring.SendCommands("cheat 0")
 		Spring.SelectUnitArray({ com })
 		Spring.GiveOrderToUnit(com, CMD.STOP, {}, 0)
 		step, t = 13, 0
@@ -215,6 +214,7 @@ function widget:Update(dt)
 				foe = u
 			end
 		end
+		Spring.SendCommands("cheat 0")
 		check("an enemy to tap", foe ~= nil)
 		if foe then
 			local ux, uy, uz = Spring.GetUnitPosition(foe)
