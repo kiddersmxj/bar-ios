@@ -36,7 +36,10 @@ enum TouchWidgets {
 
     /// Before each game: the widgets in or out of the write dir, and the overlay setting.
     static func prepare(_ path: TouchPath, settings: URL) throws {
-        try SettingsMerge.set([("ArchiveOverlays", overlays(path))], in: settings)
+        // and the touch engine's settings for the path: touch to mouse and config caps
+        // on for user widgets, off for the overlay (BarContent TouchEngineConfig)
+        try SettingsMerge.set([("ArchiveOverlays", overlays(path))]
+            + TouchEngineConfig.settings(userWidgets: path == .userWidgets), in: settings)
         switch path {
         case .overlay:
             let n = remove()
