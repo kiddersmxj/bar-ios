@@ -337,6 +337,8 @@ public actor LocalLobby: LobbyService {
     }
 
     public nonisolated var hasParties: Bool { true }
+    public nonisolated var hasRoomInvites: Bool { true }
+    public nonisolated var knowsWhereUsersAre: Bool { true }
 
     private func start(force: Bool) async throws {
         let me = try signedIn()

@@ -67,6 +67,58 @@ public struct User: Codable, Sendable, Hashable, Identifiable {
         if let battleID { return .inRoom(battleID) }
         return away ? .away : .lobby
     }
+
+    /// True when the lobby cannot say where this online user is: the server does not send
+    /// other rooms' members and statuses (BAR to an honest client, docs/cross-play.md,
+    /// Where a friend is) and they are not in `myRoom`, the room we are in.
+    public func whereUnknown(knowsWhereUsersAre: Bool, myRoom: BattleID?) -> Bool {
+        guard online, !knowsWhereUsersAre else { return false }
+        return battleID == nil || battleID != myRoom
+    }
+
+    /// This user as far as the lobby really knows: where it cannot say, room, in-game and
+    /// away are dropped (they may be stale from when the user was in our room), leaving
+    /// just online.
+    public func seen(knowsWhereUsersAre: Bool, myRoom: BattleID?) -> User {
+        guard whereUnknown(knowsWhereUsersAre: knowsWhereUsersAre, myRoom: myRoom) else { return self }
+        var u = self
+        u.battleID = nil; u.inGame = false; u.away = false
+        return u
+    }
+}
+
+/// What a friend's row and sheet offer: only what the lobby knows and can do.
+public enum FriendAction: Equatable, Sendable {
+    case join(BattleID), watch(BattleID), invite, none
+
+    /// Join an open room or watch a running game when the lobby knows where the friend
+    /// is; otherwise invite them to our room (needs `hasRoomInvites`) or, out of a room,
+    /// to the party (needs `hasParties`), unless they are already in it or asked.
+    public static func offer(for u: User, myRoom: BattleID?, party: Party?, knowsWhereUsersAre: Bool,
+                             hasRoomInvites: Bool, hasParties: Bool) -> FriendAction {
+        if u.whereUnknown(knowsWhereUsersAre: knowsWhereUsersAre, myRoom: myRoom) {
+            return inviteOffer(u, myRoom: myRoom, party: party, hasRoomInvites: hasRoomInvites, hasParties: hasParties)
+        }
+        switch u.presence {
+        case .offline: return .none
+        case .playing(let b?): return .watch(b)
+        case .playing(nil): return .none
+        case .inRoom(let b) where b == myRoom: return .none
+        case .inRoom(let b): return .join(b)
+        case .lobby, .away:
+            return inviteOffer(u, myRoom: myRoom, party: party, hasRoomInvites: hasRoomInvites, hasParties: hasParties)
+        }
+    }
+
+    private static func inviteOffer(_ u: User, myRoom: BattleID?, party: Party?, hasRoomInvites: Bool,
+                                    hasParties: Bool) -> FriendAction {
+        if myRoom != nil { return hasRoomInvites ? .invite : .none }
+        guard hasParties else { return .none }
+        if let p = party, p.members.contains(where: { $0.id == u.id }) || p.invited.contains(where: { $0.id == u.id }) {
+            return .none
+        }
+        return .invite
+    }
 }
 
 /// A user's or bot's state in a battle (Spring protocol: MYBATTLESTATUS / CLIENTBATTLESTATUS).
@@ -451,8 +503,13 @@ public protocol LobbyService: AnyObject, Sendable {
     func removeFriend(_ id: UserID) async throws
 
     // Parties and invites
-    /// False where the server has no parties (our own lobby): screens hide party actions.
+    /// False where the server has no parties (our own lobby, BAR's): screens hide party actions.
     var hasParties: Bool { get }
+    /// False where the server has no room invites (BAR's): screens hide Invite in a room.
+    var hasRoomInvites: Bool { get }
+    /// False where the server does not say which room other users are in or whether they
+    /// are playing (BAR to an honest client): screens show such friends as just online.
+    var knowsWhereUsersAre: Bool { get }
     func createParty() async throws -> Party
     func leaveParty() async throws
     func invite(_ user: UserID, to target: Invite.Target) async throws

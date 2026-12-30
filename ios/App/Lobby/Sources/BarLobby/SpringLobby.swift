@@ -1022,6 +1022,11 @@ public actor SpringLobby: LobbyService {
     // MARK: Parties and invites
 
     public nonisolated var hasParties: Bool { false }
+    /// The room bot's `invite` on our server; BAR's rooms have none.
+    public nonisolated var hasRoomInvites: Bool { options.server != .bar }
+    /// BAR gives our honest client name `:full` data: no other room's members or statuses
+    /// (docs/cross-play.md, Where a friend is). Our own lobby sends everything.
+    public nonisolated var knowsWhereUsersAre: Bool { options.server != .bar }
 
     public func createParty() async throws -> Party {
         throw LobbyError.refused("This lobby has no parties")
