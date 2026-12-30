@@ -771,6 +771,19 @@ local function dismissHint()
 	end
 end
 
+local nextLayout = 0 -- when Update lays the panels out again
+
+-- a press or finger on the map: the hint goes and the group panel closes
+local function mapPress()
+	if hint then
+		dismissHint()
+	end
+	if editor then
+		editor = nil
+		nextLayout = 0
+	end
+end
+
 local function updateHint()
 	if Spring.GetConfigInt("TouchHints", 1) ~= 1 or not active() then
 		hint = nil
@@ -1067,6 +1080,8 @@ function widget:Initialize()
 		return (c.x0 + c.x1) / 2 / vsx, (c.y0 + c.y1) / 2 / vsy
 	end
 	WG.mobileGroups = {
+		-- a finger on the map that reaches no mouse press (Touch Input's direct path)
+		mapPress = mapPress,
 		beginDrag = beginDrag,
 		moveDrag = moveDrag,
 		endDrag = endDrag,
@@ -1135,7 +1150,6 @@ function widget:Shutdown()
 	WG.mobileGroups = nil
 end
 
-local nextLayout = 0
 local lastMode
 function widget:Update()
 	local t = now()
@@ -1162,9 +1176,8 @@ function widget:MousePress(x, y, button)
 		return true
 	end
 	-- a tap on the map closes the group panel
-	if editor and not p then
-		editor = nil
-		nextLayout = 0
+	if not p then
+		mapPress()
 	end
 	return false
 end

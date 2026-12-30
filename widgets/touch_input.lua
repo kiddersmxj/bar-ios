@@ -597,6 +597,11 @@ local function classify(x, y)
 			and not (hud.onPlayerList and hud.onPlayerList(x, y)) then
 			hud.setPlayers(false)
 		end
+		-- and closes the group panel and its hint, as a map press does in Mobile Groups
+		local groups = WG.mobileGroups
+		if groups and groups.mapPress then
+			groups.mapPress()
+		end
 	end
 	return (direct and DIRECT_PROFILES[mode]) or PROFILES[mode]
 end

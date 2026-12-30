@@ -977,15 +977,19 @@ do -- a finger on the map folds the open player list (no mouse press reaches Mob
 		setPlayers = function(on) open = on; folds = folds + 1 end,
 		onPlayerList = function(x, y) return x > 900 end,
 	}
+	local groupPresses = 0
+	w.WG.mobileGroups = { mapPress = function() groupPresses = groupPresses + 1 end }
 	play(w, tap(950, 300))
 	check("a finger on the player list keeps it open", open, true)
 	play(w, tap(600, 100))
 	check("a finger on the map folds the player list", open, false)
 	play(w, tap(600, 100))
 	check("folded once, not again while folded", folds, 1)
+	check("each map finger tells Mobile Groups (its panel closes)", groupPresses, 3)
 	open = true
 	play(w, tap(20, 20))
 	check("a finger on BAR's interface leaves it to the engine", open, true)
+	check("and does not tell Mobile Groups", groupPresses, 3)
 end
 
 do -- a finger the engine gave to the mouse (BAR's interface) is left alone
