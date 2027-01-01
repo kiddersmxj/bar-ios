@@ -2,6 +2,9 @@
 # the repo root (local.conf.example); with BAR_MAC set, the sources are copied to that
 # Mac over ssh and built there, otherwise they build on this Mac in place.
 #   make build                        build for the simulator
+#   make device                       build for an iPhone, signed for BAR_TEAM_ID, and
+#                                     install on BAR_TEST_DEVICE when set
+#                                     (UNSIGNED=1: compile and link only; DRY_RUN=1)
 #   make sim                          install on the simulator
 #   make seed                         copy the Mac's content test dir into the app
 #   make run ARGS="-BarName tester"   launch in the simulator
@@ -16,12 +19,13 @@ REMOTE = $(BROOT)/ios/app-src
 # $(call on,CMD): CMD on the build Mac. $(call app,SCRIPT ARGS): an app script from
 # the copy there, or from this checkout. $(at): the rsync prefix for the build Mac.
 on = $(if $(MAC),ssh $(MAC) '$(1)',$(1))
-# APP_OUT and SIM_DEVICE pass through (a build and a Simulator of one's own).
-pass = $(if $(APP_OUT),APP_OUT=$(APP_OUT) )$(if $(SIM_DEVICE),SIM_DEVICE=$(SIM_DEVICE) )
+# APP_OUT and SIM_DEVICE pass through (a build and a Simulator of one's own), and
+# UNSIGNED and DRY_RUN for make device.
+pass = $(if $(APP_OUT),APP_OUT=$(APP_OUT) )$(if $(SIM_DEVICE),SIM_DEVICE=$(SIM_DEVICE) )$(if $(UNSIGNED),UNSIGNED=$(UNSIGNED) )$(if $(DRY_RUN),DRY_RUN=$(DRY_RUN) )
 app = $(if $(MAC),ssh $(MAC) '$(pass)$(REMOTE)/ios/App/scripts/$(1)',$(pass)scripts/$(1))
 at = $(if $(MAC),$(MAC):)
 
-.PHONY: push build sim seed run perf
+.PHONY: push build device sim seed run perf
 push:
 	@# The commit the build comes from; an export without .git keeps the one written into it.
 	@c=$$(git -C $(ROOT) describe --always --dirty 2>/dev/null) && echo "$$c" > .source-commit || [ -s .source-commit ] || echo unknown > .source-commit
@@ -42,6 +46,9 @@ endif
 
 build: push
 	$(call app,build.sh sim)
+
+device: push
+	$(call app,build.sh device)
 
 sim:
 	$(call app,sim.sh install)

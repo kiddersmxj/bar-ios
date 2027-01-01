@@ -2,11 +2,18 @@
 # Build the app on this Mac from the checkout this script is in (the Makefile runs it
 # here, or on BAR_MAC from a copy of ios/App, ios/BarContent and config/phone).
 # Settings from local.conf (conf.sh).
-#   [ENGINE=gfx|headless] [ETAG=-name] build.sh [sim]
+#   [ENGINE=gfx|headless] [ETAG=-name] [UNSIGNED=1] [DRY_RUN=1] build.sh [sim|device]
 # ENGINE=gfx (the default) links the graphical engine with Mesa and MoltenVK;
 # headless links spring-headless (spectating and sync tests, nothing drawn).
 # ETAG=-name links the graphical engine from a tree of one's own (engine.sh).
-# Builds for the iOS Simulator only, signed ad hoc.
+# sim (the default) builds for the iOS Simulator, signed ad hoc.
+# device builds for an iPhone with Xcode's automatic signing for BAR_TEAM_ID, then
+# installs on BAR_TEST_DEVICE when that is set. It needs the iPhone engine build and
+# an Apple account of that team signed in to Xcode on this Mac. Automatic signing
+# registers the bundle id and turns on the capabilities the entitlements ask for (the
+# increased memory limit and extended virtual addressing), which the game needs.
+# UNSIGNED=1 builds for the iPhone without signing (a compile and link check) and
+# installs nothing. DRY_RUN=1 prints the xcodebuild command and stops.
 set -eu
 CONFIG=Release   # the one variant (project.yml)
 PLAT=${1:-sim}
@@ -19,18 +26,43 @@ SRC=${APP_SRC:+$APP_SRC/ios/App}
 SRC=${SRC:-$(dirname "$HERE")}
 OUT=${APP_OUT:-$IOS/app-build}
 ENGINE=${ENGINE:-gfx}
-case $PLAT in sim) SDK=iphonesimulator DEST='generic/platform=iOS Simulator' ;;
-              *) echo "only sim" >&2; exit 2 ;; esac
-
-# Engine objects, link arguments and the generated xcconfig.
-BAR_SIM_ONLY=1 ENGINE=$ENGINE ETAG=${ETAG:-} "$HERE/engine-config.sh" "$SRC"
-# BAR's lobby art, fetched from BAR's archives when missing (it is never committed).
-"$HERE/lobby-art.sh"
+case $PLAT in
+  sim) SDK=iphonesimulator DEST='generic/platform=iOS Simulator' SIM_ONLY=1
+       SIGN=(CODE_SIGNING_ALLOWED=YES) ;;
+  device) SDK=iphoneos DEST='generic/platform=iOS' SIM_ONLY=
+       if [ "${UNSIGNED:-}" = 1 ]; then
+         SIGN=(CODE_SIGNING_ALLOWED=NO)
+       else
+         [ -n "${BAR_TEAM_ID:-}" ] || {
+           echo "build.sh device: BAR_TEAM_ID is empty. Set it in local.conf to the Apple team that signs the app (Xcode, Settings, Accounts), or use UNSIGNED=1 for a build that is not signed." >&2
+           exit 2; }
+         SIGN=(-allowProvisioningUpdates CODE_SIGN_STYLE=Automatic DEVELOPMENT_TEAM="$BAR_TEAM_ID"
+               CODE_SIGN_IDENTITY="Apple Development" CODE_SIGNING_ALLOWED=YES)
+       fi ;;
+  *) echo "usage: build.sh [sim|device]" >&2; exit 2 ;;
+esac
+LOG=$OUT-$CONFIG-$PLAT.log
 
 # Build stamp: the time and the source commit (.source-commit, written by `make push`),
 # in the Info.plist as BarBuildStamp and CFBundleVersion (CURRENT_PROJECT_VERSION). The app logs it at launch.
 NUM=$(date +%Y%m%d.%H%M%S)
 STAMP="$NUM $(cat "$SRC/.source-commit" 2>/dev/null || echo nocommit) $ENGINE"
+BUILD=(xcodebuild -project Bar.xcodeproj -scheme Bar -configuration "$CONFIG"
+  -sdk $SDK -destination "$DEST" -derivedDataPath "$OUT"
+  CURRENT_PROJECT_VERSION="$NUM" BAR_BUILD_STAMP="$STAMP" "${SIGN[@]}" build)
+if [ "${DRY_RUN:-}" = 1 ]; then
+  echo "[app] would run in $SRC:"; printf ' %q' "${BUILD[@]}"; echo
+  exit 0
+fi
+
+# Engine objects, link arguments and the generated xcconfig.
+BAR_SIM_ONLY=$SIM_ONLY ENGINE=$ENGINE ETAG=${ETAG:-} "$HERE/engine-config.sh" "$SRC"
+if [ $PLAT = device ] && ! grep -q 'BAR_ENGINE_LDFLAGS\[sdk=iphoneos' "$SRC/Config/Engine.generated.xcconfig"; then
+  echo "build.sh device: no iPhone engine build in $IOS (engine.sh and engine-lib.sh for the iPhone)" >&2
+  exit 1
+fi
+# BAR's lobby art, fetched from BAR's archives when missing (it is never committed).
+"$HERE/lobby-art.sh"
 echo "[app] build $STAMP"
 
 # Bundle id, team and servers from local.conf, for the Xcode build and the Info.plist.
@@ -40,10 +72,13 @@ echo "[app] settings from ${BAR_CONF_FILE:-no local.conf}, bundle $BAR_BUNDLE_ID
 cd "$SRC"
 xcodegen generate --quiet --spec project.yml
 bar_entitlements Resources/Bar.entitlements
-bar_wrap app-build xcodebuild -project Bar.xcodeproj -scheme Bar -configuration "$CONFIG" \
-  -sdk $SDK -destination "$DEST" -derivedDataPath "$OUT" \
-  CURRENT_PROJECT_VERSION="$NUM" BAR_BUILD_STAMP="$STAMP" \
-  CODE_SIGNING_ALLOWED=YES build > "$OUT-$CONFIG-$PLAT.log" 2>&1 \
-  || { grep -E "error:|ld: |Undefined symbols" -A3 "$OUT-$CONFIG-$PLAT.log" | head -80; echo "[app] build failed, log $OUT-$CONFIG-$PLAT.log"; exit 1; }
+bar_wrap app-build "${BUILD[@]}" > "$LOG" 2>&1 \
+  || { grep -E "error:|ld: |Undefined symbols" -A3 "$LOG" | head -80; echo "[app] build failed, log $LOG"; exit 1; }
 APP=$OUT/Build/Products/$CONFIG-$SDK/Bar.app
 echo "[app] $APP ($(du -sh "$APP" | cut -f1))"
+
+# A signed iPhone build goes on the test phone when one is named.
+if [ $PLAT = device ] && [ "${UNSIGNED:-}" != 1 ] && [ -n "${BAR_TEST_DEVICE:-}" ]; then
+  echo "[app] installing on $BAR_TEST_DEVICE"
+  xcrun devicectl device install app --device "$BAR_TEST_DEVICE" "$APP"
+fi

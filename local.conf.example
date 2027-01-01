@@ -13,7 +13,7 @@ BAR_BUNDLE_ID=
 # App icon of your own, a 1024 x 1024 PNG (default the committed icon); a relative
 # path is from this file's directory
 BAR_APP_ICON=
-# Apple team id that signs phone builds; empty leaves signing to Xcode
+# Apple team id that signs iPhone builds (make device); empty: make device refuses
 BAR_TEAM_ID=
 # Lobby server the app offers besides BAR's (default none: BAR's official lobby only)
 BAR_LOBBY_HOST=
@@ -31,5 +31,5 @@ BAR_DEPLOY_HOST=
 BAR_DEPLOY_DATA=
 # Command the deploy host runs its heavy steps under, e.g. a capped slot (default none)
 BAR_DEPLOY_SLOT=
-# Device UDID for device tests (default none)
+# Device UDID that make device installs on and device tests use (default none)
 BAR_TEST_DEVICE=

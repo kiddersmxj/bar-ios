@@ -3,8 +3,8 @@
 #   [ENGINE=gfx|headless] [ETAG=-name] engine-config.sh APP_DIR
 # Remakes the engine objects and link arguments (engine-lib.sh) when the engine
 # build is newer, then writes APP_DIR/Config/Engine.generated.xcconfig, which
-# Base.xcconfig includes. build.sh (Simulator) and the release build step (for
-# iPhone builds) both call it. The engine trees stay in $BAR_BUILD_ROOT/ios.
+# Base.xcconfig includes. build.sh calls it, for the Simulator and for the iPhone.
+# The engine trees stay in $BAR_BUILD_ROOT/ios.
 set -eu
 SRC=${1:?usage: engine-config.sh APP_DIR}
 HERE=$(cd "$(dirname "$0")" && pwd)
