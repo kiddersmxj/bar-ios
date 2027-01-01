@@ -10,6 +10,8 @@ Thanks for looking. This is a small unofficial port, so keep changes focused.
 - Update the doc that describes what you changed, in the same pull request.
 - Do not commit BAR's art, game files or maps, or anything from your own setup (account
   ids, host names, device ids). Local values go in `local.conf`.
+- Optional checks: `git config core.hooksPath scripts/hooks` runs the commit hooks,
+  which refuse staged lines and messages matching a local deny list if present.
 - Contributions are under GPL-2.0-or-later, the licence of the repo.
 
 Bugs in this port belong here, not with BAR or Recoil. If you find a bug that also

@@ -1,0 +1,46 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# pre-commit: refuse a commit whose added lines, file names or branch name match a
+# pattern in private/denylist.txt. No denylist, no check, so a clone without one
+# commits as normal. Enable with: git config core.hooksPath scripts/hooks
+#
+# denylist format: one grep -E pattern per line; lines after "# case-insensitive"
+# match with -i, lines after "# case-sensitive" without; other # lines are comments.
+
+top=$(git rev-parse --show-toplevel) || exit 0
+list="$top/private/denylist.txt"
+[ -f "$list" ] || exit 0
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/denycheck.XXXXXX") || exit 1
+trap 'rm -rf "$tmp"' EXIT INT TERM
+
+# The text to check, one "where: text" line each.
+git symbolic-ref --short -q HEAD | sed 's/^/branch: /' > "$tmp/text"
+git diff --cached --no-color --no-ext-diff -U0 --diff-filter=ACMR |
+  awk '
+    /^\+\+\+ / { f = substr($0, 5); sub(/^b\//, "", f); print f ": (file name)"; next }
+    /^\+/      { print f ": " substr($0, 2) }
+  ' >> "$tmp/text"
+
+found=0
+mode=i
+while IFS= read -r pat || [ -n "$pat" ]; do
+  case $pat in
+    '# case-insensitive'*) mode=i; continue ;;
+    '# case-sensitive'*) mode=s; continue ;;
+    '#'*|'') continue ;;
+  esac
+  if [ "$mode" = i ]; then flags=-iE; else flags=-E; fi
+  if grep $flags -e "$pat" "$tmp/text" > "$tmp/hit" 2>/dev/null; then
+    found=1
+    while IFS= read -r line; do
+      printf 'denylist: %s\n  term: %s\n' "$line" "$pat" >&2
+    done < "$tmp/hit"
+  fi
+done < "$list"
+
+if [ "$found" = 1 ]; then
+  echo "pre-commit: private terms in the staged change (private/denylist.txt). Commit refused." >&2
+  exit 1
+fi
+exit 0

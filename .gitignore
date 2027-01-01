@@ -45,3 +45,6 @@ private/
 .vscode/
 .idea/
 ios/App/.source-commit
+
+# Local files: agent notes, private docs, local settings
+CLAUDE.md
