@@ -117,9 +117,11 @@ public final class ContentSync: Sendable {
         let tracker = ProgressTracker(SyncProgress(), callback: progress)
         tracker.update(force: true) { $0.phase = .manifest }
         let (manifest, cached) = try await fetchManifest()
+        let removedOverlays = ContentSync.removeTouchOverlays(in: cfg.contentDirectory)
 
         let book = StateBook(url: stateFile, state: SyncState.load(from: stateFile))
         var report = SyncReport(manifestID: manifest.id, upToDate: false, manifestFromCache: cached)
+        report.deletedFiles = removedOverlays.count
         report.totalFiles = manifest.files.count
         report.totalBytes = manifest.files.reduce(0) { $0 + $1.size }
 
@@ -232,9 +234,30 @@ public final class ContentSync: Sendable {
         return (todo.count, missing)
     }
 
+    /// Deletes the Touch overlays in `directory`'s `games/` (Manifest.isTouchOverlay): the
+    /// app's bundled one is used, and the engine would take a build-specific one from a
+    /// content server over it. Returns the file names removed.
+    @discardableResult
+    public static func removeTouchOverlays(in directory: URL) -> [String] {
+        let games = directory.appendingPathComponent("games", isDirectory: true)
+        let fm = FileManager.default
+        guard let names = try? fm.contentsOfDirectory(atPath: games.path) else { return [] }
+        var removed: [String] = []
+        for n in names.sorted() where Manifest.isTouchOverlay(path: "games/" + n) {
+            if (try? fm.removeItem(at: games.appendingPathComponent(n))) != nil { removed.append(n) }
+        }
+        return removed
+    }
+
     // MARK: Manifest
 
+    /// The manifest less its Touch overlays, which are never fetched.
     private func fetchManifest() async throws -> (Manifest, Bool) {
+        let (m, cached) = try await fetchRawManifest()
+        return (m.withoutTouchOverlays(), cached)
+    }
+
+    private func fetchRawManifest() async throws -> (Manifest, Bool) {
         var req = URLRequest(url: configuration.manifestURL)
         let cached = (try? Data(contentsOf: manifestCache)).flatMap { try? Manifest.decode($0) }
         if let cached { req.setValue("\"\(cached.id)\"", forHTTPHeaderField: "If-None-Match") }

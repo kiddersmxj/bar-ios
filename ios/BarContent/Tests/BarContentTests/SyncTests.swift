@@ -242,6 +242,29 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(FakeServer.with { $0.requests.filter { $0.path == "pool/01/two.gz" }.count }, 3)
     }
 
+    func testTouchOverlaysAreNeverFetchedAndRemoved() async throws {
+        FakeServer.with { c in
+            c.files["games/bar-test-1-abc-touch.sdz"] = Data("exact touch".utf8)
+            c.files["games/bar-touch.sdz"] = Data("any touch".utf8)
+            c.files["games/bar-test-1-abc-astc.sdz"] = Data("astc".utf8)
+        }
+        // One left on disk by an older app, after a sync that recorded it.
+        _ = try await makeSync().sync()
+        try Data("old".utf8).write(to: dir.appendingPathComponent("games/bar-test-1-abc-touch.sdz"))
+        let r = try await makeSync().sync()
+        XCTAssertTrue(r.upToDate)
+        XCTAssertEqual(r.deletedFiles, 1)
+        let paths = Set(FakeServer.with { $0.requests.map(\.path) })
+        XCTAssertFalse(paths.contains("games/bar-touch.sdz"))
+        XCTAssertFalse(paths.contains("games/bar-test-1-abc-touch.sdz"))
+        XCTAssertEqual(content("games/bar-test-1-abc-astc.sdz"), Data("astc".utf8))
+        XCTAssertNil(content("games/bar-test-1-abc-touch.sdz"))
+        XCTAssertNil(content("games/bar-touch.sdz"))
+        XCTAssertTrue(Manifest.isTouchOverlay(path: "games/BAR-X-Touch.sdz"))
+        XCTAssertFalse(Manifest.isTouchOverlay(path: "maps/x-touch.sdz"))
+        XCTAssertFalse(Manifest.isTouchOverlay(path: "games/bar-astc.sdz"))
+    }
+
     func testCancelLeavesStateIncomplete() async throws {
         FakeServer.with { $0.failFirst["maps/small map.sd7"] = 100 }
         let sync = makeSync()

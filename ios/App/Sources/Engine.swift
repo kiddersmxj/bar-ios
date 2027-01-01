@@ -1,3 +1,4 @@
+import BarContent
 import Foundation
 import QuartzCore
 import UIKit
@@ -151,9 +152,13 @@ struct EngineLaunch {
             ("TouchSafeInsetBottom", String(format: "%.0f", insets.bottom)),
         ], in: settings)
         AppLog.write("safe area \(insets.left) \(insets.right) \(insets.top) \(insets.bottom) pt")
+        // A content server's Touch overlays are never mounted: the engine would take a
+        // build-specific one over the app's (the launch sync removes them too; BarContent
+        // ContentSync.removeTouchOverlays).
+        let dropped = ContentSync.removeTouchOverlays(in: AppPaths.contentDir)
+        if !dropped.isEmpty { AppLog.write("touch: removed the content server's \(dropped.joined(separator: ", "))") }
         // The bundle's engine data (base content and the Touch overlay) first, then the
-        // content dir: for two archive files of the same name the first data dir wins, so
-        // the bundled bar-touch.sdz beats a content server's (TouchWidgets.swift). The write
+        // content dir. The write
         // dir is passed on the command line and is not inside either. SPRING_ISOLATED must
         // stay unset (the engine reads it as a path).
         setenv("SPRING_DATADIR", AppPaths.engineResources.path + ":" + AppPaths.contentDir.path, 1)

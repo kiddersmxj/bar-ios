@@ -76,6 +76,20 @@ public struct Manifest: Codable, Sendable, Equatable {
         s.utf8.count == 64 && s.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
     }
 
+    /// A Touch overlay (`games/<name>-touch.sdz`, archive name `... Touch`). The app ships
+    /// its own, so a content server's are never downloaded or mounted (docs/content.md).
+    public static func isTouchOverlay(path: String) -> Bool {
+        let parts = path.split(separator: "/")
+        return parts.count == 2 && parts[0] == "games" && parts[1].lowercased().hasSuffix("-touch.sdz")
+    }
+
+    /// The manifest without its Touch overlays.
+    public func withoutTouchOverlays() -> Manifest {
+        var m = self
+        m.files = files.filter { !Manifest.isTouchOverlay(path: $0.path) }
+        return m
+    }
+
     /// First path component of every file: the only directories the syncer scans or
     /// deletes in.
     public var topLevels: Set<String> {

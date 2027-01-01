@@ -113,7 +113,10 @@ The touch widgets ship inside the app: the build puts the `Beyond All Reason Tou
 overlay at `engine/games/bar-touch.sdz` in the bundle, which the engine reads as a data
 dir. Before a game the app sets `ArchiveOverlays` for the chosen touch path and, for the
 user widget path, copies the widget files out of that overlay into the write dir's
-`LuaUI/` ([touch.md](touch.md)).
+`LuaUI/` ([touch.md](touch.md)). An own content server's Touch overlays
+(`games/*-touch.sdz`) are ignored: the sync never downloads them and the app deletes any
+on disk before each game, so the engine always mounts the bundled one. Its ASTC overlays
+are used as before.
 
 ### Settings, start scripts and logs
 
