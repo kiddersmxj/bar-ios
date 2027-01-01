@@ -20,6 +20,15 @@ above:
 - patches/mesa/, ios/mesa/: patches and build glue for Mesa (MIT and per-file
   licences). Mesa, MoltenVK (Apache-2.0) and SDL (zlib) are not in this
   repository.
+- ios/BarContent/Sources/CAstc/vendor/astcenc/: Arm's ASTC encoder 5.7.1,
+  Apache License 2.0 (LICENSE.txt there), Arm Limited. Apache-2.0 code can be
+  combined with GPL version 3 but not version 2, so an app built with it is
+  under the GPL version 3 option of the line above.
+- ios/BarContent/Sources/CAstc/vendor/bcdec/: bcdec by Sergii Kudlai, MIT
+  or public domain (LICENSE there).
+- ios/BarContent/Sources/CAstc/vendor/lzma/: the 7z decoder of Igor Pavlov's
+  LZMA SDK 24.09, public domain; bar_prefix.h and one line in Precomp.h are
+  ours.
 - lobby/uberserver.patch: a patch against uberserver, under its own licence.
 - game/overrides/: modified copies of Beyond All Reason widgets, GPL v2 or
   later (one, gui_replaybuttons.lua, says "click button magic"), by their

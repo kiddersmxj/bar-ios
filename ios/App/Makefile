@@ -16,7 +16,8 @@ push:
 	@c=$$(git -C $(ROOT) describe --always --dirty 2>/dev/null) && echo "$$c" > .source-commit || [ -s .source-commit ] || echo unknown > .source-commit
 	ssh $(MAC) 'mkdir -p $(REMOTE)/ios $(REMOTE)/config'
 	rsync -a --delete --exclude Bar.xcodeproj --exclude Config/Engine.generated.xcconfig --exclude signing.env ./ $(MAC):$(REMOTE)/ios/App/
-	rsync -a --delete --exclude .build $(ROOT)/ios/BarContent/ $(MAC):$(REMOTE)/ios/BarContent/
+	@# --copy-unsafe-links: CAstc links ddsastc.cpp from content/astc.
+	rsync -a --delete --copy-unsafe-links --exclude .build $(ROOT)/ios/BarContent/ $(MAC):$(REMOTE)/ios/BarContent/
 	rsync -a --delete $(ROOT)/config/phone/ $(MAC):$(REMOTE)/config/phone/
 
 build: push
