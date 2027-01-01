@@ -9,7 +9,7 @@
 # overrides' Ready hook, which this path does not have; user_path_test checks Ready instead.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
-RUNS=${RUNS:-$HOME/build/bar/swarm-r5/runs}
+RUNS=${RUNS:-${BAR_BUILD_ROOT:-$HOME/build/bar}/swarm-r5/runs}
 mkdir -p "$RUNS"
 OUT=$RUNS/summary.txt
 : > "$OUT"

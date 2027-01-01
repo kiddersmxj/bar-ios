@@ -1,6 +1,6 @@
 #!/bin/bash
 # zink-engine ENGINEDIR ARGS...: scripts/spring-zink for an engine other than
-# ~/build/bar/engine (run-user.sh, a lane's own engine build).
+# BAR_BUILD_ROOT/engine (run-user.sh, a lane's own engine build).
 B=${BAR_BUILD_ROOT:-$HOME/build/bar}
 E=$1
 shift

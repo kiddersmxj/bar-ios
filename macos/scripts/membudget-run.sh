@@ -3,20 +3,20 @@
 # profile and the low tier, BC hidden (bcmask, like an iPhone before the A17 Pro), the window
 # at the phone's half size, perf_bench.lua driving the camera and skips from PLAN and
 # mem_log.lua writing Lua heap sizes. Samples footprint each second with its categories.
-# Run from ~/build/bar-mem on mac-host (copied there as run.sh) inside a metal lease:
+# Run from BAR_BUILD_ROOT-mem on mac-host (copied there as run.sh) inside a metal lease:
 #   wrap render-test ./run.sh b0 fd2v2.sdfz plan-fd.txt 900
-# ENGINE (default ~/build/bar-mem/engine) holds spring; MEMEXTRA=file adds settings;
+# ENGINE (default BAR_BUILD_ROOT-mem/engine) holds spring; MEMEXTRA=file adds settings;
 # MTLACCT=1 injects mtlacct.dylib; GLTRACE=1 sets SDLEGL_GLTRACE.
-B=${BAR_BUILD_ROOT:-$HOME/build/bar}; M=~/build/bar-mem; name=$1 demo=$2 plan=$3 secs=$4; shift 4
+B=${BAR_BUILD_ROOT:-$HOME/build/bar}; M=$B-mem; name=$1 demo=$2 plan=$3 secs=$4; shift 4
 ENGINE=${ENGINE:-$M/engine}
 wd=$M/wd-$name; rm -rf $wd; mkdir -p $wd/cache $wd/games $wd/LuaUI/Widgets $wd/LuaUI/Config
 for d in maps packages pool rapid; do ln -s $B/data/$d $wd/$d; done
-for g in ${GAMES:-~/build/bar-perf/games}/*.sdz; do ln -s "$(readlink -f $g)" $wd/games/; done
+for g in ${GAMES:-$B-perf/games}/*.sdz; do ln -s "$(readlink -f $g)" $wd/games/; done
 cp $M/perf_bench.lua $M/mem_log.lua $EXTRAWIDGETS $wd/LuaUI/Widgets/
 sed "s/^run=.*/run=$name/" $plan > $wd/LuaUI/Config/bar-perf-plan.txt
 cp $demo $wd/
 cfg=$wd/springsettings.cfg
-python3 ~/build/bar-quality/tier.py $M/springsettings.cfg $M/tiers.cfg low > $cfg
+python3 $B-quality/tier.py $M/springsettings.cfg $M/tiers.cfg low > $cfg
 printf "Fullscreen = 0\nXResolution = 1278\nYResolution = 590\nXResolutionWindowed = 1278\nYResolutionWindowed = 590\nBarQualityTier = low\n" >> $cfg
 printf "Sound = 0\n" >> $cfg
 [ -n "$MEMEXTRA" ] && cat $MEMEXTRA >> $cfg

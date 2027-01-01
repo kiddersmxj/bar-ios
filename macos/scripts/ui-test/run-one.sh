@@ -3,7 +3,7 @@
 #
 #   run-one.sh NAME TEST SCRIPT SECONDS [GAMEFILE]
 #
-#   NAME      write dir ~/build/bar-uitest/NAME/, wiped and made fresh each run
+#   NAME      write dir BAR_BUILD_ROOT-uitest/NAME/, wiped and made fresh each run
 #   TEST      a widget from widgets/tests/ without .lua, e.g. mobile_hud_test
 #   SCRIPT    a start script in this dir: redcomet.txt, fallendell.txt (one human on
 #             Armada, a BARb ally, a BARb foe, fixed starts), pregame.txt or
@@ -17,16 +17,17 @@
 # Files it expects next to it: the start scripts and tests/TEST.lua (copied from the
 # repo's widgets/tests/). The repo's config/phone/springsettings.cfg goes in as
 # phone.cfg; the run gets that plus a 2556 x 1179 window (the iPhone 15's pixels),
-# TouchNotchMask 1 and Sound 0. Maps, BAR and the engine come from ~/build/bar.
+# TouchNotchMask 1 and Sound 0. Maps, BAR and the engine come from BAR_BUILD_ROOT
+# (default ~/build/bar).
 # EXTRA_CFG (env) adds settings lines after these, e.g. a 852 x 393 window when the
 # Mac's display is narrower than 2556 (SDL cuts the window to the display).
 # PROFILE=pc (env) leaves the phone profile out: BAR's own first start settings, as on a
 # PC, for reference shots of plain BAR.
 # Afterwards: DIR/infolog.txt, DIR/screenshots/, DIR/run.log.
 #
-# From the laptop, in the repo:
-#   scp macos/scripts/ui-test/* config/phone/springsettings.cfg BUILT.sdz mac-host:build/bar-uitest/
-#   scp widgets/tests/*.lua mac-host:build/bar-uitest/tests/
+# From a checkout of the repo, MAC being the build Mac (BAR_MAC):
+#   scp macos/scripts/ui-test/* config/phone/springsettings.cfg BUILT.sdz MAC:build/bar-uitest/
+#   scp widgets/tests/*.lua MAC:build/bar-uitest/tests/
 #   (move springsettings.cfg to phone.cfg on the Mac, or name it so in the scp)
 # On the Mac:
 #   cd ~/build/bar-uitest && ./run-one.sh hud mobile_hud_test redcomet.txt 300 bar-mobile-0.24t-test-32096-66fbac2.sdz
@@ -46,8 +47,8 @@ import re, sys
 s = sys.stdin.read()
 print(re.search(r"name = \"([^\"]+)\"", s).group(1), re.search(r"version = \"([^\"]+)\"", s).group(1))')}
 
-# A fresh write dir: the game copied in, the rest of the content linked to ~/build/bar/data
-DIR=~/build/bar-uitest/$NAME
+# A fresh write dir: the game copied in, the rest of the content linked to $B/data
+DIR=$B-uitest/$NAME
 rm -rf "$DIR"
 mkdir -p "$DIR/games" "$DIR/LuaUI/Widgets"
 cp "$GAMEFILE" "$DIR/games/"

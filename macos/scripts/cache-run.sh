@@ -1,6 +1,6 @@
 #!/bin/bash
-# cache-run.sh NAME SECS [VAR=VALUE...] (run from ~/build/bar/cache as run.sh): one MoltenVK game with the
-# phone profile, Mesa's shader cache in CACHE (default ~/build/bar/cache/mesa-NAME, kept between runs),
+# cache-run.sh NAME SECS [VAR=VALUE...] (run from BAR_BUILD_ROOT/cache as run.sh): one MoltenVK game with the
+# phone profile, Mesa's shader cache in CACHE (default BAR_BUILD_ROOT/cache/mesa-NAME, kept between runs),
 # MoltenVK performance tracking on. Prints load seconds and compile totals; logs in NAME.out, NAME.log.
 B=${BAR_BUILD_ROOT:-$HOME/build/bar}; C=$B/cache; name=$1 secs=$2; shift 2
 cfg=$C/$name.cfg

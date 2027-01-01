@@ -1,5 +1,5 @@
 #!/bin/bash
-# magenta-run.sh NAME MESALIB [ICD]: phone profile game (UseLuaMemPools 0, TextureDetail 1, SMFTextureStreaming 1) with BC hidden by bcmask unless ICD is given, screenshots at 40 and 70 s. Runs from ~/build/bar/mag/ on mac-host.
+# magenta-run.sh NAME MESALIB [ICD]: phone profile game (UseLuaMemPools 0, TextureDetail 1, SMFTextureStreaming 1) with BC hidden by bcmask unless ICD is given, screenshots at 40 and 70 s. Runs from BAR_BUILD_ROOT/mag/ on the Mac.
 B=${BAR_BUILD_ROOT:-$HOME/build/bar}; M=$B/mag; name=$1; lib=$2; icd=${3:-$B/bc/bcmask_icd.json}
 cfg=$M/$name.cfg
 grep -vE "^(Fullscreen|XResolution|YResolution|XResolutionWindowed|YResolutionWindowed|RenderScale) " $B/run/phone-base.cfg > $cfg

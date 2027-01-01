@@ -22,11 +22,12 @@ for key in counts:
     for fr in key.split()[1:]:
         m = re.match(r"(.+)@([0-9a-f]+)\+([0-9a-f]+)$", fr)
         addrs[(m[1], m[2])].add(int(m[2], 16) + int(m[3], 16))
-where = {"libgallium-26.3.1.dylib": "~/build/bar/mesa/lib/", "libEGL.1.dylib": "~/build/bar/mesa/lib/",
-         "spring": "engine/", "libMoltenVK.dylib": "/opt/homebrew/lib/",
-         "libsdlegl.dylib": "~/build/bar/mesa/lib/"}
-sym = {}
 import os
+mesa = (os.environ.get("BAR_BUILD_ROOT") or "~/build/bar") + "/mesa/lib/"
+where = {"libgallium-26.3.1.dylib": mesa, "libEGL.1.dylib": mesa,
+         "spring": "engine/", "libMoltenVK.dylib": "/opt/homebrew/lib/",
+         "libsdlegl.dylib": mesa}
+sym = {}
 for (img, base), s in addrs.items():
     d = where.get(img)
     if not d:

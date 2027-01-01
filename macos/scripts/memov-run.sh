@@ -1,5 +1,5 @@
 #!/bin/bash
-# memov-run.sh NAME SECS (run from ~/build/bar/memov as run.sh) [VAR=VALUE...]: one MoltenVK game with the phone profile (as mem/fast.sh),
+# memov-run.sh NAME SECS (run from BAR_BUILD_ROOT/memov as run.sh) [VAR=VALUE...]: one MoltenVK game with the phone profile (as mem/fast.sh),
 # mtlacct.dylib injected, footprint sampled each second; footprint -v at SNAPS seconds.
 B=${BAR_BUILD_ROOT:-$HOME/build/bar}; M=$B/memov; name=$1 secs=$2; shift 2
 cfg=$M/$name.cfg

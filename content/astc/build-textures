@@ -23,7 +23,7 @@ MD5 being that of the DXT file it was made from, and the engine serves it only o
 that exact file. A build's textures that are not in it stay BAR's own DXT ones.
 --also-version adds the textures of more builds (only those not already in it).
 
-Runs where BAR's data is (--data, default ~/build/bar/data, an engine write dir with
+Runs where BAR's data is (--data, default BAR_BUILD_ROOT/data, an engine write dir with
 rapid/, packages/ and pool/). Reads BAR's rapid package and pool directly. Prints the archive
 path and its name. Converted files are cached by source md5, so a rebuild is quick.
 The archive is byte for byte reproducible.
@@ -37,6 +37,9 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+
+# Where BAR's data and the work dirs are by default: BAR_BUILD_ROOT/data, BAR_BUILD_ROOT-astc/
+ROOT = os.environ.get("BAR_BUILD_ROOT") or os.path.expanduser("~/build/bar")
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
@@ -138,11 +141,11 @@ def convert(ddsastc, src, dst, name):
 def main():
     conf = read_conf(os.path.join(REPO, "game", "mobile.conf"))
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data", default=os.path.expanduser("~/build/bar/data"))
+    ap.add_argument("--data", default=ROOT + "/data")
     ap.add_argument("--bar-version", default=conf.get("BAR_VERSION"))
-    ap.add_argument("--ddsastc", default=os.path.expanduser("~/build/bar-astc/ddsastc"))
-    ap.add_argument("--cache", default=os.path.expanduser("~/build/bar-astc/cache"))
-    ap.add_argument("--out", default=os.path.expanduser("~/build/bar-astc/out"))
+    ap.add_argument("--ddsastc", default=ROOT + "-astc/ddsastc")
+    ap.add_argument("--cache", default=ROOT + "-astc/cache")
+    ap.add_argument("--out", default=ROOT + "-astc/out")
     ap.add_argument("--any-build", action="store_true")
     ap.add_argument("--also-version", action="append", default=[])
     a = ap.parse_args()

@@ -9,10 +9,10 @@ HOST ?= $(BAR_DEPLOY_HOST)
 # BAR's data (an engine write dir: rapid/, packages/, pool/, maps/) where the build runs.
 DATA ?= $(if $(HOST),$(BAR_DEPLOY_DATA),$(or $(BAR_BUILD_ROOT),$(HOME)/build/bar)/data)
 DEST ?= $(DATA)/games
-WORK ?= $(if $(HOST),build/bar-astc,$(HOME)/build/bar-astc)
+WORK ?= $(if $(HOST),build/bar-astc,$(or $(BAR_BUILD_ROOT),$(HOME)/build/bar)-astc)
 MAPS ?= red_comet_remake_1.8 quicksilver_remake_1.24 fallendell_v4
 # The maps are unpacked here (needs 7z, not in /tmp: tmpfs) and copied to the host
-LOCALSRC ?= $(HOME)/build/bar-scratch/astc-mapsrc
+LOCALSRC ?= $(or $(BAR_BUILD_ROOT),$(HOME)/build/bar)-scratch/astc-mapsrc
 ASTCENC_TAG ?= 5.7.1
 BCDEC_COMMIT ?= 80859ed3b7afb1c527a2a99d70c61457bea72d0c
 # The heavy steps run under this on the host (BAR_DEPLOY_SLOT), e.g. a capped slot.

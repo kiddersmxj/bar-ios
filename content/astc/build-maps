@@ -24,7 +24,7 @@ Map tiles (SMT) stay DXT1; on a GPU without BC the engine recompresses them to E
 
 DIR holds one extracted map archive per subdirectory, named after the archive
 (red_comet_remake_1.8/); --archives holds the archives themselves (default
-~/build/bar/data/maps), for their checksums. Writes OUT/<name>_astc.sdz and prints each
+BAR_BUILD_ROOT/data/maps), for their checksums. Writes OUT/<name>_astc.sdz and prints each
 path and overlay name. Byte for byte reproducible; converted files are cached by
 source md5.
 """
@@ -38,6 +38,9 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+
+# Where BAR's data and the work dirs are by default: BAR_BUILD_ROOT/data, BAR_BUILD_ROOT-astc/
+ROOT = os.environ.get("BAR_BUILD_ROOT") or os.path.expanduser("~/build/bar")
 
 STAMP = (2026, 1, 1, 0, 0, 0)
 HALVE = 1      # stored at TextureDetail 1 size, like BAR Mobile Textures
@@ -194,10 +197,10 @@ def build(src, out_dir, archives, ddsastc, cache):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", required=True)
-    ap.add_argument("--archives", default=os.path.expanduser("~/build/bar/data/maps"))
-    ap.add_argument("--ddsastc", default=os.path.expanduser("~/build/bar-astc/ddsastc"))
-    ap.add_argument("--cache", default=os.path.expanduser("~/build/bar-astc/mapcache"))
-    ap.add_argument("--out", default=os.path.expanduser("~/build/bar-astc/out"))
+    ap.add_argument("--archives", default=ROOT + "/data/maps")
+    ap.add_argument("--ddsastc", default=ROOT + "-astc/ddsastc")
+    ap.add_argument("--cache", default=ROOT + "-astc/mapcache")
+    ap.add_argument("--out", default=ROOT + "-astc/out")
     a = ap.parse_args()
     os.makedirs(a.cache, exist_ok=True)
     os.makedirs(a.out, exist_ok=True)

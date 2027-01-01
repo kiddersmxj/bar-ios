@@ -7,7 +7,7 @@ HOST ?= $(BAR_DEPLOY_HOST)
 DEST ?= $(BAR_DEPLOY_DATA)/games
 need-host = @[ -n "$(HOST)" ] && [ -n "$(BAR_DEPLOY_DATA)" ] || { echo "no deploy host: set BAR_DEPLOY_HOST and BAR_DEPLOY_DATA in local.conf"; exit 2; }
 # Where the ASTC overlay was built (content/astc WORK), on the host or here.
-ASTC_OUT ?= $(if $(HOST),$$HOME/build/bar-astc/out,$(HOME)/build/bar-astc/out)
+ASTC_OUT ?= $(if $(HOST),$$HOME/build/bar-astc/out,$(or $(BAR_BUILD_ROOT),$(HOME)/build/bar)-astc/out)
 on = $(if $(HOST),ssh $(HOST) '$(1)',sh -c '$(1)')
 
 .PHONY: build deploy overlay deploy-overlay overlay-any deploy-overlay-any

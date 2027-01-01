@@ -4,12 +4,12 @@
 #
 #   touch-engine.sh NAME [SECONDS]
 #
-#   NAME      write dir ~/build/bar-uitest/NAME/, wiped and made fresh each run
+#   NAME      write dir BAR_BUILD_ROOT-uitest/NAME/, wiped and made fresh each run
 #   SECONDS   wall clock limit for the engine (default 300)
 #
-# Env: SPRING_ZINK picks the engine wrapper (default ~/build/bar/scripts/spring-zink),
+# Env: SPRING_ZINK picks the engine wrapper (default BAR_BUILD_ROOT/scripts/spring-zink),
 # GAME the BAR build (default "Beyond All Reason test-32096-66fbac2"), DIRBASE the
-# parent of the write dir (default ~/build/bar-uitest). Settings: the phone profile
+# parent of the write dir (default BAR_BUILD_ROOT-uitest). Settings: the phone profile
 # (phone.cfg next to this script) with no overlays, a 2556 x 1179 window, Sound 0, and
 # TouchToMouse, TouchHideCursor and TouchConfigCaps on. The engine starts with
 # BAR_TOUCH_INJECT=1, which /touchinject needs. Start script: pregame.txt.
@@ -21,7 +21,7 @@ B=${BAR_BUILD_ROOT:-$HOME/build/bar}
 NAME=$1 SECS=${2:-300}
 GAME=${GAME:-Beyond All Reason test-32096-66fbac2}
 ZINK=${SPRING_ZINK:-$B/scripts/spring-zink}
-DIR=${DIRBASE:-~/build/bar-uitest}/$NAME
+DIR=${DIRBASE:-$B-uitest}/$NAME
 [ -f "$HERE/tests/touch_engine_test.lua" ] || { echo "no $HERE/tests/touch_engine_test.lua"; exit 2; }
 
 rm -rf "$DIR"

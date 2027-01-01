@@ -21,16 +21,17 @@
 #            ('"mesa_glthread":"false","MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS":"0"')
 #   TIMEOUT  wall clock limit in seconds (default 1500)
 #   LOBBY_ARGS  lobby for the app, plain words (default -BarLocalLobby YES)
-#   BUNDLE   the app (default com.example.bar); PERF_DIR where runs go
-#            (default ~/build/bar/ios/perf; make perf passes both from local.conf)
+#   BUNDLE   the app (default BAR_BUNDLE_ID); PERF_DIR where runs go
+#            (default BAR_BUILD_ROOT/ios/perf; settings from local.conf, scripts/conf.sh)
 set -u
 NAME=${1:?usage: perf-run.sh NAME}
-BUNDLE=${BUNDLE:-com.example.bar}
-PERF_DIR=${PERF_DIR:-$HOME/build/bar/ios/perf}
+HERE=$(cd "$(dirname "$0")" && pwd)
+. "$HERE/conf.sh"
+BUNDLE=${BUNDLE:-$BAR_BUNDLE_ID}
+PERF_DIR=${PERF_DIR:-$BAR_BUILD_ROOT/ios/perf}
 case $PERF_DIR in /*) ;; *) PERF_DIR=$HOME/$PERF_DIR ;; esac
 MODE=${MODE:-demo} MVKPERF=${MVKPERF:-1} HUD=${HUD:-0} TIMEOUT=${TIMEOUT:-1500}
 ASSETS=${ASSETS:-$PERF_DIR/assets}
-HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=$PERF_DIR/$NAME
 PORT=${PORT:-18496}
 [ "$MODE" = live ] && . "$HERE/testhost.sh"

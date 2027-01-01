@@ -11,8 +11,8 @@
 #   SECONDS   wall clock limit for the engine
 #
 # Env: GAME (default "Beyond All Reason test-32388-d38ff3c"), DATA (a data dir holding that
-# rapid package and the maps, default ~/build/bar/swarm-r5/data), ENGINE (a dir with the
-# engine's spring, default ~/build/bar/engine), RUNS (default ~/build/bar/swarm-r5/runs),
+# rapid package and the maps, default BAR_BUILD_ROOT/swarm-r5/data), ENGINE (a dir with the
+# engine's spring, default BAR_BUILD_ROOT/engine), RUNS (default BAR_BUILD_ROOT/swarm-r5/runs),
 # EXTRA_CFG (more settings lines). The engine starts with BAR_TOUCH_INJECT=1 (/touchinject),
 # with TouchToMouse, TouchConfigCaps and TouchHideCursor on and no archive overlays.
 #
@@ -23,12 +23,12 @@
 # Afterwards: DIR/infolog.txt, DIR/screenshots/, DIR/run.log, and the run's counts on the
 # last line, with the lines where BAR's handler refused or failed a user widget.
 #
-# From the laptop, in the repo:
-#   scp macos/scripts/ui-test/* mac-host:build/bar/swarm-r5/ui/
-#   scp config/phone/springsettings.cfg mac-host:build/bar/swarm-r5/ui/phone.cfg
-#   scp widgets/tests/*.lua mac-host:build/bar/swarm-r5/ui/tests/
-#   scp widgets/*.lua widgets/user/*.lua mac-host:build/bar/swarm-r5/ui/widgets/  (not perf_bench.lua)
-#   scp widgets/Include/*.lua mac-host:build/bar/swarm-r5/ui/include/
+# From a checkout of the repo, MAC being the build Mac (BAR_MAC):
+#   scp macos/scripts/ui-test/* MAC:build/bar/swarm-r5/ui/
+#   scp config/phone/springsettings.cfg MAC:build/bar/swarm-r5/ui/phone.cfg
+#   scp widgets/tests/*.lua MAC:build/bar/swarm-r5/ui/tests/
+#   scp widgets/*.lua widgets/user/*.lua MAC:build/bar/swarm-r5/ui/widgets/  (not perf_bench.lua)
+#   scp widgets/Include/*.lua MAC:build/bar/swarm-r5/ui/include/
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 B=${BAR_BUILD_ROOT:-$HOME/build/bar}
