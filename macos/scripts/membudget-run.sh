@@ -3,8 +3,8 @@
 # profile and the low tier, BC hidden (bcmask, like an iPhone before the A17 Pro), the window
 # at the phone's half size, perf_bench.lua driving the camera and skips from PLAN and
 # mem_log.lua writing Lua heap sizes. Samples footprint each second with its categories.
-# Run from BAR_BUILD_ROOT-mem on mac-host (copied there as run.sh) inside a metal lease:
-#   wrap render-test ./run.sh b0 fd2v2.sdfz plan-fd.txt 900
+# Run from BAR_BUILD_ROOT-mem on the Mac (copied there as run.sh), under BAR_WRAP if set:
+#   $BAR_WRAP mem-profile -- ./run.sh b0 fd2v2.sdfz plan-fd.txt 900
 # ENGINE (default BAR_BUILD_ROOT-mem/engine) holds spring; MEMEXTRA=file adds settings;
 # MTLACCT=1 injects mtlacct.dylib; GLTRACE=1 sets SDLEGL_GLTRACE.
 B=${BAR_BUILD_ROOT:-$HOME/build/bar}; M=$B-mem; name=$1 demo=$2 plan=$3 secs=$4; shift 4

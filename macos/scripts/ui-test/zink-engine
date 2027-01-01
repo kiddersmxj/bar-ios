@@ -4,7 +4,6 @@
 B=${BAR_BUILD_ROOT:-$HOME/build/bar}
 E=$1
 shift
-# no sound unless SOUND=1: the wrapper mutes the game
 export VK_DRIVER_FILES=${VK_DRIVER_FILES:-$B/mesa/share/vulkan/icd.d/kosmickrisp_mesa_icd.aarch64.json}
 export MESA_LOADER_DRIVER_OVERRIDE=zink
 export MESA_GL_VERSION_OVERRIDE=${MESA_GL_VERSION_OVERRIDE:-4.6COMPAT}

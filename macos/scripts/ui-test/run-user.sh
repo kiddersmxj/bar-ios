@@ -32,6 +32,7 @@
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 B=${BAR_BUILD_ROOT:-$HOME/build/bar}
+. "$B/scripts/env.sh"   # wrap: BAR_WRAP render-test, or directly
 [ $# -ge 4 ] || { sed -n 2,16p "$0"; exit 2; }
 NAME=$1 TEST=$2 SCRIPT=$3 SECS=$4
 GAME=${GAME:-Beyond All Reason test-32388-d38ff3c}

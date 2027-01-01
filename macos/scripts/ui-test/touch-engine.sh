@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs widgets/tests/touch_engine_test.lua in plain BAR (no Touch overlay) on mac-host
+# Runs widgets/tests/touch_engine_test.lua in plain BAR (no Touch overlay) on the Mac
 # with an engine that has Recoil touch-v2-0001, and prints its result.
 #
 #   touch-engine.sh NAME [SECONDS]
@@ -17,6 +17,7 @@
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 B=${BAR_BUILD_ROOT:-$HOME/build/bar}
+. "$B/scripts/env.sh"   # wrap: BAR_WRAP render-test, or directly
 [ $# -ge 1 ] || { sed -n 3,9p "$0"; exit 2; }
 NAME=$1 SECS=${2:-300}
 GAME=${GAME:-Beyond All Reason test-32096-66fbac2}

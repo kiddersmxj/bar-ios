@@ -3,8 +3,8 @@
 # time on phones). Replays the 0.12 reference demo with the phone profile and TIER
 # (default medium) at 1278x590, BC hidden like an A16, VSync off, gpu_bisect.lua driving
 # the steps from PLAN and mtlprof.dylib logging real GPU time. KEY=VALUE lines go into
-# the settings. Run from BAR_BUILD_ROOT-gpu on mac-host inside a metal lease:
-#   wrap render-test ./run.sh g1 plan1.txt 600
+# the settings. Run from BAR_BUILD_ROOT-gpu on the Mac, under BAR_WRAP if set:
+#   $BAR_WRAP render-test -- ./run.sh g1 plan1.txt 600
 # Output: NAME.prof (mtlprof), NAME.gpu (widget steps), NAME.con (console, Mac epoch
 # stamps, MoltenVK performance lines), NAME.log (infolog). PASSES=0 skips pass timing.
 B=${BAR_BUILD_ROOT:-$HOME/build/bar}; G=$B-gpu; name=$1 plan=$2 secs=$3; shift 3

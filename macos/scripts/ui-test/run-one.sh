@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs one live test widget in a BAR Mobile skirmish on mac-host and prints its result.
+# Runs one live test widget in a BAR Mobile skirmish on the Mac and prints its result.
 #
 #   run-one.sh NAME TEST SCRIPT SECONDS [GAMEFILE]
 #
@@ -34,6 +34,7 @@
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 B=${BAR_BUILD_ROOT:-$HOME/build/bar}
+. "$B/scripts/env.sh"   # wrap: BAR_WRAP render-test, or directly
 [ $# -ge 4 ] || { sed -n 3,15p "$0"; exit 2; }
 NAME=$1 TEST=$2 SCRIPT=$3 SECS=$4 GAMEFILE=${5:-${GAMEFILE:-}}
 [ -f "$GAMEFILE" ] || GAMEFILE=$HERE/$GAMEFILE

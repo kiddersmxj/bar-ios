@@ -4,9 +4,9 @@
 # running on the Mac, so other builds do not skew the numbers. Results: run/matrix.txt
 B=${BAR_BUILD_ROOT:-$HOME/build/bar}
 MVK="ZINK_ALLOW_NO_NULL_DESCRIPTOR=1 VK_DRIVER_FILES=/opt/homebrew/etc/vulkan/icd.d/MoltenVK_icd.json"
-no_builds() { while pgrep -q -x clang || pgrep -q -x clang++ || pgrep -q -x ninja; do sleep 20; done; }
+idle() { while pgrep -q -x clang || pgrep -q -x clang++ || pgrep -q -x ninja; do sleep 20; done; }
 run() {  # name w h env...
-  no_builds
+  idle
   echo "$(date +%H:%M) load $(sysctl -n vm.loadavg)" >> $B/run/matrix.txt
   $B/scripts/bench-present.sh "$@" | tail -1 >> $B/run/matrix.txt
 }
