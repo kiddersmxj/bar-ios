@@ -143,6 +143,7 @@ and context orders, medium for a hold, success for a placed building.
 | `mobile_selection.lua` | Bottom strip: type cards and queues |
 | `mobile_groups.lua` | Control groups (the engine's own groups) and idle builders |
 | `mobile_players.lua` | Folded player list, user widget path only |
+| `mobile_start.lua` | Mobile Start: the commander's start position before the game |
 | `phone_widget_set.lua` | Switches off or replaces BAR desktop widgets that cost memory or frame time and show nothing useful on a phone |
 | `quality_governor.lua` | In-game quality steps ([quality.md](quality.md)) |
 | `user/mobile_minimap.lua`, `user/mobile_cache_icons.lua`, `user/mobile_panels.lua` | Stand-ins for BAR widgets on the user widget path |
@@ -196,6 +197,12 @@ testing: copy `widgets/*.lua` and `widgets/user/*.lua` to `LuaUI/Widgets/` and
 that path. Without `Spring.GetTouches` in the engine they load but get no fingers: Touch
 Input logs that only `/touchsim` works.
 
+Mobile Start helps with BAR's start positions, where a tap the spawn gadget refuses
+does nothing and says nothing. It keeps the player's last map tap, moves a tap outside
+the start box to the box edge, and asks BAR for that point again until the commander
+stands there. In BAR's draft start order a tap before the player's turn is kept and
+placed when the turn comes. A banner under the top bar shows whose turn it is.
+
 ## Tests
 
 Off engine, from the repo root, each with stubs for the engine and BAR's sandbox:
@@ -208,6 +215,7 @@ Off engine, from the repo root, each with stubs for the engine and BAR's sandbox
 | `luajit widgets/tests/user_minimap_cache_test.lua` | Mobile Minimap and Mobile Cache Icons |
 | `luajit widgets/tests/user_panels_test.lua` | Mobile Panels |
 | `luajit widgets/tests/quality_governor_test.lua` | The governor |
+| `luajit widgets/tests/mobile_start_test.lua` | Mobile Start |
 
 In a real game, on the Mac engine at the iPhone 15's pixels (2556 x 1179) with the phone
 profile: `macos/scripts/ui-test/all-user.sh` runs the user widget path on plain BAR with
