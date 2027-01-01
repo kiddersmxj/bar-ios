@@ -18,6 +18,9 @@ push:
 	rsync -a --delete --exclude Bar.xcodeproj --exclude Config/Engine.generated.xcconfig --exclude signing.env ./ $(MAC):$(REMOTE)/ios/App/
 	rsync -a --delete --exclude .build $(ROOT)/ios/BarContent/ $(MAC):$(REMOTE)/ios/BarContent/
 	rsync -a --delete $(ROOT)/config/phone/ $(MAC):$(REMOTE)/config/phone/
+	@# The Touch overlay the app bundles is built from these (scripts/touch-overlay.sh).
+	rsync -a --delete $(ROOT)/widgets/ $(MAC):$(REMOTE)/widgets/
+	rsync -a --delete $(ROOT)/game/ $(MAC):$(REMOTE)/game/
 
 build: push
 	ssh $(MAC) '$(REMOTE)/ios/App/scripts/build.sh sim'

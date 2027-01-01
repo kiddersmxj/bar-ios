@@ -12,15 +12,17 @@ enum TouchPath: String {
     case userWidgets
 }
 
-/// The touch widgets as user widgets. They come from the any-build Touch overlay the
-/// own server manifest already lists (`games/bar-touch.sdz` in the content dir), so a widget
-/// fix reaches phones with the next overlay deploy and content sync, no app build: its
+/// The touch widgets as user widgets. They come from the any-build Touch overlay the app
+/// ships (`engine/games/bar-touch.sdz` in the bundle, built from widgets/ and game/ by
+/// scripts/touch-overlay.sh), the same file the overlay path mounts: its
 /// `luaui/widgets/*.lua` and `luaui/include/*.lua` are the widgets and includes, and
 /// `user/luaui/widgets/*.lua` the widgets only this path runs (build-archive packs
 /// widgets/user/ there, a path the engine never serves from an overlay); its keyed
 /// overrides (`md5/...`) and LuaIntro and cursor files are not copied.
 enum TouchWidgets {
-    static var archive: URL { AppPaths.contentDir.appendingPathComponent("games/bar-touch.sdz") }
+    /// The engine scans the bundle's engine data dir before the content dir, so it takes
+    /// this copy over a `games/bar-touch.sdz` a content server may also list.
+    static var archive: URL { AppPaths.engineResources.appendingPathComponent("games/bar-touch.sdz") }
     static var widgetsDir: URL { AppPaths.writeDir.appendingPathComponent("LuaUI/Widgets", isDirectory: true) }
     static var includeDir: URL { AppPaths.writeDir.appendingPathComponent("LuaUI/Include", isDirectory: true) }
     /// What the last install wrote, one write dir relative path a line, so the overlay
@@ -57,7 +59,7 @@ enum TouchWidgets {
     static func install() throws -> Int {
         remove()
         guard FileManager.default.fileExists(atPath: archive.path) else {
-            AppLog.write("touch: no \(archive.lastPathComponent) in the content dir, no touch widgets")
+            AppLog.write("touch: no \(archive.lastPathComponent) in the app, no touch widgets")
             return 0
         }
         let zip = try ZipArchive(contentsOf: archive)
