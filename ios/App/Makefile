@@ -73,5 +73,5 @@ perf:
 	rsync -a scripts/perf-run.sh scripts/perf-report.py $(wildcard scripts/testhost.sh) $(at)$(PERF)/bin/
 	@$(call on,$(if $(DEVICE),DEVICE=$(DEVICE)) $(if $(SIM),SIM=$(SIM)) $(if $(MODE),MODE=$(MODE)) $(if $(HUD),HUD=$(HUD)) $(if $(FIGHT),FIGHT=$(FIGHT)) $(if $(OVERVIEW),OVERVIEW=$(OVERVIEW)) $(if $(BASE),BASE=$(BASE)) $(if $(DEMO),DEMO=$(DEMO)) $(if $(SEGS),SEGS="$(SEGS)") $(if $(MVKPERF),MVKPERF=$(MVKPERF)) \
 	  BUNDLE=$(or $(BAR_BUNDLE_ID),com.example.bar) PERF_DIR=$(PERF) \
-	  $(if $(and $(SIM),$(BAR_WRAP)),$(BAR_WRAP) sim-game --) \
+	  $(if $(and $(SIM),$(BAR_WRAP)),$(BAR_WRAP) sim-game -- env BAR_WRAPPED=1) \
 	  $(PERF)/bin/perf-run.sh $(NAME))

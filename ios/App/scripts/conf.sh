@@ -19,10 +19,11 @@ _bar_conf_load "$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)/local.con
 [ -n "${BAR_BUNDLE_ID:-}" ] || BAR_BUNDLE_ID=com.example.bar
 export BAR_BUILD_ROOT BAR_BUNDLE_ID
 
-# bar_wrap KIND COMMAND...: a heavy step, under BAR_WRAP when set.
+# bar_wrap KIND COMMAND...: a heavy step, under BAR_WRAP when set. Wrap once: the
+# command runs with BAR_WRAPPED=1, and inside a wrapped step it runs directly.
 bar_wrap() {
   local kind=$1; shift
-  if [ -n "${BAR_WRAP:-}" ]; then "$BAR_WRAP" "$kind" -- "$@"; else "$@"; fi
+  if [ -n "${BAR_WRAP:-}" ] && [ -z "${BAR_WRAPPED:-}" ]; then "$BAR_WRAP" "$kind" -- env BAR_WRAPPED=1 "$@"; else "$@"; fi
 }
 
 # bar_app_icon APP_DIR: BAR_APP_ICON (a 1024 x 1024 PNG; a relative path is from the

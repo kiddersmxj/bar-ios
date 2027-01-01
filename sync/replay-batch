@@ -36,8 +36,8 @@ grep -v '^#' "$LIST" | while IFS=$'\t' read -r id kind minutes map game url; do
     RUN=("$HERE/replay" "$ENGINE" "$DATA" "$demo" "$OUT/$id" "$PORT")
     WRAP='"$@"; rc=$?; echo $rc > "$RCF"; [ $rc -le 1 ] && exit 0; exit $rc'
     rm -f "$OUT/$id.rc"
-    if [ "${LEASE:-1}" = 1 ] && [ -n "${BAR_WRAP:-}" ]; then
-        RCF=$OUT/$id.rc "$BAR_WRAP" sync-test -- \
+    if [ "${LEASE:-1}" = 1 ] && [ -n "${BAR_WRAP:-}" ] && [ -z "${BAR_WRAPPED:-}" ]; then
+        RCF=$OUT/$id.rc "$BAR_WRAP" sync-test -- env BAR_WRAPPED=1 \
             bash -c "$WRAP" _ "${RUN[@]}" > "$OUT/$id.out" 2>&1 < /dev/null
     else
         RCF=$OUT/$id.rc bash -c "$WRAP" _ "${RUN[@]}" > "$OUT/$id.out" 2>&1 < /dev/null

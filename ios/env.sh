@@ -20,10 +20,11 @@ BAR_BUILD_ROOT=${BAR_BUILD_ROOT:-$HOME/build/bar}
 [ -n "${BAR_BUNDLE_ID:-}" ] || BAR_BUNDLE_ID=$(bar_conf BAR_BUNDLE_ID)
 BAR_BUNDLE_ID=${BAR_BUNDLE_ID:-com.example.bar}
 export BAR_BUILD_ROOT BAR_WRAP BAR_BUNDLE_ID
-# wrap KIND COMMAND...: run a heavy step, under BAR_WRAP when it is set.
+# wrap KIND COMMAND...: run a heavy step, under BAR_WRAP when it is set. Wrap once: the
+# command runs with BAR_WRAPPED=1, and inside a wrapped step wrap runs it directly.
 wrap() {
   local kind=$1; shift
-  if [ -n "$BAR_WRAP" ]; then $BAR_WRAP "$kind" -- "$@"; else "$@"; fi
+  if [ -n "$BAR_WRAP" ] && [ -z "${BAR_WRAPPED:-}" ]; then $BAR_WRAP "$kind" -- env BAR_WRAPPED=1 "$@"; else "$@"; fi
 }
 . "$IOS_SCRIPTS/pins.sh"
 # Homebrew's tools first (cmake, ninja, pkg-config).

@@ -46,6 +46,12 @@ one.
 | `BAR_DEPLOY_SLOT` | A command prefix the deploy host runs its heavy steps under; it is given the step's name, then `--` and the command | None |
 | `BAR_TEST_DEVICE` | A phone's device id: `make device` installs on it, and device test scripts of your own use it | Build only, no install |
 
+`BAR_WRAP` wraps each heavy step once, at the finest level: the scripts wrap their inner
+steps (xcodebuild, each ninja or cmake run), so never run a script that wraps its own
+steps (`build.sh`, `build-engine.sh`) under `BAR_WRAP`. The wrap helpers run the command with
+`BAR_WRAPPED=1` and run directly when it is already set; a wrapper of your own can check
+it too, so a nested call does not queue behind the step that holds it.
+
 ## Engine
 
 One script builds the whole engine side from pinned sources, on an Apple Silicon Mac:
