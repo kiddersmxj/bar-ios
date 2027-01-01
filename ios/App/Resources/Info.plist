@@ -2,6 +2,18 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>BarBuildStamp</key>
+	<string>$(BAR_BUILD_STAMP)</string>
+	<key>BarContentURL</key>
+	<string>$(BAR_CONTENT_URL)</string>
+	<key>BarGameHost</key>
+	<string>$(BAR_GAME_HOST)</string>
+	<key>BarLobbyHost</key>
+	<string>$(BAR_LOBBY_HOST)</string>
+	<key>BarLobbyPort</key>
+	<string>$(BAR_LOBBY_PORT)</string>
+	<key>BarPushURL</key>
+	<string>$(BAR_PUSH_URL)</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
@@ -18,8 +30,19 @@
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
 	<string>0.1</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>bar</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>
