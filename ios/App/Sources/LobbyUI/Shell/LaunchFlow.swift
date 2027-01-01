@@ -4,9 +4,9 @@ import Foundation
 import Observation
 import UIKit
 
-/// The launch steps under BAR's loading art (mockup 1): the server (reached), the account
+/// The launch steps under BAR's loading art: the server (reached), the account
 /// (signed in by name on an own lobby; on BAR's official lobby the BAR account: sign in,
-/// make an account, the email code) and the game content (mockups lobby-signin-*). Replaces the
+/// make an account, the email code) and the game content. Replaces the
 /// old content screen; the sync itself is BarContent's, as before (docs/building.md,
 /// docs/content.md, docs/lobby.md).
 @MainActor @Observable
@@ -313,7 +313,7 @@ final class LaunchFlow {
         PhoneTextures.shared.start()
         if UserDefaults.standard.bool(forKey: "BarLaunchHold") { return }
         if Settings.autoJoin {
-            // Test runs (live-test.sh, device-test.sh) join straight from the old join screen.
+            // Autojoin test runs join straight from the old join screen.
             app.host?.showDebugJoin()
             return
         }
@@ -359,7 +359,7 @@ final class LaunchFlow {
         start()
     }
 
-    /// Server, Account, Game content (mockup 2). The game content comes from the build's
+    /// Server, Account, Game content. The game content comes from the build's
     /// content server when it has one; without one, each room's game and map come from
     /// BAR's mirrors (OfficialFiles).
     private func runOfficial() async {
@@ -420,7 +420,7 @@ final class LaunchFlow {
         }
     }
 
-    /// Make an account (in place of the mockup's website link): the form, then the code.
+    /// Make an account (in the app, in place of a website link): the form, then the code.
     func openRegister() {
         accountError = nil
         banned = false
@@ -758,7 +758,7 @@ final class LaunchFlow {
         b >= 1_000_000_000 ? String(format: "%.2f GB", Double(b) / 1e9) : String(format: "%.0f MB", Double(b) / 1e6)
     }
 
-    /// 3112 as "3 112", as the mockup writes it.
+    /// 3112 as "3 112", as BAR's lobby writes it.
     nonisolated static func group(_ n: Int) -> String {
         let s = String(n)
         guard s.count > 3 else { return s }

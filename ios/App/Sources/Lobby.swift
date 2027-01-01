@@ -17,7 +17,7 @@ enum Lobby {
     /// A new service for the chosen server; LobbyApp makes another when Settings changes it.
     static func makeService() -> LobbyService {
         let official = Settings.lobbyServer == .official
-        // Autojoin test launches (live-test.sh, device-test.sh, perf-run.sh) join a game
+        // Autojoin test launches (perf-run.sh and other test scripts) join a game
         // host directly and need no lobby: they never sign in to the live one unless
         // asked with -BarAllowLiveLobby YES, on the Simulator and on phones alike.
         let autoJoinLocal = Settings.autoJoin && !Settings.allowLiveLobby

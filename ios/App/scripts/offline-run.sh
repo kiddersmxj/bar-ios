@@ -10,7 +10,7 @@
 # SIM_DEVICE (default bar-offline) and APP_OUT as for sim.sh.
 # EXTRA_WIDGETS: more widget files for the write dir. BG="AT:FOR ...": at AT s after
 # launch send the app to the background for FOR s (opens Settings, then brings the
-# app back), as live-test.sh does.
+# app back).
 set -eu
 NAME=${1:?usage: offline-run.sh NAME SECONDS [APP ARGS...]} SECS=${2:?seconds}; shift 2
 export SIM_DEVICE=${SIM_DEVICE:-bar-offline}

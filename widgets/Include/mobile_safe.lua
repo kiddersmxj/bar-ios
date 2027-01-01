@@ -16,7 +16,7 @@
 --
 -- edge and band (BAR Mobile 0.22): panels docked to the side edges. The island sits in
 -- the middle of one side (about 131 to 262 pt from the top on an iPhone 15, 15 to 50 pt
--- in from the edge, measured on docs/img/iphone15-real-screen-1.jpg) and the corners are
+-- in from the edge, measured on a photo of the real screen) and the corners are
 -- rounded (55 pt). A panel that stays below `band` px from the bottom can sit `edge` px
 -- from the side (TouchEdgeInset, 16 pt: clear of the corner at the home indicator's
 -- height); anything taller has to keep the full side inset. Never more than the safe

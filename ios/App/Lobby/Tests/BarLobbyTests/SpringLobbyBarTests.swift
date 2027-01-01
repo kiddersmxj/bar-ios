@@ -646,7 +646,7 @@ final class SpringLobbyBarTests: XCTestCase {
     }
 
     /// Make an account (REGISTER), then the first sign-in asks for the email code, as
-    /// bar-register found on the real server.
+    /// BAR's real server does.
     func testRegisterThenCode() async throws {
         let (f, l) = try fake()
         try await l.register(name: "new_one[x]", password: "secret", email: " me@example.com ")

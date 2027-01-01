@@ -56,7 +56,7 @@ struct RoomsScreen: View {
     private func subLine(_ shown: Int) -> String {
         let all = model.rooms.count, running = model.rooms.filter(\.summary.inGame).count
         var base = "\(all) open" + (running > 0 ? ", \(running) running" : "")
-        // BAR's lobby (mockup lobby-signin-6): which server, then the counts.
+        // BAR's lobby: which server, then the counts.
         if model.env.mode == .official { base = "\(model.env.serverName), \(all) open" }
         // Rooms on another engine than the phone's are left out, as Chobby does.
         if model.hiddenRooms > 0 { base += ", \(model.hiddenRooms) on other engines hidden" }
@@ -166,7 +166,7 @@ struct RoomRow: View {
         .accessibilityHint(room.actionLabel)
     }
 
-    /// BAR's lobby (mockup lobby-signin-6): open or the running time, the key and state
+    /// BAR's lobby: open or the running time, the key and state
     /// icons; below, who is watching and the room's shape, as BAR does not say who plays.
     private func officialColumn(_ s: BattleSummary) -> some View {
         VStack(alignment: .trailing, spacing: 6) {

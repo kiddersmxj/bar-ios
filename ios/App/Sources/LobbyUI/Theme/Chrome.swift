@@ -9,7 +9,7 @@ import UIKit
 enum BarBackground: Hashable {
     /// The launch screen: a different picture each launch, barely dimmed.
     case loading
-    /// Home, Friends, Chat (mockups: loadingscreen_10, dim 0.42).
+    /// Home, Friends, Chat (BAR's loadingscreen_10, dim 0.42).
     case lobby
     /// Room, options, dialogs (loadingscreen_10, dim 0.38 and 0.35).
     case room
@@ -177,7 +177,7 @@ struct BarTabBar: View {
     }
 }
 
-/// A dialog over a dimmed screen (the add-bot window, mockup 5): main window, title,
+/// A dialog over a dimmed screen (the add-bot window): main window, title,
 /// Cancel at the top right.
 struct BarSheet<Content: View>: View {
     var title: String

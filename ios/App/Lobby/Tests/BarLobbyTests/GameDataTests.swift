@@ -1,7 +1,7 @@
 import XCTest
 @testable import BarLobby
 
-/// Decodes the lobby data as bar-content served it on 2026-11-30 (Fixtures/).
+/// Decodes the lobby data as a content server served it on 2026-11-30 (Fixtures/).
 final class GameDataTests: XCTestCase {
     func fixtures() throws -> [String: Data] {
         let dir = try XCTUnwrap(Bundle.module.url(forResource: "Fixtures", withExtension: nil))

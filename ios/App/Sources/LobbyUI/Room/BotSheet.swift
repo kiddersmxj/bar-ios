@@ -1,7 +1,7 @@
 import BarLobby
 import SwiftUI
 
-/// Add to a team (mockup 5): BARb with its four profiles and a faction, then Raptors and
+/// Add to a team: BARb with its four profiles and a faction, then Raptors and
 /// Scavengers (each on an ally team of its own, one per room, with the base difficulty
 /// from raptor_difficulty or scav_difficulty), then the Simple AIs folded away.
 struct BotSheet: View {

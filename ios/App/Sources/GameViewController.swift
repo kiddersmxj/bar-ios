@@ -182,7 +182,7 @@ final class GameViewController: ShellViewController {
 
     /// Test hook: `-BarQuitAfter S` asks the engine to quit S seconds after it starts,
     /// as the window's close button would (an SDL quit event). The way out of a game in
-    /// unattended runs of more than one game (scripts/live-test.sh, GAMES).
+    /// unattended test runs of more than one game.
     private func scheduleTestQuit() {
         let after = UserDefaults.standard.double(forKey: "BarQuitAfter")
         guard after > 0 else { return }
@@ -196,7 +196,7 @@ final class GameViewController: ShellViewController {
 
     /// Test hook: `-BarTestTaps "AT:X,Y ..."` taps at X,Y points AT seconds after the
     /// game screen appears, through the same path as a finger (the Simulator has no
-    /// tap command). Used by scripts/live-test.sh. More forms, for the touch tests:
+    /// tap command). Used by test scripts. More forms, for the touch tests:
     /// `AT:X,Y~S` holds S seconds before the lift, `AT:X,Y>X2,Y2` drags to X2,Y2 in
     /// 0.6 s and lifts 0.15 s later, and a trailing `!` ends either with a system
     /// cancel (BAR_TOUCH_CANCEL) instead of the lift.

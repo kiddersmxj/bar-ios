@@ -1,7 +1,7 @@
 import BarLobby
 import SwiftUI
 
-/// Choose map (mockup 4): search, players and size filters, the phone maps toggle, two
+/// Choose map: search, players and size filters, the phone maps toggle, two
 /// columns of minimap cards. The selected card shows the start boxes for the room's team
 /// count; Use sends it to the autohost. Only maps the server has are listed.
 struct MapPicker: View {

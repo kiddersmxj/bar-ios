@@ -2,10 +2,9 @@ import CoreText
 import SwiftUI
 import UIKit
 
-// BAR lobby skin for SwiftUI: Chobby's Armada Blues, as docs/mockups/lobby_ui.py draws it
-// (approved mockups docs/img/lobby-*.png). Every lobby screen builds from these pieces and
-// nothing else: no system list styles, no grey translucent boxes. Detail and the rules:
-// docs/lobby.md.
+// BAR lobby skin for SwiftUI: Chobby's Armada Blues, as the lobby mockups drew it. Every
+// lobby screen builds from these pieces and nothing else: no system list styles, no grey
+// translucent boxes. Detail and the rules: docs/lobby.md.
 //
 // API at a glance (all sizes in points; the mockups' numbers carry over one to one):
 //

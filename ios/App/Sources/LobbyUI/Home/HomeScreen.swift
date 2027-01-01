@@ -1,7 +1,7 @@
 import BarLobby
 import SwiftUI
 
-/// Home (mockup docs/img/lobby-2-home.png): the player and server, quick games against
+/// Home: the player and server, quick games against
 /// BARb, the party, a few open rooms, friends online. The shell puts the tab bar under it.
 struct HomeScreen: View {
     @Bindable var model: HomeModel

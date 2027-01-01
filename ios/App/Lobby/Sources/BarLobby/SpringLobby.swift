@@ -257,8 +257,8 @@ public actor SpringLobby: LobbyService {
         !s.isEmpty && s.count <= 20 && s.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "_[]".contains($0)) }
     }
 
-    /// BAR: makes an account with `REGISTER <name> <base64 MD5> <email>`, as Chobby and
-    /// `lobby/bin/bar-register` do, on a line of its own that closes after. Sign in next:
+    /// BAR: makes an account with `REGISTER <name> <base64 MD5> <email>`, as Chobby does,
+    /// on a line of its own that closes after. Sign in next:
     /// BAR then asks for the code it emailed (`emailCodeNeeded`). REGISTRATIONDENIED
     /// throws `denied` with BAR's reason.
     public func register(name: String, password: String, email: String) async throws {

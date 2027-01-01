@@ -1,7 +1,7 @@
 import BarLobby
 import SwiftUI
 
-/// Game options (mockup 6), generated from the game's modoptions.lua: one tab per
+/// Game options, generated from the game's modoptions.lua: one tab per
 /// section in BAR's order with how many differ from BAR's defaults, rows by type (bool a
 /// checkbox, list a combo box, number a slider with its value, string an edit box),
 /// subheaders and gaps in place, lock and unlock lists applied. A changed value turns

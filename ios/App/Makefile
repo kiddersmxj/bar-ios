@@ -6,7 +6,9 @@
 #                                     install on BAR_TEST_DEVICE when set
 #                                     (UNSIGNED=1: compile and link only; DRY_RUN=1)
 #   make sim                          install on the simulator
-#   make seed                         copy the Mac's content test dir into the app
+#   make seed                         copy a game content folder into the app: the
+#                                     build Mac's BAR_BUILD_ROOT/content-test, e.g.
+#                                     bar-content-sync --dest output
 #   make run ARGS="-BarName tester"   launch in the simulator
 #   make perf DEVICE=<udid> NAME=<run> performance run on a phone, prints GO or NO-GO
 ROOT = ../..

@@ -3,8 +3,8 @@ import XCTest
 @testable import BarLobby
 
 /// Against BAR's own lobby (server4:8200), as the test account. BAR_LIVE=1. The account
-/// is read from `~/.bar-test.env` (BAR_TEST_NAME, BAR_TEST_PASSWORD, BAR_TEST_USER_ID,
-/// written by lobby/bin/bar-register), never from the environment, and the password is
+/// is read from `~/.bar-test.env` (BAR_TEST_NAME, BAR_TEST_PASSWORD, BAR_TEST_USER_ID),
+/// never from the environment, and the password is
 /// never printed. Signs in, lists rooms, signs out: nothing else is sent. BAR allows 3
 /// logins per 10 s and 4 per user per minute, so run it rarely.
 final class SpringLobbyBarLiveTests: XCTestCase {

@@ -34,7 +34,10 @@ MODE=${MODE:-demo} MVKPERF=${MVKPERF:-1} HUD=${HUD:-0} TIMEOUT=${TIMEOUT:-1500}
 ASSETS=${ASSETS:-$PERF_DIR/assets}
 OUT=$PERF_DIR/$NAME
 PORT=${PORT:-18496}
-[ "$MODE" = live ] && . "$HERE/testhost.sh"
+if [ "$MODE" = live ]; then
+  [ -f "$HERE/testhost.sh" ] || { echo "MODE=live needs your own test host script, testhost.sh, next to this script" >&2; exit 2; }
+  . "$HERE/testhost.sh"
+fi
 W="Library/Application Support/bar"
 DEMO=${DEMO:-redcomet-mobile-barb-mobile012.sdfz}
 [ -e "$OUT" ] && { echo "$OUT exists; pick another NAME" >&2; exit 2; }

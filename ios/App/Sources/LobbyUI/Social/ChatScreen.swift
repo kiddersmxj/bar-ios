@@ -1,7 +1,7 @@
 import BarLobby
 import SwiftUI
 
-/// The Chat tab (mockup docs/img/lobby-8-chat.png): one chip per conversation with its
+/// The Chat tab: one chip per conversation with its
 /// unread count (Room, Party, then direct messages and channels), the messages, one-tap
 /// presets and the text field. Lines starting with "!" go to the room as typed, for the
 /// autohost, as on PC.

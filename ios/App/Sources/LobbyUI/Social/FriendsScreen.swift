@@ -1,7 +1,7 @@
 import BarLobby
 import SwiftUI
 
-/// The Friends tab (mockup docs/img/lobby-7-friends-invite.png): the party when in one,
+/// The Friends tab: the party when in one,
 /// requests, friends online and offline with presence, and everyone else on the server
 /// to add. The shell puts the tab bar under it.
 struct FriendsScreen: View {
@@ -159,7 +159,7 @@ private struct FriendRow: View {
         case .watch(let b):
             BarButton("Watch", size: 11.5, height: 30) { Task { await model.join(b) } }.frame(width: 68)
         case .invite:
-            // In the lobby: the bright action button; away: the plain one (mockup 7).
+            // In the lobby: the bright action button; away: the plain one.
             BarButton("Invite", kind: user.away ? .simple : .link, size: 11.5, height: 30) {
                 Task { await model.invite(user) }
             }

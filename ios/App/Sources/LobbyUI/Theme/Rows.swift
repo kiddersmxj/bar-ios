@@ -45,7 +45,7 @@ struct RankPresenceIcon: View {
     }
 }
 
-/// One line of a team list, as Chobby's battle room draws a user (mockup 3): team colour
+/// One line of a team list, as Chobby's battle room draws a user: team colour
 /// bar, rank or robot, name, crown for the boss, "(you)", "PC", the bot's profile on a
 /// second line, drag grip, faction picture, ready tick or cross.
 struct PlayerRow: View {

@@ -1,7 +1,6 @@
 import Foundation
 
-// The lobby data bar-lobby-data writes on the game host and bar-content serves under
-// /lobby/ (docs/content.md, Lobby data). Field names follow the JSON.
+// A content server's lobby data, served under /lobby/ (docs/content.md, Lobby data). Field names follow the JSON.
 
 /// A JSON scalar: modoption defaults are strings, numbers, bools or absent.
 public enum JSONValue: Codable, Hashable, Sendable, CustomStringConvertible {

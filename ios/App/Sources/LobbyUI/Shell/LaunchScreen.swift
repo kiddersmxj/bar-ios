@@ -1,11 +1,10 @@
 import SwiftUI
 import UIKit
 
-/// Launch and login (mockup docs/img/lobby-1-loading.png): BAR's loading art, the
-/// heading logo, and one window at the bottom with the three steps, the download, a tip.
-/// On BAR's official lobby the same window holds the server choice, the BAR sign-in, Make
-/// an account and the email code (mockups docs/img/lobby-signin-*.png). Holding the logo
-/// for two seconds opens the old join screen (debug).
+/// Launch and login: BAR's loading art, the heading logo, and one window at the bottom
+/// with the three steps, the download, a tip. On BAR's official lobby the same window
+/// holds the server choice, the BAR sign-in, Make an account and the email code. Holding
+/// the logo for two seconds opens the old join screen (debug).
 struct LaunchScreen: View {
     @Environment(LobbyApp.self) private var app
     enum Field: Hashable { case name, password, password2, email, code }
@@ -182,7 +181,7 @@ struct LaunchScreen: View {
         }
         .padding(.top, 14)
     }
-    // MARK: BAR's official lobby (mockups docs/img/lobby-signin-*.png)
+    // MARK: BAR's official lobby
 
     /// Mockup 1: where to play, as two picture cards; BAR's lobby is picked by default.
     private func serverChoice(_ flow: LaunchFlow) -> some View {
@@ -283,7 +282,7 @@ struct LaunchScreen: View {
         .onChange(of: flow.barName) { _, _ in if flow.errorIsBARs { flow.accountError = nil; flow.banned = false } }
     }
 
-    /// Make an account, in the app (no mockup; drawn as mockup 2): name, password twice,
+    /// Make an account, in the app, drawn like the launch steps: name, password twice,
     /// email, then BAR's email code.
     private func registerBlock(_ flow: LaunchFlow) -> some View {
         @Bindable var flow = flow

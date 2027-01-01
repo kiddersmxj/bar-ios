@@ -9,7 +9,7 @@
 set -u
 ENGINE=$1 DATA=$2 SCRIPT=$3 OUT=$4 SEED=${5:-12345}
 HERE=$(cd "$(dirname "$0")" && pwd)
-. "$HERE/host-caps"
+if [ -f "$HERE/host-caps" ]; then . "$HERE/host-caps"; else . "$HERE/limit-lib"; fi
 mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd)
 for i in 1 2; do
     W=$OUT/run$i
