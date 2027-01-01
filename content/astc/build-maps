@@ -24,7 +24,7 @@ Map tiles (SMT) stay DXT1; on a GPU without BC the engine recompresses them to E
 
 DIR holds one extracted map archive per subdirectory, named after the archive
 (red_comet_remake_1.8/); --archives holds the archives themselves (default
-/opt/bar/data/maps), for their checksums. Writes OUT/<name>_astc.sdz and prints each
+~/build/bar/data/maps), for their checksums. Writes OUT/<name>_astc.sdz and prints each
 path and overlay name. Byte for byte reproducible; converted files are cached by
 source md5.
 """
@@ -194,7 +194,7 @@ def build(src, out_dir, archives, ddsastc, cache):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", required=True)
-    ap.add_argument("--archives", default="/opt/bar/data/maps")
+    ap.add_argument("--archives", default=os.path.expanduser("~/build/bar/data/maps"))
     ap.add_argument("--ddsastc", default=os.path.expanduser("~/build/bar-astc/ddsastc"))
     ap.add_argument("--cache", default=os.path.expanduser("~/build/bar-astc/mapcache"))
     ap.add_argument("--out", default=os.path.expanduser("~/build/bar-astc/out"))

@@ -13,7 +13,7 @@ modinfo.lua carries overlayChecksum, the BAR package's own archive checksum, rea
 from an archive cache the host engine wrote, so the engine leaves the overlay off
 for any other build of BAR.
 
-    build-textures [--data /opt/bar/data] [--bar-version V]
+    build-textures [--data DIR] [--bar-version V]
                    [--ddsastc PATH] [--cache DIR] [--out DIR]
                    [--any-build [--also-version V]...]
 
@@ -23,7 +23,8 @@ MD5 being that of the DXT file it was made from, and the engine serves it only o
 that exact file. A build's textures that are not in it stay BAR's own DXT ones.
 --also-version adds the textures of more builds (only those not already in it).
 
-Runs on game-host. Reads BAR's rapid package and pool directly. Prints the archive
+Runs where BAR's data is (--data, default ~/build/bar/data, an engine write dir with
+rapid/, packages/ and pool/). Reads BAR's rapid package and pool directly. Prints the archive
 path and its name. Converted files are cached by source md5, so a rebuild is quick.
 The archive is byte for byte reproducible.
 """
@@ -137,7 +138,7 @@ def convert(ddsastc, src, dst, name):
 def main():
     conf = read_conf(os.path.join(REPO, "game", "mobile.conf"))
     ap = argparse.ArgumentParser()
-    ap.add_argument("--data", default="/opt/bar/data")
+    ap.add_argument("--data", default=os.path.expanduser("~/build/bar/data"))
     ap.add_argument("--bar-version", default=conf.get("BAR_VERSION"))
     ap.add_argument("--ddsastc", default=os.path.expanduser("~/build/bar-astc/ddsastc"))
     ap.add_argument("--cache", default=os.path.expanduser("~/build/bar-astc/cache"))
