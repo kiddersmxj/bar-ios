@@ -20,8 +20,9 @@ enum TouchPath: String {
 /// widgets/user/ there, a path the engine never serves from an overlay); its keyed
 /// overrides (`md5/...`) and LuaIntro and cursor files are not copied.
 enum TouchWidgets {
-    /// The engine scans the bundle's engine data dir before the content dir, so it takes
-    /// this copy over a `games/bar-touch.sdz` a content server may also list.
+    /// The bundle's engine data dir comes before the content dir in the engine's data dirs
+    /// (Engine.swift), so the engine takes this copy over a `games/bar-touch.sdz` a content
+    /// server may also list.
     static var archive: URL { AppPaths.engineResources.appendingPathComponent("games/bar-touch.sdz") }
     static var widgetsDir: URL { AppPaths.writeDir.appendingPathComponent("LuaUI/Widgets", isDirectory: true) }
     static var includeDir: URL { AppPaths.writeDir.appendingPathComponent("LuaUI/Include", isDirectory: true) }

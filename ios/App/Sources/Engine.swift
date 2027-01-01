@@ -151,10 +151,12 @@ struct EngineLaunch {
             ("TouchSafeInsetBottom", String(format: "%.0f", insets.bottom)),
         ], in: settings)
         AppLog.write("safe area \(insets.left) \(insets.right) \(insets.top) \(insets.bottom) pt")
-        // The content dir first, then the bundle's base content. The write dir is passed
-        // on the command line and is not inside either. SPRING_ISOLATED must stay unset
-        // (operations.md: it is read as a path).
-        setenv("SPRING_DATADIR", AppPaths.contentDir.path + ":" + AppPaths.engineResources.path, 1)
+        // The bundle's engine data (base content and the Touch overlay) first, then the
+        // content dir: for two archive files of the same name the first data dir wins, so
+        // the bundled bar-touch.sdz beats a content server's (TouchWidgets.swift). The write
+        // dir is passed on the command line and is not inside either. SPRING_ISOLATED must
+        // stay unset (operations.md: it is read as a path).
+        setenv("SPRING_DATADIR", AppPaths.engineResources.path + ":" + AppPaths.contentDir.path, 1)
         unsetenv("SPRING_ISOLATED")
         unsetenv("SPRING_WRITEDIR")
         // The AI code is in the app's Frameworks folder (Recoil ios-0006, docs/offline.md).
