@@ -207,6 +207,8 @@ final class LobbyApp {
     func enterOffline() {
         pages.removeAll()
         phase = .offline
+        // Offline only, the launch steps never ran: convert what is on the phone.
+        PhoneTextures.shared.start()
         runTestSteps()
     }
 

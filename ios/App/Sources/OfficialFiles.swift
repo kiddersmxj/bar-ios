@@ -93,6 +93,8 @@ final class OfficialFiles: @unchecked Sendable {
             throw error
         }
         Self.offlineGame = g
+        // The game's and map's textures, converted for a phone without BC.
+        Task { @MainActor in PhoneTextures.shared.start() }
         return g
     }
 
