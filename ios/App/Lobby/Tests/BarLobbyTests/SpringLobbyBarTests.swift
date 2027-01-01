@@ -334,10 +334,10 @@ final class SpringLobbyBarTests: XCTestCase {
     func testRoomListAndOwnRoom() async throws {
         let (f, l) = try fake()
         let log = Log(l.events())
-        let me = try await l.signIn(name: "kestrel", password: "secret")
-        XCTAssertEqual(me.name, "kestrel")
+        let me = try await l.signIn(name: "tester", password: "secret")
+        XCTAssertEqual(me.name, "tester")
         let login = try XCTUnwrap(f.lines().first { $0.hasPrefix("LOGIN ") })
-        XCTAssertEqual(login, "LOGIN kestrel \(SpringLobby.hash("secret")) 0 * BAR Mobile\t\(userID)\tb sp")
+        XCTAssertEqual(login, "LOGIN tester \(SpringLobby.hash("secret")) 0 * BAR Mobile\t\(userID)\tb sp")
         _ = await log.wait { _ in self.lastRooms(log).first?.maxPlayers == 8 }
         let rooms = lastRooms(log)
         XCTAssertEqual(rooms.map(\.id), [101, 102])
@@ -362,7 +362,7 @@ final class SpringLobbyBarTests: XCTestCase {
         XCTAssertEqual(lastRooms(log).last?.title, "1v1 | Ranked")
 
         let b = try await l.joinBattle(101, password: nil)
-        XCTAssertEqual(Set(b.users.map(\.id)), ["alice", "bob", "kestrel"])
+        XCTAssertEqual(Set(b.users.map(\.id)), ["alice", "bob", "tester"])
         XCTAssertEqual(b.user("bob")?.isSpectator, true)
         XCTAssertFalse(f.lines().contains { $0.contains("!status") })
         let state = await log.wait { if case .battle(let b) = $0 { return b.bosses == ["alice"] }; return false }
@@ -391,7 +391,7 @@ final class SpringLobbyBarTests: XCTestCase {
     func testStartSeenFromStatus() async throws {
         let (f, l) = try fake()
         let log = Log(l.events())
-        _ = try await l.signIn(name: "kestrel", password: "secret")
+        _ = try await l.signIn(name: "tester", password: "secret")
         _ = await log.wait { _ in self.lastRooms(log).first?.maxPlayers == 8 }
         XCTAssertEqual(lastRooms(log).map(\.inGame), [false, true])
         XCTAssertEqual(lastRooms(log).map { $0.startedAt == nil }, [true, true])
@@ -414,7 +414,7 @@ final class SpringLobbyBarTests: XCTestCase {
         let (f, l) = try fake()
         f.fullData = true
         let log = Log(l.events())
-        _ = try await l.signIn(name: "kestrel", password: "secret")
+        _ = try await l.signIn(name: "tester", password: "secret")
         _ = await log.wait { _ in self.lastRooms(log).first?.maxPlayers == 8 }
         let r = try XCTUnwrap(lastRooms(log).first)
         XCTAssertTrue(r.playersKnown)
@@ -431,7 +431,7 @@ final class SpringLobbyBarTests: XCTestCase {
         XCTAssertFalse(PhoneEngine.runs("spring 2026.11.06"))
         let (f, l) = try fake()
         let log = Log(l.events())
-        _ = try await l.signIn(name: "kestrel", password: "secret")
+        _ = try await l.signIn(name: "tester", password: "secret")
         _ = await log.wait { _ in self.lastRooms(log).first?.maxPlayers == 8 }
         let ids = try await l.battles().map(\.id)
         XCTAssertEqual(ids, [101, 102])
@@ -444,7 +444,7 @@ final class SpringLobbyBarTests: XCTestCase {
         await l.signOut()
         // A phone on the other engine sees the other way round.
         let (f2, other) = try fake { $0.engineVersion = "2026.11.06" }
-        _ = try await other.signIn(name: "kestrel", password: "secret")
+        _ = try await other.signIn(name: "tester", password: "secret")
         XCTAssertFalse(f2.logins().isEmpty)
         let otherIDs = try await other.battles().map(\.id)
         XCTAssertEqual(otherIDs, [103])
@@ -463,16 +463,16 @@ final class SpringLobbyBarTests: XCTestCase {
         let (f, l) = try fake()
         f.spadsRooms = true
         let log = Log(l.events())
-        _ = try await l.signIn(name: "kestrel", password: "secret")
+        _ = try await l.signIn(name: "tester", password: "secret")
         let b = try await l.hostBattle(title: "mine", password: nil)
         XCTAssertEqual(b.id, 105)
-        XCTAssertEqual(b.bosses, ["kestrel"])
+        XCTAssertEqual(b.bosses, ["tester"])
         let sent = f.lines()
         let joins = sent.filter { $0.hasPrefix("JOINBATTLE ") }
         XCTAssertEqual(joins.map { $0.split(separator: " ")[1] }, ["104", "105"])
         XCTAssertTrue(joins.allSatisfy { $0.split(separator: " ")[2] == "empty" })
         XCTAssertEqual(sent.filter { $0 == "LEAVEBATTLE" }.count, 1)
-        XCTAssertTrue(sent.contains("SAYBATTLE !boss kestrel"))
+        XCTAssertTrue(sent.contains("SAYBATTLE !boss tester"))
         do { _ = try await l.hostBattle(title: "mine", password: "pw"); XCTFail() } catch {
             XCTAssertEqual(error as? LobbyError, .refused("BAR's rooms take no password from the phone"))
         }
@@ -491,9 +491,9 @@ final class SpringLobbyBarTests: XCTestCase {
         }
 
         do { try await l.start(); XCTFail() } catch {
-            XCTAssertEqual(error as? LobbyError, .notReady(["kestrel"]))
+            XCTAssertEqual(error as? LobbyError, .notReady(["tester"]))
         }
-        let mine = try XCTUnwrap(lastRoom(log)?.user("kestrel"))
+        let mine = try XCTUnwrap(lastRoom(log)?.user("tester"))
         var st = mine.status
         st.ready = true
         try await l.setMyStatus(st, colour: nil)
@@ -505,7 +505,7 @@ final class SpringLobbyBarTests: XCTestCase {
         XCTAssertEqual(launch.host, "1.2.3.5")
         XCTAssertEqual(launch.port, 8455)
         XCTAssertEqual(launch.scriptPassword, script)
-        XCTAssertEqual(launch.playerName, "kestrel")
+        XCTAssertEqual(launch.playerName, "tester")
         XCTAssertFalse(launch.spectator)
 
         try await l.setBoss(nil)
@@ -525,12 +525,12 @@ final class SpringLobbyBarTests: XCTestCase {
     func testWatchRunningRoom() async throws {
         let (f, l) = try fake()
         let log = Log(l.events())
-        _ = try await l.signIn(name: "kestrel", password: "secret")
+        _ = try await l.signIn(name: "tester", password: "secret")
         _ = await log.wait { _ in self.lastRooms(log).first?.maxPlayers == 8 }
         let before = Date()
         let b = try await l.joinBattle(102, password: nil)
         XCTAssertTrue(b.inGame)
-        _ = await log.wait { _ in self.lastRoom(log)?.user("kestrel") != nil }
+        _ = await log.wait { _ in self.lastRoom(log)?.user("tester") != nil }
         try await Task.sleep(nanoseconds: 200_000_000)
         let status = try XCTUnwrap(f.lines().last { $0.hasPrefix("MYBATTLESTATUS ") })
         let bits = try XCTUnwrap(Int(status.split(separator: " ")[1]))
@@ -538,8 +538,8 @@ final class SpringLobbyBarTests: XCTestCase {
         _ = await log.wait { _ in self.lastRoom(log)?.startedAt != nil }
         let started = try XCTUnwrap(lastRoom(log)?.startedAt)
         XCTAssertEqual(before.timeIntervalSince(started), 725, accuracy: 3)
-        _ = await log.wait { _ in self.lastRoom(log)?.user("kestrel")?.status.isPlayer == false }
-        XCTAssertEqual(lastRoom(log)?.user("kestrel")?.isSpectator, true)
+        _ = await log.wait { _ in self.lastRoom(log)?.user("tester")?.status.isPlayer == false }
+        XCTAssertEqual(lastRoom(log)?.user("tester")?.isSpectator, true)
 
         try await l.rejoinGame()
         XCTAssertTrue(f.lines().contains("SAYBATTLE !joinas spec"))
@@ -549,7 +549,7 @@ final class SpringLobbyBarTests: XCTestCase {
         XCTAssertEqual(launch.host, "1.2.3.5")
         XCTAssertEqual(launch.port, 8453)
         XCTAssertEqual(launch.scriptPassword, String(join.split(separator: " ")[3]))
-        XCTAssertEqual(launch.playerName, "kestrel")
+        XCTAssertEqual(launch.playerName, "tester")
         XCTAssertTrue(launch.spectator)
 
         try await l.rejoinGame()
@@ -582,7 +582,7 @@ final class SpringLobbyBarTests: XCTestCase {
         f.room101Boss = ""
         f.spadsRooms = true
         let log = Log(l.events())
-        _ = try await l.signIn(name: "kestrel", password: "secret")
+        _ = try await l.signIn(name: "tester", password: "secret")
         do { _ = try await l.joinBattle(106, password: "nope"); XCTFail() } catch {
             XCTAssertEqual(error as? LobbyError, .wrongPassword)
         }
@@ -596,8 +596,8 @@ final class SpringLobbyBarTests: XCTestCase {
         let started = await log.wait { if case .voteStarted = $0 { return true }; return false }
         guard case .voteStarted(let command, let by)? = started else { return XCTFail("no voteStarted") }
         XCTAssertEqual(command, "set map Comet Catcher Remake 1.8")
-        XCTAssertEqual(by, "kestrel")
-        _ = await log.wait { _ in self.lastRoom(log)?.vote?.yes == ["kestrel"] }
+        XCTAssertEqual(by, "tester")
+        _ = await log.wait { _ in self.lastRoom(log)?.vote?.yes == ["tester"] }
         let v = try XCTUnwrap(lastRoom(log)?.vote)
         XCTAssertEqual(v.command, "set map Comet Catcher Remake 1.8")
         XCTAssertEqual(v.need, 2)
@@ -613,7 +613,7 @@ final class SpringLobbyBarTests: XCTestCase {
         let passed = log.all.contains { if case .chat(let m) = $0 { return m.isSystem && m.text.hasPrefix("Vote for command") }; return false }
         XCTAssertTrue(passed, "SPADS's line shows without its * ")
 
-        do { try await l.setBoss("kestrel"); XCTFail() } catch {
+        do { try await l.setBoss("tester"); XCTFail() } catch {
             XCTAssertEqual(error as? LobbyError, .refused(
                 "You are not allowed to call command \"callvote boss\" in current context (there is more than one player in the lobby)"))
         }
@@ -694,13 +694,13 @@ final class SpringLobbyBarTests: XCTestCase {
     func testDeniedNeverRetries() async throws {
         let (f, l) = try fake()
         f.set(.denied)
-        do { _ = try await l.signIn(name: "kestrel", password: "wrong"); XCTFail() } catch {
+        do { _ = try await l.signIn(name: "tester", password: "wrong"); XCTFail() } catch {
             XCTAssertEqual(error as? LobbyError, .denied("Invalid password"))
         }
         // Signed in, then a reconnect is refused: it stops there.
         f.set(.normal)
         let log = Log(l.events())
-        _ = try await l.signIn(name: "kestrel", password: "secret")
+        _ = try await l.signIn(name: "tester", password: "secret")
         f.set(.denied)
         f.dropAll()
         let out = await log.wait { if case .connection(.signedOut) = $0 { return true }; return false }
@@ -712,7 +712,7 @@ final class SpringLobbyBarTests: XCTestCase {
     func testLoggedOutElsewhereStops() async throws {
         let (f, l) = try fake()
         let log = Log(l.events())
-        _ = try await l.signIn(name: "kestrel", password: "secret")
+        _ = try await l.signIn(name: "tester", password: "secret")
         f.loggedOutElsewhere()
         let e = await log.wait { if case .signedInElsewhere = $0 { return true }; return false }
         XCTAssertNotNil(e)
@@ -724,7 +724,7 @@ final class SpringLobbyBarTests: XCTestCase {
     func testReconnectSpacing() async throws {
         let (f, l) = try fake { $0.reconnectSpacing = 0.5 }
         let log = Log(l.events())
-        _ = try await l.signIn(name: "kestrel", password: "secret")
+        _ = try await l.signIn(name: "tester", password: "secret")
         f.set(.flood)
         f.dropAll()
         _ = await log.wait(6) { _ in f.logins().count >= 3 }
@@ -748,8 +748,8 @@ final class SpringLobbyBarTests: XCTestCase {
         let (f, l) = try fake { $0.timeout = 1 }
         f.set(.queued)
         let log = Log(l.events())
-        let u = try await l.signIn(name: "kestrel", password: "secret")
-        XCTAssertEqual(u.name, "kestrel")
+        let u = try await l.signIn(name: "tester", password: "secret")
+        XCTAssertEqual(u.name, "tester")
         XCTAssertGreaterThanOrEqual(f.lines().filter { $0 == "c.auth.login_queue_heartbeat" }.count, 4)
         XCTAssertTrue(log.all.contains { if case .loginQueued = $0 { return true }; return false })
         await l.signOut()
@@ -757,16 +757,16 @@ final class SpringLobbyBarTests: XCTestCase {
 
     func testRefusedBeforeConnecting() async throws {
         let (f, l) = try fake()
-        do { _ = try await l.signIn(name: "kestrel", password: ""); XCTFail() } catch {
+        do { _ = try await l.signIn(name: "tester", password: ""); XCTFail() } catch {
             XCTAssertEqual(error as? LobbyError, .refused("Enter your BAR password"))
         }
         let (_, zero) = try fake { $0.userID = "0" }
-        do { _ = try await zero.signIn(name: "kestrel", password: "secret"); XCTFail() } catch {
+        do { _ = try await zero.signIn(name: "tester", password: "secret"); XCTFail() } catch {
             XCTAssertEqual(error as? LobbyError, .refused("This phone has no BAR user ID"))
         }
         XCTAssertTrue(f.logins().isEmpty)
-        _ = try await l.signIn(name: "kestrel", password: "secret")
-        do { _ = try await l.rename(to: "kestrel2"); XCTFail() } catch {
+        _ = try await l.signIn(name: "tester", password: "secret")
+        do { _ = try await l.rename(to: "tester2"); XCTFail() } catch {
             XCTAssertEqual(error as? LobbyError, .refused("Rename your account on BAR's website"))
         }
         XCTAssertFalse(f.lines().contains { $0.hasPrefix("RENAMEACCOUNT") })
@@ -795,7 +795,7 @@ final class SpringLobbyBarTests: XCTestCase {
             for _ in 0..<60 where statuses().count < n { try? await Task.sleep(nanoseconds: 50_000_000) }
         }
         await l.refreshSync()
-        _ = try await l.signIn(name: "kestrel", password: "secret")
+        _ = try await l.signIn(name: "tester", password: "secret")
         _ = try await l.joinBattle(102, password: nil)
         await waitStatuses(1)
         XCTAssertEqual(statuses().map(\.sync), [.unsynced])
@@ -816,7 +816,7 @@ final class SpringLobbyBarTests: XCTestCase {
     /// Never near Teiserver's 200 commands a minute.
     func testCommandCap() async throws {
         let (f, l) = try fake()
-        _ = try await l.signIn(name: "kestrel", password: "secret")
+        _ = try await l.signIn(name: "tester", password: "secret")
         for i in 0..<200 { try await l.say("hi \(i)", to: .direct("alice")) }
         try await Task.sleep(nanoseconds: 500_000_000)
         let sent = f.lines().filter { !$0.hasPrefix("LOGIN") }

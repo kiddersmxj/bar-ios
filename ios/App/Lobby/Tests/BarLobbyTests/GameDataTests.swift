@@ -49,11 +49,14 @@ final class GameDataTests: XCTestCase {
         XCTAssertEqual(JSONValue.number(3).scriptValue, "3")
     }
 
-    /// Against the live server, only when BAR_LOBBY_LIVE=1 (needs the tailnet).
+    /// Against an own content server, only with BAR_LOBBY_LIVE=1 and BAR_CONTENT_URL (its
+    /// manifest URL, as in local.conf).
     func testLive() async throws {
-        try XCTSkipUnless(ProcessInfo.processInfo.environment["BAR_LOBBY_LIVE"] == "1")
+        let env = ProcessInfo.processInfo.environment
+        let manifest = env["BAR_CONTENT_URL"].flatMap(URL.init(string:))
+        try XCTSkipUnless(env["BAR_LOBBY_LIVE"] == "1" && manifest != nil)
         let cache = FileManager.default.temporaryDirectory.appendingPathComponent("bar-lobby-test-\(UUID())")
-        let client = GameDataClient(base: URL(string: "https://bar.example.invalid/lobby/")!, cacheDir: cache)
+        let client = GameDataClient(base: manifest!.deletingLastPathComponent().appendingPathComponent("lobby/"), cacheDir: cache)
         let data = try await client.load()
         XCTAssertFalse(data.playableMaps.isEmpty)
         let thumb = try await client.file(data.playableMaps[0].images.thumb)

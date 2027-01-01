@@ -49,7 +49,7 @@ final class TouchCheckTests: XCTestCase {
         let (f, l) = try t.fake()
         f.spadsRooms = true
         let log = SpringLobbyTests.Log(l.events())
-        _ = try await l.signIn(name: "kestrel", password: "secret")
+        _ = try await l.signIn(name: "tester", password: "secret")
         _ = try await l.joinBattle(105, password: nil)
         f.push("SETSCRIPTTAGS " + Self.spadsTags())
         _ = await log.wait { _ in t.lastRoom(log)?.modOptions["allowunitcontrolwidgets"] == "1" }
