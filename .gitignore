@@ -28,6 +28,8 @@ cache/
 
 # Secrets and local config
 local.conf
+# Files of one's own the config points at, such as BAR_APP_ICON
+private/
 *.env
 .env*
 *.mobileprovision

@@ -1,6 +1,6 @@
 #include "Base.xcconfig"
 BAR_DISPLAY_NAME = BAR
 PRODUCT_BUNDLE_IDENTIFIER = $(BAR_BUNDLE_ID_BASE)
-ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
+ASSETCATALOG_COMPILER_APPICON_NAME = $(BAR_APP_ICON_SET)
 // Default; the release build or build.sh sets the real one on the command line.
 CURRENT_PROJECT_VERSION = 1

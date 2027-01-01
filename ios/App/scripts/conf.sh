@@ -25,12 +25,32 @@ bar_wrap() {
   if [ -n "${BAR_WRAP:-}" ]; then "$BAR_WRAP" "$kind" -- "$@"; else "$@"; fi
 }
 
+# bar_app_icon APP_DIR: BAR_APP_ICON (a 1024 x 1024 PNG; a relative path is from the
+# local.conf it is set in) as a generated asset catalog, used in place of the committed
+# icon. Without it the catalog is removed and the committed icon is the app's.
+bar_app_icon() {
+  local cat=$1/Resources/Local.generated.xcassets icon=${BAR_APP_ICON:-}
+  rm -rf "$cat"
+  [ -n "$icon" ] || return 0
+  case $icon in /*) ;; *) icon=$(dirname "${BAR_CONF_FILE:-.}")/$icon ;; esac
+  [ -f "$icon" ] || { echo "BAR_APP_ICON: no file $icon" >&2; return 1; }
+  [ "$(sips -g pixelWidth -g pixelHeight "$icon" | awk '/pixel/{print $2}' | tr '\n' ' ')" = "1024 1024 " ] \
+    || { echo "BAR_APP_ICON: $icon is not a 1024 x 1024 image" >&2; return 1; }
+  mkdir -p "$cat/LocalIcon.appiconset"
+  echo '{ "info" : { "author" : "xcode", "version" : 1 } }' > "$cat/Contents.json"
+  cp "$icon" "$cat/LocalIcon.appiconset/icon-1024.png"
+  cp "$1/Resources/Assets.xcassets/AppIcon.appiconset/Contents.json" "$cat/LocalIcon.appiconset/"
+  echo "[app] icon from $icon"
+}
+
 # bar_xcconfig FILE: the settings the Xcode build reads (Base.xcconfig includes it).
 bar_xcconfig() {
+  bar_app_icon "$(dirname "$(dirname "$1")")"
   {
     echo "// Generated from local.conf by scripts/conf.sh. Do not edit or commit."
     echo "BAR_BUNDLE_ID_BASE = $BAR_BUNDLE_ID"
     [ -n "${BAR_TEAM_ID:-}" ] && echo "DEVELOPMENT_TEAM = $BAR_TEAM_ID"
+    [ -n "${BAR_APP_ICON:-}" ] && echo "BAR_APP_ICON_SET = LocalIcon"
     # Info.plist values (project.yml); // would start a comment, so URLs are split.
     local k v sep='/$()/'
     for k in BAR_LOBBY_HOST BAR_LOBBY_PORT BAR_CONTENT_URL BAR_PUSH_URL BAR_GAME_HOST; do

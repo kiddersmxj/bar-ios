@@ -10,6 +10,9 @@ BAR_MAC=
 BAR_WRAP=
 # App bundle id (default com.example.bar); must be unique to your Apple team to sign for a phone
 BAR_BUNDLE_ID=
+# App icon of your own, a 1024 x 1024 PNG (default the committed icon); a relative
+# path is from this file's directory
+BAR_APP_ICON=
 # Apple team id that signs phone builds; empty leaves signing to Xcode
 BAR_TEAM_ID=
 # Lobby server the app offers besides BAR's (default none: BAR's official lobby only)

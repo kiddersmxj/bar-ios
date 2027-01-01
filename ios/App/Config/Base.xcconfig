@@ -36,6 +36,8 @@ HEADER_SEARCH_PATHS = $(inherited) $(BAR_ENGINE_HEADER_PATHS)
 OTHER_LDFLAGS = $(inherited) $(BAR_ENGINE_LDFLAGS) -lc++
 // Default stamp; build.sh passes the real one, the release build's comes from the generated file.
 BAR_BUILD_STAMP = unknown
+// The app icon set; LocalIcon when local.conf names an icon of one's own (BAR_APP_ICON).
+BAR_APP_ICON_SET = AppIcon
 // Written by scripts/engine-config.sh from the engine build tree; see docs/ios-app.md.
 #include? "Engine.generated.xcconfig"
 // Written from local.conf by scripts/conf.sh: bundle id, team, servers (Info.plist).

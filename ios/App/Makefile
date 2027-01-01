@@ -27,12 +27,14 @@ push:
 	@c=$$(git -C $(ROOT) describe --always --dirty 2>/dev/null) && echo "$$c" > .source-commit || [ -s .source-commit ] || echo unknown > .source-commit
 ifneq ($(MAC),)
 	ssh $(MAC) 'mkdir -p $(REMOTE)/ios $(REMOTE)/config'
-	rsync -a --delete --exclude Bar.xcodeproj --exclude 'Config/*.generated.xcconfig' --exclude signing.env ./ $(MAC):$(REMOTE)/ios/App/
+	rsync -a --delete --exclude Bar.xcodeproj --exclude 'Config/*.generated.xcconfig' --exclude Resources/Local.generated.xcassets --exclude signing.env ./ $(MAC):$(REMOTE)/ios/App/
 	@# --copy-unsafe-links: CAstc links ddsastc.cpp from content/astc.
 	rsync -a --delete --copy-unsafe-links --exclude .build $(ROOT)/ios/BarContent/ $(MAC):$(REMOTE)/ios/BarContent/
 	rsync -a --delete $(ROOT)/config/phone/ $(MAC):$(REMOTE)/config/phone/
 	@# The settings go with the copy; with no local.conf here, none there either.
 	if [ -f $(ROOT)/local.conf ]; then rsync -a $(ROOT)/local.conf $(MAC):$(REMOTE)/local.conf; else ssh $(MAC) 'rm -f $(REMOTE)/local.conf'; fi
+	@# An icon of one's own (BAR_APP_ICON) goes beside the copy's settings, named there.
+	$(if $(BAR_APP_ICON),rsync -a $(if $(filter /%,$(BAR_APP_ICON)),$(BAR_APP_ICON),$(ROOT)/$(BAR_APP_ICON)) $(MAC):$(REMOTE)/app-icon.png && ssh $(MAC) "sed -i '' 's|^BAR_APP_ICON=.*|BAR_APP_ICON=app-icon.png|' $(REMOTE)/local.conf")
 	@# The Touch overlay the app bundles is built from these (scripts/touch-overlay.sh).
 	rsync -a --delete $(ROOT)/widgets/ $(MAC):$(REMOTE)/widgets/
 	rsync -a --delete $(ROOT)/game/ $(MAC):$(REMOTE)/game/
