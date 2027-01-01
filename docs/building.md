@@ -35,14 +35,14 @@ one.
 | `BAR_WRAP` | A command the heavy steps run under, called as `$BAR_WRAP KIND -- COMMAND...` (KIND is `build`, `app-build`, `sync-test` or `sim-game`) | Run them directly |
 | `BAR_BUNDLE_ID` | The app's bundle id, unique to your team. Register it with the increased memory limit and extended virtual addressing capabilities before making a profile | `com.example.bar` |
 | `BAR_APP_ICON` | An icon of your own, a 1024 x 1024 PNG; a relative path is from `local.conf`'s directory | The committed icon |
-| `BAR_TEAM_ID` | Your Apple team id, for phone builds | Signing left to Xcode |
+| `BAR_TEAM_ID` | Your Apple team id, for phone builds | `make device` refuses (use `UNSIGNED=1`) |
 | `BAR_LOBBY_HOST`, `BAR_LOBBY_PORT` | A lobby of your own, offered besides BAR's ([lobby.md](lobby.md), Another Spring lobby) | BAR's official lobby only; port 8200 |
 | `BAR_CONTENT_URL` | A content server's manifest URL (Content server mode, [content.md](content.md)) | BAR's mirrors only |
 | `BAR_PUSH_URL` | Base URL that takes the app's push tokens | Push off, no push entitlement |
 | `BAR_GAME_HOST` | A game host for the debug join screen and `sync/live-join` | None |
 | `BAR_DEPLOY_HOST`, `BAR_DEPLOY_DATA` | An ssh host and its engine data dir, where `game/` and `content/astc/` deploy archives for a server of your own | Build only; deploy targets refuse |
-| `BAR_DEPLOY_SLOT` | A command the deploy host runs its heavy steps under | None |
-| `BAR_TEST_DEVICE` | A phone's device id, for device test scripts of your own | None |
+| `BAR_DEPLOY_SLOT` | A command prefix the deploy host runs its heavy steps under; it is given the step's name, then `--` and the command | None |
+| `BAR_TEST_DEVICE` | A phone's device id: `make device` installs on it, and device test scripts of your own use it | Build only, no install |
 
 ## Engine
 
@@ -160,20 +160,31 @@ To make a new iOS patch, edit the prepared tree and save `git diff -- <files>` t
 ios/App/scripts/lobby-art.sh     # BAR's lobby art, when any of it is missing
 make -C ios/App build            # Simulator build (scripts/build.sh sim)
 make -C ios/App sim              # install on the Simulator
+make -C ios/App seed             # copy a game content folder into the Simulator app
+make -C ios/App device           # iPhone build, signed for BAR_TEAM_ID (scripts/build.sh device)
 make -C ios/App run ARGS="-BarQuality low"
 make -C ios/App build ENGINE=headless
 ```
 
-`build.sh` builds for the Simulator only, signed ad hoc. It links the engine
-(`engine-config.sh`), fetches the lobby art when missing, writes the settings from
+`build.sh sim` builds for the Simulator, signed ad hoc; `build.sh device` builds for an
+iPhone. Either way it links the engine (`engine-config.sh`), fetches the lobby art when missing, writes the settings from
 `local.conf` into `Config/Local.generated.xcconfig`, generates `Bar.xcodeproj` and runs
 `xcodebuild`. The Simulator scripts use a Simulator device named `bar-headless`: make
 one (`xcrun simctl create bar-headless "iPhone 15"`) or pass `SIM_DEVICE=<name>`.
 
-For a phone, open the generated `ios/App/Bar.xcodeproj` in Xcode after a `make build`.
-It links the iPhone engine too when `build-engine.sh` built it. Pick the phone and sign
-with your team and a profile for `BAR_BUNDLE_ID` that has both memory capabilities.
-There is no make target for a device build.
+`make seed` copies a game content folder into the Simulator app's data container, so
+the app skips its first download: by default `content-test` under `BAR_BUILD_ROOT` on
+the Mac that builds, a folder laid out as `bar-content-sync --dest` writes it. Pass
+another folder to `scripts/sim.sh seed DIR`.
+
+For a phone, `make device` (`build.sh device`) needs the iPhone engine from
+`build-engine.sh` and an Apple account of `BAR_TEAM_ID`'s team signed in to Xcode on
+the Mac that builds. It signs with Xcode's automatic signing for that team, which
+registers `BAR_BUNDLE_ID` and turns on the capabilities the entitlements ask for, then
+installs on `BAR_TEST_DEVICE` when that is set. It refuses when `BAR_TEAM_ID` is empty.
+`UNSIGNED=1` builds for the iPhone without signing (a compile and link check) and
+installs nothing; `DRY_RUN=1` prints the `xcodebuild` command and stops. The signed path
+has only been tried on the author's own setup so far.
 
 - **Lobby art.** `ios/App/scripts/lobby-art.sh` fetches Chobby's package from BAR's
   public rapid repository and BAR's icon from BAR's lobby repository at a fixed commit
@@ -194,8 +205,9 @@ There is no make target for a device build.
   `BARSDL_*`, Mesa and the static MoltenVK, and the portable install as `engine/`.
   `scripts/engine-config.sh` remakes these when the engine is newer and writes
   `Config/Engine.generated.xcconfig`.
-- **Signing.** Manual code signing style, team from `BAR_TEAM_ID`, bundle id from
-  `BAR_BUNDLE_ID`. The Simulator build signs ad hoc. Entitlements: increased memory
+- **Signing.** `make device` signs automatically for `BAR_TEAM_ID`, bundle id from
+  `BAR_BUNDLE_ID`; the project's own setting is manual, for builds from Xcode. The
+  Simulator build signs ad hoc. Entitlements: increased memory
   limit, extended virtual addressing, and `aps-environment` only when `BAR_PUSH_URL` is
   set (added after the project is generated; a free account cannot sign push). Both
   memory capabilities must be on the App ID before the profile is made. A paid
@@ -238,6 +250,9 @@ app already installed on that phone (or `SIM=<device>` in the Simulator, plumbin
 only). It copies the bench widget and the reference demo into the app's container with
 `devicectl`, replays fixed segments at real speed, collects `app.log` and
 `infolog.txt`, and prints GO or NO-GO against the frame time and memory targets.
+`MODE=live` joins a BARb game on a test host instead of replaying the demo; it needs a
+test host script of your own, `scripts/testhost.sh`, that starts that game, and stops
+with a message without one.
 
 ## Texture overlays on the Mac
 

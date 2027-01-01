@@ -59,10 +59,11 @@ make -C ios/App build sim run      # Simulator build, install, launch
 
 The first engine build takes a long time: it fetches every pinned source, then builds
 Mesa, the libraries and two engines for both the Simulator and the iPhone. A step that
-is done is skipped next time. For a phone, open the generated `ios/App/Bar.xcodeproj` in
-Xcode and build it for the phone, signed with your team. There is no make target for a
-device build. [docs/building.md](docs/building.md) has every step, what each script
-does, and how to rebuild one part.
+is done is skipped next time. For a phone, set `BAR_TEAM_ID` and run
+`make -C ios/App device`: it signs with Xcode's automatic signing for that team and
+installs on `BAR_TEST_DEVICE` when set. This signed path has only been tried on the
+author's own setup so far. [docs/building.md](docs/building.md) has every step, what
+each script does, and how to rebuild one part.
 
 On launch the app signs in to BAR's official lobby. It offers a choice of server only
 when the build names a lobby of your own. Nothing large downloads at launch: a room
