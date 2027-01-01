@@ -1,0 +1,25 @@
+# Sourced by the sync scripts when there is no host-caps (a host's own caps) next to
+# them. bash 3.2 safe (live-join runs on macOS).
+#
+#   slot NAME SECONDS COMMAND [ARGS...]
+#
+# Runs COMMAND with SECONDS of wall clock at most: timeout, or perl's alarm where
+# there is no timeout (macOS). NAME is unused here.
+# No sound from any test client. The scripts also write Sound = 0.
+export SDL_AUDIODRIVER=dummy
+slot() {
+  _t=$2; shift 2
+  if command -v timeout > /dev/null; then
+    timeout -k 30 "$_t" "$@"
+  elif command -v perl > /dev/null; then
+    perl -e 'alarm shift; exec @ARGV or die "exec: $!\n"' "$_t" "$@"
+  else
+    "$@"
+  fi
+}
+
+#   slot_whole NAME SECONDS "$0" "$@"
+#
+# With host-caps this re-runs the whole script inside a host's caps; here the script
+# just goes on.
+slot_whole() { return 0; }

@@ -16,8 +16,8 @@ set -u
 ENGINE=$1 DATA=$2 DEMO=$3 OUT=$4 PORT=${5:-18460}
 HERE=$(cd "$(dirname "$0")" && pwd)
 TIMEOUT=${TIMEOUT:-7200}
-# On game-host the whole replay runs in the test slot (host-caps).
-. "$HERE/host-caps"; slot_whole replay $((TIMEOUT + 300)) "$0" "$@"
+# With host-caps (a host's own test slot) the whole replay runs in the slot.
+if [ -f "$HERE/host-caps" ]; then . "$HERE/host-caps"; else . "$HERE/limit-lib"; fi; slot_whole replay $((TIMEOUT + 300)) "$0" "$@"
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
 case $DEMO in /*) ;; *) DEMO=$PWD/$DEMO ;; esac

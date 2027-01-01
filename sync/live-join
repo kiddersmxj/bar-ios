@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# Join the live sync test from the ARM machine as spectator "armjoin".
+# Join the live sync test from the ARM machine as a spectator.
 #
 #   live-join ENGINE_DIR DATA_DIR OUT_DIR HOST_IP PORT
 #
+# HOST_IP empty means BAR_GAME_HOST from the environment (local.conf).
 # Stops after TIMEOUT seconds (default 820). Runs on macOS (bash 3.2); on the
-# Mac wrap it in BAR_WRAP, kind sync-test.
+# Mac wrap it in BAR_WRAP (kind sync-test) when that is set.
 set -u
-ENGINE=$1 DATA=$2 OUT=$3 IP=$4 PORT=$5
+ENGINE=$1 DATA=$2 OUT=$3 IP=${4:-${BAR_GAME_HOST:?no HOST_IP and no BAR_GAME_HOST}} PORT=$5
 HERE=$(cd "$(dirname "$0")" && pwd)
-# On game-host the whole join runs in the test slot (host-caps).
-. "$HERE/host-caps"; slot_whole live-join $(( ${TIMEOUT:-820} + 60 )) "$0" "$@"
+# With host-caps (a host's own test slot) the whole join runs in the slot.
+if [ -f "$HERE/host-caps" ]; then . "$HERE/host-caps"; else . "$HERE/limit-lib"; fi; slot_whole live-join $(( ${TIMEOUT:-820} + 60 )) "$0" "$@"
 mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd)
 printf 'LogFlushLevel = 0\nDumpGameStateOnDesync = 1\nSound = 0\n' > "$OUT/springsettings.cfg"
 python3 "$HERE/live-script" join --host-ip "$IP" --port "$PORT" > "$OUT/script.txt"

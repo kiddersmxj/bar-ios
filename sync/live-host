@@ -7,8 +7,8 @@
 # live-script). Start live-join on the ARM machine within about 20 s.
 # Prints the sync verdict when the game ends or after TIMEOUT seconds
 # (default 800, under the Mac's 15 minute step cap).
-# On game-host the engine runs through a test slot (host-caps): capped, one
-# test at a time; a busy slot ends this at once with "test-slot: busy".
+# With host-caps (a host's own test slot) the engine runs capped, one test at a
+# time; a busy slot ends this at once with "test-slot: busy".
 # The host also stops once the remote client has left (a phone that died) or
 # when no remote client has connected after JOIN_WAIT seconds (default 240).
 # KEEP_ON_LEAVE=1 keeps it running when the remote client leaves, for a client
@@ -16,11 +16,11 @@
 set -u
 ENGINE=$1 DATA=$2 OUT=$3 IP=$4 PORT=$5; shift 5
 HERE=$(cd "$(dirname "$0")" && pwd)
-. "$HERE/host-caps"
+if [ -f "$HERE/host-caps" ]; then . "$HERE/host-caps"; else . "$HERE/limit-lib"; fi
 mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd)
 printf 'LogFlushLevel = 0\nDumpGameStateOnDesync = 1\nSound = 0\n' > "$OUT/springsettings.cfg"
 # HOST_CFG: a file of extra settings for this host (allocation only, such as
-# /opt/bar/aihost.cfg for team games with four or more BARb).
+# the AI host settings for team games with four or more BARb).
 [ -n "${HOST_CFG:-}" ] && cat "$HOST_CFG" >> "$OUT/springsettings.cfg"
 python3 "$HERE/live-script" host --host-ip "$IP" --port "$PORT" "$@" > "$OUT/script.txt"
 

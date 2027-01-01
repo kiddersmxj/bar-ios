@@ -1,18 +1,17 @@
 #!/usr/bin/env bash
-# Replay a list of demos with sync/replay, one Mac lease per demo on
-# mac-host, and write one summary line per demo.
+# Replay a list of demos with sync/replay, each under BAR_WRAP (kind sync-test)
+# when that is set, and write one summary line per demo.
 #
 #   replay-batch LIST ENGINE_DIR DATA_DIR DEMO_DIR OUT_DIR [PORT]
 #
-# LIST is a replay list (id, kind, minutes, map, game, url); lines
+# LIST is tab separated: id, kind, minutes, map, game, url; lines
 # starting with # are skipped. Each demo is DEMO_DIR/<id>.sdfz. Results go to
 # OUT_DIR/<id>/ (the replay's write dir) and OUT_DIR/summary.tsv:
 #   id kind minutes exit wall last_frame target warnings first_warning_frame
 # exit is sync/replay's: 0 in sync, 1 desync, 2 did not finish; 75 or 77 are
-# the lease's (not now, leases off). A desync leaves the lease at exit 0;
+# the wrap's (not now, disabled). A desync leaves the wrap at exit 0;
 # three failures (2 and up) in a row stop the batch. TIMEOUT (seconds, default 2400) caps
-# one replay so it fits the Mac's 45 minute build step. LEASE=0 runs
-# without a lease (Linux hosts).
+# one replay so it fits a 45 minute wrapped step. LEASE=0 runs without BAR_WRAP.
 set -u
 LIST=$1 ENGINE=$2 DATA=$3 DEMOS=$4 OUT=$5 PORT=${6:-18460}
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -21,7 +20,6 @@ mkdir -p "$OUT"
 ENGINE=$(cd "$ENGINE" && pwd) DATA=$(cd "$DATA" && pwd) DEMOS=$(cd "$DEMOS" && pwd) OUT=$(cd "$OUT" && pwd)
 LIST=$(cd "$(dirname "$LIST")" && pwd)/$(basename "$LIST")
 export TIMEOUT=${TIMEOUT:-2400}
-LEASE_BIN=${BAR_WRAP:-}
 mkdir -p "$OUT"
 SUM=$OUT/summary.tsv
 [ -f "$SUM" ] || printf 'id\tkind\tminutes\texit\twall\tlast_frame\ttarget\twarnings\tfirst_warning_frame\n' > "$SUM"
@@ -38,8 +36,8 @@ grep -v '^#' "$LIST" | while IFS=$'\t' read -r id kind minutes map game url; do
     RUN=("$HERE/replay" "$ENGINE" "$DATA" "$demo" "$OUT/$id" "$PORT")
     WRAP='"$@"; rc=$?; echo $rc > "$RCF"; [ $rc -le 1 ] && exit 0; exit $rc'
     rm -f "$OUT/$id.rc"
-    if [ "${LEASE:-1}" = 1 ]; then
-        RCF=$OUT/$id.rc "$LEASE_BIN" sync-test -- \
+    if [ "${LEASE:-1}" = 1 ] && [ -n "${BAR_WRAP:-}" ]; then
+        RCF=$OUT/$id.rc "$BAR_WRAP" sync-test -- \
             bash -c "$WRAP" _ "${RUN[@]}" > "$OUT/$id.out" 2>&1 < /dev/null
     else
         RCF=$OUT/$id.rc bash -c "$WRAP" _ "${RUN[@]}" > "$OUT/$id.out" 2>&1 < /dev/null

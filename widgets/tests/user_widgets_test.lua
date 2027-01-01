@@ -46,7 +46,7 @@ local TEAMS = {
 }
 local PLAYERS = {
 	[0] = { name = "Alice", active = true, team = 0, ping = 0.031 },
-	[1] = { name = "kestrel", active = false, team = 1 },
+	[1] = { name = "tester", active = false, team = 1 },
 	[2] = { name = "watcher", active = true, spec = true, team = 0 },
 }
 
