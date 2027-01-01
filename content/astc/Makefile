@@ -15,7 +15,8 @@ MAPS ?= red_comet_remake_1.8 quicksilver_remake_1.24 fallendell_v4
 LOCALSRC ?= $(or $(BAR_BUILD_ROOT),$(HOME)/build/bar)-scratch/astc-mapsrc
 ASTCENC_TAG ?= 5.7.1
 BCDEC_COMMIT ?= 80859ed3b7afb1c527a2a99d70c61457bea72d0c
-# The heavy steps run under this on the host (BAR_DEPLOY_SLOT), e.g. a capped slot.
+# The heavy steps run under this prefix on the host (BAR_DEPLOY_SLOT), e.g. a capped
+# slot. It is given the step's name, then -- and the command.
 SLOT ?= $(if $(HOST),$(BAR_DEPLOY_SLOT))
 slot = $(if $(SLOT),$(SLOT) $(1) --)
 # $(call on,CMD): CMD on the host, or here. $(at): the copy prefix for the host.

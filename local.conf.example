@@ -29,7 +29,8 @@ BAR_GAME_HOST=
 BAR_DEPLOY_HOST=
 # Engine data dir on the deploy host, holding games/, maps/, rapid/ and pool/
 BAR_DEPLOY_DATA=
-# Command the deploy host runs its heavy steps under, e.g. a capped slot (default none)
+# Command prefix the deploy host runs its heavy steps under, e.g. a capped slot; it is
+# given the step's name, then -- and the command (default none)
 BAR_DEPLOY_SLOT=
 # Device UDID that make device installs on and device tests use (default none)
 BAR_TEST_DEVICE=
