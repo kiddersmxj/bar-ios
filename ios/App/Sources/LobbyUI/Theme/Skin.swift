@@ -29,6 +29,16 @@ struct SkinPart: Hashable {
     static let line = SkinPart(file: "tech_line.png", tiles: (0, 0, 0, 0))
     static let lineVertical = SkinPart(file: "tech_line_vert.png", tiles: (0, 0, 0, 0))
     static let startBox = SkinPart(file: "tech_startboxwindow.png", tiles: (2, 2, 2, 2))
+
+    /// A skin file's tile sizes, for the stand-in drawn when the art is not there yet.
+    static func tiles(of file: String) -> (CGFloat, CGFloat, CGFloat, CGFloat) {
+        let known: [SkinPart] = [.mainWindow, .mainWindowSmall, .panelBg, .panelBorder, .editBorder, .checkOn, .checkOff,
+                                 .progressEmpty, .progressFull, .combo, .comboWindow, .track, .line, .lineVertical, .startBox]
+        if let p = known.first(where: { $0.file == file }) { return p.tiles }
+        if file.hasPrefix("tech_button_small2") { return (22, 22, 22, 22) }
+        if file.hasPrefix("tech_button") { return (20, 20, 20, 20) }
+        return (4, 4, 4, 4)
+    }
 }
 
 /// RGBA 0 to 1, as skin.lua writes colours.
@@ -38,11 +48,18 @@ struct SkinColour: Hashable {
     static let white = SkinColour(1, 1, 1, 1)
 }
 
-private final class SliceCache {
+final class SliceCache {
     static let shared = SliceCache()
     private var pieces: [SkinPart: [CGImage?]] = [:]
     private var sizes: [SkinPart: CGSize] = [:]
     private let lock = NSLock()
+
+    /// Drops the cut images: the art changed (fetched on first launch).
+    func clear() {
+        lock.lock(); defer { lock.unlock() }
+        pieces = [:]
+        sizes = [:]
+    }
 
     func get(_ p: SkinPart) -> ([CGImage?], CGSize)? {
         lock.lock(); defer { lock.unlock() }

@@ -10,6 +10,8 @@ import UIKit
 @MainActor @Observable
 final class LobbyApp {
     static let shared = LobbyApp()
+    /// Goes up when BAR's art arrives (LaunchFlow), which redraws every screen.
+    var artVersion = 0
 
     /// The lobby for `Settings.lobbyServer`; a new one when Settings switches server.
     @ObservationIgnored private(set) var service: LobbyService = Lobby.makeService()

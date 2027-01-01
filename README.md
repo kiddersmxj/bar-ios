@@ -80,6 +80,17 @@ BAR's current game and the chosen starter map. The game is about 2 GB. On a phon
 before the A17 Pro, the app then converts the new textures on the phone before a game
 uses them ([docs/content.md](docs/content.md)).
 
+## Sideloading a prebuilt app
+
+Experimental. `make -C ios/App ipa` makes an unsigned `Bar.ipa` with no BAR art in it,
+for a tool that re-signs it with your own Apple ID, such as SideStore or AltStore. The
+app fetches BAR's lobby art from BAR's public sources on first launch. Whether a free
+Apple ID can sign the increased memory limit and extended virtual addressing
+entitlements is not confirmed; without them, phones with less memory may run out of
+memory in a game. Its icon is original art made for this project by an image model from
+a text-only prompt, not BAR's art and not endorsed by BAR. See
+[docs/building.md](docs/building.md), Sideloading a prebuilt app.
+
 ## Docs
 
 | Doc | What it covers |

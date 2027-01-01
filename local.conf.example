@@ -13,6 +13,9 @@ BAR_BUNDLE_ID=
 # App icon of your own, a 1024 x 1024 PNG (default BAR's icon, fetched at build time); a
 # relative path is from this file's directory
 BAR_APP_ICON=
+# 1: build without BAR's lobby art; the app fetches it from BAR's public sources on first
+# launch, and the icon is the project's own (default empty: the art is in the app)
+BAR_ART_AT_RUNTIME=
 # Apple team id that signs iPhone builds (make device); empty: make device refuses
 BAR_TEAM_ID=
 # Lobby server the app offers besides BAR's (default none: BAR's official lobby only)

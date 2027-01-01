@@ -11,13 +11,21 @@ BAR's public sources and runs this with --art, which writes the art only and lea
 committed fonts, tips and sources.tsv alone. Without --art it also writes those, from a
 directory that holds the game package's fonts and language/en/tips.json too.
 
+With --plan it reads and writes nothing and prints, per art file, its app path, its
+archive path and what is done to it (copy, width:W, jpeg-width:W, portrait:CX). A build
+that fetches the art at run time (BAR_ART_AT_RUNTIME, docs/lobby.md) makes the app's art
+manifest from that, and the app does the same work on the phone.
+
   python -I ios/App/scripts/lobby-assets.py <archives dir> ios/App/Resources/Lobby [--art]
+  python -I ios/App/scripts/lobby-assets.py --plan
 """
 import os, shutil, subprocess, sys
-from PIL import Image
 
-ART_ONLY = '--art' in sys.argv[1:]
-SRC, OUT = [a for a in sys.argv[1:] if a != '--art'][:2]
+PLAN = '--plan' in sys.argv[1:]
+ART_ONLY = PLAN or '--art' in sys.argv[1:]
+SRC, OUT = ([a for a in sys.argv[1:] if a not in ('--art', '--plan')] + ['', ''])[:2]
+if not PLAN:
+    from PIL import Image
 
 SKIN = 'luamenu/widgets/chili/skins/armada blues/'
 IMG = 'luamenu/images/'
@@ -26,6 +34,10 @@ BYAR = 'luamenu/configs/gameconfig/byar/'
 rows = []
 
 def put(src, dst, how=None):
+    if PLAN:
+        print('%s\t%s\t%s' % (dst, src, getattr(how, 'op', 'copy')))
+        rows.append((dst, src))
+        return
     s = os.path.join(SRC, src)
     d = os.path.join(OUT, dst)
     os.makedirs(os.path.dirname(d), exist_ok=True)
@@ -45,6 +57,7 @@ def width(w, quality=None):
             im.convert('RGB').save(d, quality=quality or 85, optimize=True, progressive=True)
         else:
             im.save(d, optimize=True)
+    f.op = 'width:%d' % w
     return f
 
 def magick(w):
@@ -57,6 +70,7 @@ def magick(w):
             subprocess.run(['sips', '-s', 'format', 'jpeg', '-s', 'formatOptions', '85',
                             '--resampleWidth', str(w), src, '--out', d],
                            check=True, stdout=subprocess.DEVNULL)
+    f.op = 'jpeg-width:%d' % w
     return f
 
 def raw(f):
@@ -71,6 +85,7 @@ def portrait(cx):
         cw = int(im.height * 0.56)
         x0 = int(max(0, min(im.width - cw, im.width * cx - cw / 2)))
         im.crop((x0, 0, x0 + cw, im.height)).save(d, quality=80, optimize=True, progressive=True)
+    f.op = 'portrait:%g' % cx
     return f
 
 # Skin: every image the lobby's controls use, unchanged (Chili's nine slices need the
@@ -123,6 +138,8 @@ for n, cx in [(1, 0.42), (2, 0.5), (3, 0.5), (5, 0.5), (7, 0.5), (8, 0.5), (10, 
 # BAR's icon, for in-app invite banners: buildResources/icon.png in bar-lobby
 put('bar-lobby/buildResources/icon.png', 'logo/bar-icon.png', width(180))
 
+if PLAN:
+    sys.exit(0)
 if ART_ONLY:
     print('wrote %d files to %s' % (len(rows), OUT))
     sys.exit(0)

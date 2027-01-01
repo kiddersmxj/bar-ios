@@ -5,6 +5,9 @@
 #   make device                       build for an iPhone, signed for BAR_TEAM_ID, and
 #                                     install on BAR_TEST_DEVICE when set
 #                                     (UNSIGNED=1: compile and link only; DRY_RUN=1)
+#   make ipa [IPA_BUNDLE_ID=id]       an unsigned prebuilt app without BAR's art, for
+#                                     sideloading (experimental, docs/building.md), to
+#                                     build/Bar.ipa here
 #   make sim                          install on the simulator
 #   make seed                         copy a game content folder into the app: the
 #                                     build Mac's BAR_BUILD_ROOT/content-test, e.g.
@@ -23,17 +26,18 @@ REMOTE = $(BROOT)/ios/app-src
 on = $(if $(MAC),ssh $(MAC) '$(1)',$(1))
 # APP_OUT and SIM_DEVICE pass through (a build and a Simulator of one's own), and
 # UNSIGNED and DRY_RUN for make device.
-pass = $(if $(APP_OUT),APP_OUT=$(APP_OUT) )$(if $(SIM_DEVICE),SIM_DEVICE=$(SIM_DEVICE) )$(if $(UNSIGNED),UNSIGNED=$(UNSIGNED) )$(if $(DRY_RUN),DRY_RUN=$(DRY_RUN) )
+# BAR_ART_AT_RUNTIME from the command line too, IPA_BUNDLE_ID for make ipa.
+pass = $(if $(APP_OUT),APP_OUT=$(APP_OUT) )$(if $(SIM_DEVICE),SIM_DEVICE=$(SIM_DEVICE) )$(if $(UNSIGNED),UNSIGNED=$(UNSIGNED) )$(if $(DRY_RUN),DRY_RUN=$(DRY_RUN) )$(if $(BAR_ART_AT_RUNTIME),BAR_ART_AT_RUNTIME=$(BAR_ART_AT_RUNTIME) )$(if $(IPA_BUNDLE_ID),IPA_BUNDLE_ID=$(IPA_BUNDLE_ID) )
 app = $(if $(MAC),ssh $(MAC) '$(pass)$(REMOTE)/ios/App/scripts/$(1)',$(pass)scripts/$(1))
 at = $(if $(MAC),$(MAC):)
 
-.PHONY: push build device sim seed run perf
+.PHONY: push build device ipa sim seed run perf
 push:
 	@# The commit the build comes from; an export without .git keeps the one written into it.
 	@c=$$(git -C $(ROOT) describe --always --dirty 2>/dev/null) && echo "$$c" > .source-commit || [ -s .source-commit ] || echo unknown > .source-commit
 ifneq ($(MAC),)
 	ssh $(MAC) 'mkdir -p $(REMOTE)/ios $(REMOTE)/config'
-	rsync -a --delete --exclude Bar.xcodeproj --exclude 'Config/*.generated.xcconfig' --exclude Resources/Local.generated.xcassets ./ $(MAC):$(REMOTE)/ios/App/
+	rsync -a --delete --exclude /build --exclude Bar.xcodeproj --exclude 'Config/*.generated.xcconfig' --exclude Resources/Local.generated.xcassets ./ $(MAC):$(REMOTE)/ios/App/
 	@# --copy-unsafe-links: CAstc links ddsastc.cpp from content/astc.
 	rsync -a --delete --copy-unsafe-links --exclude .build $(ROOT)/ios/BarContent/ $(MAC):$(REMOTE)/ios/BarContent/
 	rsync -a --delete $(ROOT)/config/phone/ $(MAC):$(REMOTE)/config/phone/
@@ -51,6 +55,15 @@ build: push
 
 device: push
 	$(call app,build.sh device)
+
+# The .ipa is made in the build output (APP_OUT, default BROOT/ios/app-build) and
+# copied here.
+IPA_FROM = $(or $(APP_OUT),$(BROOT)/ios/app-build)/Bar.ipa
+ipa: push
+	$(call app,build.sh ipa)
+	mkdir -p build
+	$(if $(MAC),rsync -a $(MAC):$(IPA_FROM) build/Bar.ipa,cp $(IPA_FROM) build/Bar.ipa)
+	@echo "build/Bar.ipa"
 
 sim:
 	$(call app,sim.sh install)

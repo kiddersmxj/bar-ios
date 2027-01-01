@@ -272,6 +272,13 @@ enum Settings {
         guard isSimulator, let v = d.string(forKey: "BarTestMirror"), !v.isEmpty else { return nil }
         return URL(string: v)
     }
+    /// Where a runtime-art build fetches BAR's lobby art from in a test run:
+    /// `-BarArtSource https://host` takes the scheme, host and port of every source in the
+    /// art manifest (RuntimeArt). Simulator only.
+    static var testArtSource: URL? {
+        guard isSimulator, let v = d.string(forKey: "BarArtSource"), !v.isEmpty else { return nil }
+        return URL(string: v)
+    }
     /// True in the Simulator with no test mirror and no opt-in: a room's game and map are
     /// never fetched from BAR's real mirrors by a test run that lost its launch arguments.
     static var barMirrorRefused: Bool { isSimulator && testMirror == nil && !allowLiveLobby }

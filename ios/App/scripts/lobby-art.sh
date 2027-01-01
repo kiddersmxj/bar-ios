@@ -6,7 +6,11 @@
 # becomes the app icon (BAR_APP_ICON in local.conf replaces it at build time). It does
 # nothing when every art file sources.tsv lists and the icon are there. Needs python3
 # with Pillow, or uv.
-#   lobby-art.sh           fetch and make the art when any is missing
+# With BAR_ART_AT_RUNTIME=1 (local.conf) the build carries none of BAR's art: this
+# removes it from Resources and writes Resources/Lobby/art-manifest.tsv instead
+# (art-manifest.py), from which the app fetches and makes the art on first launch
+# (docs/lobby.md). That needs only BAR's small package index, not the art.
+#   lobby-art.sh         fetch and make the art when any is missing
 #   lobby-art.sh --check   only say whether it is there (the Xcode build runs this)
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -27,6 +31,40 @@ missing() {
   done < "$LOBBY/sources.tsv"
   [ -s "$APPICON" ] || echo "the app icon"
 }
+
+MANIFEST=$LOBBY/art-manifest.tsv
+PIN="# lobby art manifest: $CHOBBY, bar-lobby icon $ICON_SHA256"
+
+# Every art file sources.tsv lists, and BAR's icon, that is in Resources.
+present() {
+  while IFS=$'\t' read -r path _; do
+    case $path in '#'*|fonts/*|text/*|'') continue ;; esac
+    [ ! -e "$LOBBY/$path" ] || echo "$LOBBY/$path"
+  done < "$LOBBY/sources.tsv"
+  [ ! -e "$APPICON" ] || echo "$APPICON"
+}
+
+if [ "${BAR_ART_AT_RUNTIME:-}" = 1 ]; then
+  if [ "${1:-}" = --check ]; then
+    left=$(present | head -1)
+    [ -z "$left" ] || { echo "error: BAR_ART_AT_RUNTIME build, but BAR's art is in ios/App/Resources ($left). Run ios/App/scripts/lobby-art.sh, which removes it."; exit 1; }
+    [ "$(head -1 "$MANIFEST" 2>/dev/null)" = "$PIN" ] || { echo "error: no art manifest for $CHOBBY in ios/App/Resources/Lobby. Run ios/App/scripts/lobby-art.sh."; exit 1; }
+    exit 0
+  fi
+  present | while IFS= read -r f; do rm -f "$f"; done
+  find "$LOBBY" -mindepth 1 -type d -empty -delete
+  [ "$(head -1 "$MANIFEST" 2>/dev/null)" = "$PIN" ] && exit 0
+  echo "[lobby-art] art at run time: the art manifest from BAR's package index"
+  TMP=$(mktemp -d)
+  trap 'rm -rf "$TMP"' EXIT
+  python3 -I "$HERE/rapid.py" "$CACHE" byar-chobby "$CHOBBY" --list > "$TMP/list"
+  python3 -I "$HERE/lobby-assets.py" --plan > "$TMP/plan"
+  python3 -I "$HERE/art-manifest.py" "$TMP/list" "$TMP/plan" "$MANIFEST.part" "$PIN" "$ICON_URL" "$ICON_SHA256"
+  mv "$MANIFEST.part" "$MANIFEST"
+  exit 0
+fi
+# A build with the art bundles no manifest.
+rm -f "$MANIFEST"
 
 first=$(missing)
 [ -z "$first" ] && exit 0
