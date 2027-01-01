@@ -82,7 +82,10 @@ public enum LobbyArt {
             case .timedOut: return "no answer"
             case .cannotFindHost, .dnsLookupFailed: return "name not found"
             case .cannotConnectToHost: return "connection refused"
-            default: return e.localizedDescription
+            // Without its closing full stop: callers put the reason inside a sentence.
+            default:
+                let text = e.localizedDescription
+                return text.hasSuffix(".") ? String(text.dropLast()) : text
             }
         }
         if let e = error as? ArtError, case .failed(_, _, let why) = e { return why }
