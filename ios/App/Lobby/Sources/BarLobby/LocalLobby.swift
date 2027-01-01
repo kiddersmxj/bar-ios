@@ -40,13 +40,13 @@ public actor LocalLobby: LobbyService {
         public init() {}
     }
 
-    /// The colours bar-script deals, in order.
+    /// The colours the game host's start script deals, in order.
     public static let colours: [TeamColour] = [
         TeamColour(0.10, 0.45, 1.00), TeamColour(1.00, 0.20, 0.15), TeamColour(0.15, 0.85, 0.25),
         TeamColour(1.00, 0.85, 0.10), TeamColour(0.80, 0.30, 1.00), TeamColour(0.10, 0.90, 0.90),
         TeamColour(1.00, 0.55, 0.10), TeamColour(0.95, 0.95, 0.95),
     ]
-    /// Two sides, left and right, as bar-script's "lr".
+    /// Two sides, left and right, as the game host's start script's "lr".
     public static let defaultBoxes: [Int: StartBox] = [
         0: StartBox(left: 0, top: 0, right: 0.25, bottom: 1), 1: StartBox(left: 0.75, top: 0, right: 1, bottom: 1),
     ]

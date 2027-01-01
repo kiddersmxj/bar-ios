@@ -452,7 +452,7 @@ public protocol LobbyService: AnyObject, Sendable {
     /// Rooms left out of `battles()` because the phone cannot run them (BAR: another engine).
     var hiddenRooms: Int { get async }
     /// Asks for an autohost to open a battle for us and make us its boss (BAR: a free
-    /// SPADS room taken with !boss; our own host: bar-host).
+    /// SPADS room taken with !boss; an own server: its game host).
     func hostBattle(title: String, password: String?) async throws -> Battle
     func joinBattle(_ id: BattleID, password: String?) async throws -> Battle
     func leaveBattle() async throws

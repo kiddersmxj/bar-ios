@@ -183,7 +183,7 @@ struct LaunchScreen: View {
     }
     // MARK: BAR's official lobby
 
-    /// Mockup 1: where to play, as two picture cards; BAR's lobby is picked by default.
+    /// Where to play, as two picture cards; BAR's lobby is picked by default.
     private func serverChoice(_ flow: LaunchFlow) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Where do you want to play?").barText(19, .heading).padding(.top, 4)
@@ -232,7 +232,7 @@ struct LaunchScreen: View {
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    /// Mockups 2 and 4: name, password, then Sign in. BAR's refusal shows in red under the
+    /// Name, password, then Sign in. BAR's refusal shows in red under the
     /// password in BAR's own words; a ban has no Sign in button.
     private func signInBlock(_ flow: LaunchFlow) -> some View {
         @Bindable var flow = flow
@@ -320,7 +320,7 @@ struct LaunchScreen: View {
         }
     }
 
-    /// Mockup 3: the six digit code from BAR's email; entering it accepts BAR's terms.
+    /// The six digit code from BAR's email; entering it accepts BAR's terms.
     private func codeBlock(_ flow: LaunchFlow) -> some View {
         @Bindable var flow = flow
         return VStack(alignment: .leading, spacing: 0) {
@@ -385,7 +385,7 @@ struct LaunchScreen: View {
         .frame(maxWidth: .infinity).frame(height: 64)
     }
 
-    /// Mockup 5: BAR's newest sign-in won elsewhere; nothing retries by itself.
+    /// BAR's newest sign-in won elsewhere; nothing retries by itself.
     private func barElsewhereBlock(_ flow: LaunchFlow) -> some View {
         let name = BarAccount.name ?? "Your account"
         return VStack(alignment: .leading, spacing: 0) {

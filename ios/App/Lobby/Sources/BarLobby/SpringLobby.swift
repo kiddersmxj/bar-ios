@@ -4,7 +4,7 @@ import CryptoKit
 #endif
 
 /// The Spring lobby protocol, as BAR's Chobby speaks it, against our lobby (uberserver
-/// plus the bar-room bot, docs/lobby.md). Who you are comes from the
+/// plus the room bot, docs/lobby.md). Who you are comes from the
 /// network the lobby runs on: the name is bound to your login there, and the password is ignored.
 ///
 /// Room changes (map, options, start boxes, boss, kick, start, invites) are chat commands
@@ -17,7 +17,7 @@ import CryptoKit
 /// With `Options.server` set to `.bar` it speaks to BAR's own Teiserver instead, with a
 /// real BAR account (docs/lobby.md).
 public actor SpringLobby: LobbyService {
-    /// Which lobby the line goes to. `.own` is an own uberserver and bar-room; `.bar` is
+    /// Which lobby the line goes to. `.own` is an own uberserver and room bot; `.bar` is
     /// BAR's Teiserver with its SPADS rooms.
     public enum Server: Sendable { case own, bar }
 
@@ -44,7 +44,7 @@ public actor SpringLobby: LobbyService {
         /// Whether this phone has the battle's game and map, for the sync bit. The app
         /// downloads what the host plays, so the default says yes.
         public var hasContent: @Sendable (_ map: String, _ game: String) -> Bool = { _, _ in true }
-        /// The channel where room bots say their room list line (bar-room's ROOMS_CHANNEL).
+        /// The channel where room bots say their room list line (the room bot's ROOMS_CHANNEL).
         public var roomsChannel = "bar_rooms"
         /// BAR only: the client name in LOGIN.
         public var clientName = SpringLobby.barClientName
@@ -82,7 +82,7 @@ public actor SpringLobby: LobbyService {
     /// BAR: a room's team layout, from `s.battle.teams` or SPADS's BarManager line.
     private struct Teams { var size: Int?; var count: Int? }
 
-    /// bar-room's "ROOM {json}" line in the rooms channel (docs/lobby.md).
+    /// The room bot's "ROOM {json}" line in the rooms channel (docs/lobby.md).
     struct RoomInfo: Decodable, Equatable {
         var id: Int
         var boss: [String]
@@ -1086,7 +1086,7 @@ public actor SpringLobby: LobbyService {
             peopleChanged()
         case "REMOVEUSER":
             users[rest] = nil
-            // Forget the status too: a bot that comes back (bar-room restarted) gets
+            // Forget the status too: a bot that comes back (the room bot restarted) gets
             // ADDUSER before its CLIENTSTATUS, and only a status change sends the people
             // list again. With the old status kept it stayed counted as a person.
             rawStatus[rest] = nil
@@ -1772,7 +1772,7 @@ public actor SpringLobby: LobbyService {
         return r
     }
 
-    /// With no boss anyone may run room commands (bar-room); with one, only the boss.
+    /// With no boss anyone may run room commands (the room bot); with one, only the boss.
     private func requireBossOrOpen() throws {
         let b = try currentRoom().battle
         if !b.bosses.isEmpty, let me = myself, !b.bosses.contains(me.id) { throw LobbyError.notBoss }

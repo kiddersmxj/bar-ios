@@ -131,7 +131,7 @@ final class LaunchFlow {
         elsewhere = device
         askName = false
         if official {
-            // Mockup 5: its own block, and nothing retries by itself.
+            // Its own block, and nothing retries by itself.
             account.state = .failed
             account.detail = BarAccount.name ?? ""
             accountScreen = .none

@@ -3,7 +3,7 @@ import Network
 import XCTest
 @testable import BarLobby
 
-/// A lobby on loopback that answers the way uberserver and bar-room did in a test
+/// A lobby on loopback that answers the way uberserver and the room bot did in a test
 /// run on 2026-11-30 (docs/lobby.md). Room 1 (founder barhost, pcfriend in it)
 /// and room 2 (founder barhost2, empty).
 final class FakeLobby: @unchecked Sendable {
@@ -83,11 +83,11 @@ final class FakeLobby: @unchecked Sendable {
         case "PING": send(c, "PONG")
         case "LOGIN":
             name = String(rest.split(separator: " ")[0])
-            send(c, "ACCEPTED \(name)", "MOTD Welcome", "ADDUSER barhost ?? 1 bar-room 0.1", "ADDUSER \(name) ?? 2 BAR-iOS 1.0",
+            send(c, "ACCEPTED \(name)", "MOTD Welcome", "ADDUSER barhost ?? 1 room-bot 0.1", "ADDUSER \(name) ?? 2 BAR-iOS 1.0",
                  "ADDUSER pcfriend ?? 3 Chobby",
                  "BATTLEOPENED 1 0 0 barhost game.example.invalid 8452 16 0 0 12345 spring\t2026.09.03\t\(map)\tBAR on an own server\tBAR Mobile 0.18",
                  "UPDATEBATTLEINFO 1 0 0 12345 \(map)", "JOINEDBATTLE 1 pcfriend", "CLIENTSTATUS barhost 64",
-                 "ADDUSER barhost2 ?? 4 bar-room 0.1",
+                 "ADDUSER barhost2 ?? 4 room-bot 0.1",
                  "BATTLEOPENED 2 0 0 barhost2 game.example.invalid 8452 16 0 0 12345 spring\t2026.09.03\t\(map)\tRoom two\tBAR Mobile 0.18",
                  "CLIENTSTATUS barhost2 64", "LOGININFOEND")
         case "JOINBATTLE":
@@ -120,7 +120,7 @@ final class FakeLobby: @unchecked Sendable {
         case "JOIN":
             send(c, "JOIN \(rest)", "CLIENTS \(rest) \(name)")
             if rest == "bar_rooms" {
-                // bar-room says its list line again for whoever joins.
+                // The room bot says its list line again for whoever joins.
                 send(c, "SAID bar_rooms barhost ROOM {\"boss\":[\"pcfriend\"],\"bots\":1,\"id\":1,\"maxunits\":500,"
                      + "\"players\":1,\"pve\":\"RaptorsAI\",\"ranked\":false,\"specs\":0,\"started\":1764500000}")
             }
@@ -134,7 +134,7 @@ final class FakeLobby: @unchecked Sendable {
         }
     }
 
-    /// bar-room's answers.
+    /// The room bot's answers.
     private func room(_ c: NWConnection, _ text: String) {
         let words = text.dropFirst().split(separator: " ").map(String.init)
         switch words.first {
@@ -226,13 +226,13 @@ final class SpringLobbyTests: XCTestCase {
         }
     }
 
-    /// The room bot reconnecting (bar-room restarted) is still a bot, not a person online.
+    /// The room bot reconnecting (the room bot restarted) is still a bot, not a person online.
     func testBotThatComesBackIsNotAPerson() async throws {
         let (f, l) = try fake()
         let log = Log(l.events())
         _ = try await l.signIn(name: "tester", password: "")
         _ = await log.wait { if case .people = $0 { return true }; return false }
-        f.push("REMOVEUSER barhost", "ADDUSER barhost ?? 1 bar-room 0.1", "CLIENTSTATUS barhost 64")
+        f.push("REMOVEUSER barhost", "ADDUSER barhost ?? 1 room-bot 0.1", "CLIENTSTATUS barhost 64")
         _ = await log.wait { if case .people(let p) = $0 { return p.contains { $0.name == "barhost" } }; return false }
         try await Task.sleep(nanoseconds: 1_000_000_000)
         let last = log.all.compactMap { e -> [User]? in if case .people(let p) = e { return p }; return nil }.last

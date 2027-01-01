@@ -59,10 +59,12 @@ return {{
 	depend = {{}},
 }}
 """
-# Archive caches written by engines that read /opt/bar/data: the host service's,
-# then test runs'. Each holds every archive's checksum with its mtime.
-CACHES = ("/var/lib/bar/cache/ArchiveCache*.lua", "/var/lib/bar/aihost/cache/ArchiveCache*.lua",
-          "~/bar-tests/runs/*/cache/ArchiveCache*.lua")
+# Archive caches written by engines that read the same data: an engine run on the data
+# dir itself, then a game host's services. Each holds every archive's checksum with its
+# mtime. BAR_ARCHIVE_CACHES (globs split by ":") replaces the list.
+CACHES = (tuple(os.environ["BAR_ARCHIVE_CACHES"].split(":")) if os.environ.get("BAR_ARCHIVE_CACHES")
+          else (os.path.join(ROOT, "data", "cache", "ArchiveCache*.lua"),
+                "/var/lib/bar/cache/ArchiveCache*.lua", "/var/lib/bar/aihost/cache/ArchiveCache*.lua"))
 
 
 def archive_checksum(path):

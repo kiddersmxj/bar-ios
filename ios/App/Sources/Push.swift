@@ -149,7 +149,7 @@ final class Push: NSObject, UNUserNotificationCenterDelegate {
             return
         }
         guard let invite = PushInvite(userInfo: info) else { return }
-        // bar-room's !invite sends this older payload with the room's battle id. In the
+        // The room bot's !invite sends this older payload with the room's battle id. In the
         // lobby that opens the room; only direct join test runs use the join screen.
         if !Settings.autoJoin, let battle = Int(invite.room) {
             AppLog.write("push: invite tapped, room \(battle)")
