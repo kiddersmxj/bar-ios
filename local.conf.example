@@ -1,0 +1,32 @@
+# Copy to local.conf (gitignored) and fill in what you need. KEY=value, no spaces
+# around =, no quotes: make, the shell and the build scripts all read this file.
+# Empty means the default in the comment above the key.
+
+# Third-party trees and build output (default $HOME/build/bar on the machine that builds)
+BAR_BUILD_ROOT=
+# ssh host that runs the Apple builds; empty builds on this Mac
+BAR_MAC=
+# Command heavy build steps run under, called as: BAR_WRAP KIND -- COMMAND...; empty runs them directly
+BAR_WRAP=
+# App bundle id (default com.example.bar); must be unique to your Apple team to sign for a phone
+BAR_BUNDLE_ID=
+# Apple team id that signs phone builds; empty leaves signing to Xcode
+BAR_TEAM_ID=
+# Lobby server the app offers besides BAR's (default none: BAR's official lobby only)
+BAR_LOBBY_HOST=
+# Its port (default 8200)
+BAR_LOBBY_PORT=
+# Manifest URL of your own content server (default none: game and maps from BAR's mirrors)
+BAR_CONTENT_URL=
+# Base URL that takes the app's push tokens (default none: push off, no push entitlement)
+BAR_PUSH_URL=
+# Game host the debug join screen and the live tests use (default none)
+BAR_GAME_HOST=
+# ssh host that make deploy copies game archives to (default none: deploy refuses)
+BAR_DEPLOY_HOST=
+# Engine data dir on the deploy host, holding games/, maps/, rapid/ and pool/
+BAR_DEPLOY_DATA=
+# Command the deploy host runs its heavy steps under, e.g. a capped slot (default none)
+BAR_DEPLOY_SLOT=
+# Device UDID for device tests (default none)
+BAR_TEST_DEVICE=

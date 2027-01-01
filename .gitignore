@@ -27,6 +27,7 @@ downloads/
 cache/
 
 # Secrets and local config
+local.conf
 *.env
 .env*
 *.mobileprovision

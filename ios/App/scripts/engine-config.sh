@@ -1,14 +1,15 @@
 #!/bin/bash
-# Point the Xcode project at the engine built on mac-host. Runs on the Mac.
+# Point the Xcode project at the engine built on this Mac.
 #   [ENGINE=gfx|headless] [ETAG=-name] engine-config.sh APP_DIR
 # Remakes the engine objects and link arguments (engine-lib.sh) when the engine
 # build is newer, then writes APP_DIR/Config/Engine.generated.xcconfig, which
 # Base.xcconfig includes. build.sh (Simulator) and the release build step (for
-# iPhone builds) both call it. The engine trees stay in ~/build/bar/ios.
+# iPhone builds) both call it. The engine trees stay in $BAR_BUILD_ROOT/ios.
 set -eu
 SRC=${1:?usage: engine-config.sh APP_DIR}
-IOS=$HOME/build/bar/ios
 HERE=$(cd "$(dirname "$0")" && pwd)
+. "$HERE/conf.sh"
+IOS=$BAR_BUILD_ROOT/ios
 ENGINE=${ENGINE:-gfx}
 case $ENGINE in gfx) G=1 SFX=-gfx${ETAG:-} BIN=spring ;; headless) G=0 SFX= BIN=spring-headless ;;
                 *) echo "ENGINE must be gfx or headless" >&2; exit 2 ;; esac
@@ -19,7 +20,7 @@ for p in sim dev; do
   bin=$IOS/build$SFX-$p/$BIN
   lib=$IOS/app-engine$SFX-$p/libbar-engine-objs.a
   [ -f "$bin" ] || continue
-  mesa=${MESA_LIB:-$HOME/build/bar/ios-mesa-$p/lib/libbar-mesa.a}
+  mesa=${MESA_LIB:-$BAR_BUILD_ROOT/ios-mesa-$p/lib/libbar-mesa.a}
   if [ ! -f "$lib" ] || [ "$bin" -nt "$lib" ] || { [ $G = 1 ] && [ "$mesa" -nt "$lib" ]; }; then
     PLAT=$p GFX=$G ETAG=${ETAG:-} "$HERE/engine-lib.sh"
   fi
@@ -43,7 +44,7 @@ gen=$SRC/Config/Engine.generated.xcconfig
     fw=$IOS/engine$SFX-$p-frameworks
     [ -d "$fw" ] && echo "BAR_AI_FRAMEWORKS_DIR[sdk=$sdk*] = $fw"
     if [ $G = 1 ]; then
-      echo "BAR_ENGINE_HEADER_PATHS[sdk=$sdk*] = $IOS/prefix-$p/include $HOME/build/bar/ios-mesa-$p/include"
+      echo "BAR_ENGINE_HEADER_PATHS[sdk=$sdk*] = $IOS/prefix-$p/include $BAR_BUILD_ROOT/ios-mesa-$p/include"
     fi
   done
 } > "$gen"

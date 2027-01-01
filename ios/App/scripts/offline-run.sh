@@ -1,12 +1,12 @@
 #!/bin/bash
 # Offline skirmish in the Simulator (docs/offline.md): the app hosts the game itself
-# and runs BARb, no host anywhere. On mac-host, inside a sim-game lease:
-#   $BAR_WRAP sim-game -- offline-run.sh NAME SECONDS [APP ARGS...]
+# and runs BARb, no host anywhere. On the Mac, under BAR_WRAP's sim-game kind when set:
+#   offline-run.sh NAME SECONDS [APP ARGS...]
 # Installs the build, seeds CONTENT (a synced content dir) when set, copies the probe
 # widget (widgets/tests/offline_probe.lua, PROBE=path) into the write dir, launches with
 # -BarSkirmish YES plus APP ARGS, takes a screenshot every SHOT_EVERY s (default 120),
 # then pulls app.log, infolog.txt and the start script into
-# ~/build/bar/ios/offline/runs/NAME/ and stops the app.
+# $BAR_BUILD_ROOT/ios/offline/runs/NAME/ and stops the app.
 # SIM_DEVICE (default bar-offline) and APP_OUT as for sim.sh.
 # EXTRA_WIDGETS: more widget files for the write dir. BG="AT:FOR ...": at AT s after
 # launch send the app to the background for FOR s (opens Settings, then brings the
@@ -15,7 +15,8 @@ set -eu
 NAME=${1:?usage: offline-run.sh NAME SECONDS [APP ARGS...]} SECS=${2:?seconds}; shift 2
 export SIM_DEVICE=${SIM_DEVICE:-bar-offline}
 HERE=$(cd "$(dirname "$0")" && pwd)
-OUT=$HOME/build/bar/ios/offline/runs/$NAME
+. "$HERE/conf.sh"
+OUT=$BAR_BUILD_ROOT/ios/offline/runs/$NAME
 [ -e "$OUT" ] && { echo "run $NAME exists" >&2; exit 2; }
 mkdir -p "$OUT"
 "$HERE/sim.sh" install
@@ -34,7 +35,7 @@ while :; do
   t=$(( $(date +%s) - start ))
   [ $t -ge "$SECS" ] && break
   if [ -n "$bgback" ] && [ $t -ge "$bgback" ]; then
-    xcrun simctl launch "$SIM_DEVICE" com.example.bar > /dev/null   # running already: brings it back
+    xcrun simctl launch "$SIM_DEVICE" "$BAR_BUNDLE_ID" > /dev/null   # running already: brings it back
     echo "foreground at $t s"; bgback=
   elif [ -z "$bgback" ] && [ ${#BGS[@]} -gt 0 ] && [ $t -ge "${BGS[0]%%:*}" ]; then
     xcrun simctl launch "$SIM_DEVICE" com.apple.Preferences > /dev/null

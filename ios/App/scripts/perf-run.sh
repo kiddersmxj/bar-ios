@@ -1,16 +1,15 @@
 #!/bin/bash
 # Performance run: the app plays a fixed scene with a fixed camera path at real speed,
 # perf_bench.lua logs render figures once a second, and perf-report.py prints the
-# verdict. Runs on mac-host (docs/ios-app.md, Performance runs).
+# verdict. Runs on the build Mac (docs/ios-app.md, Performance runs).
 #   DEVICE=<udid> perf-run.sh NAME    on a phone (paired, unlocked)
 #   SIM=<device>  perf-run.sh NAME    in the iOS Simulator (plumbing only)
-# Needs, in $ASSETS (default ~/build/bar/ios/perf/assets, put there by `make perf`):
+# Needs, in $ASSETS (default $PERF_DIR/assets, put there by `make perf`):
 # perf_bench.lua and the reference demo (DEMO, default redcomet-mobile-barb-mobile012.sdfz).
 #   MODE     demo (default): the phone replays the demo itself and skips to each
 #            segment (app with -BarDemo, commit fd8ac46). live: joins a BARb game
 #            on the test host at 1x (PORT, default 18496) and waits for each segment
-#   HOST_ON  live: game-host (default) or mac (testhost.sh). A BARb game wants about 6G,
-#            above the game-host slot's cap, so a live run goes on the Mac
+#   live mode needs testhost.sh (where the host runs) next to this script
 #   PLAN     plan file to use instead of the default for MODE
 #   DEMO     demo file in $ASSETS (default the BAR Mobile 0.12 reference demo). A demo
 #            replays only with its exact game archive in the app's content
@@ -22,15 +21,19 @@
 #            ('"mesa_glthread":"false","MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS":"0"')
 #   TIMEOUT  wall clock limit in seconds (default 1500)
 #   LOBBY_ARGS  lobby for the app, plain words (default -BarLocalLobby YES)
+#   BUNDLE   the app (default com.example.bar); PERF_DIR where runs go
+#            (default ~/build/bar/ios/perf; make perf passes both from local.conf)
 set -u
 NAME=${1:?usage: perf-run.sh NAME}
 BUNDLE=${BUNDLE:-com.example.bar}
+PERF_DIR=${PERF_DIR:-$HOME/build/bar/ios/perf}
+case $PERF_DIR in /*) ;; *) PERF_DIR=$HOME/$PERF_DIR ;; esac
 MODE=${MODE:-demo} MVKPERF=${MVKPERF:-1} HUD=${HUD:-0} TIMEOUT=${TIMEOUT:-1500}
-ASSETS=${ASSETS:-$HOME/build/bar/ios/perf/assets}
+ASSETS=${ASSETS:-$PERF_DIR/assets}
 HERE=$(cd "$(dirname "$0")" && pwd)
-OUT=$HOME/build/bar/ios/perf/$NAME
+OUT=$PERF_DIR/$NAME
 PORT=${PORT:-18496}
-. "$HERE/testhost.sh"
+[ "$MODE" = live ] && . "$HERE/testhost.sh"
 W="Library/Application Support/bar"
 DEMO=${DEMO:-redcomet-mobile-barb-mobile012.sdfz}
 [ -e "$OUT" ] && { echo "$OUT exists; pick another NAME" >&2; exit 2; }

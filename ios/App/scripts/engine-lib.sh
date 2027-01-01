@@ -1,7 +1,7 @@
 #!/bin/bash
 # Turn an iOS engine build tree into something the app links.
 #   PLAT=sim|dev [GFX=1] [ETAG=-name] engine-lib.sh
-# Reads ~/build/bar/ios/build-$PLAT, or build-gfx-$PLAT for the graphical engine
+# Reads $BAR_BUILD_ROOT/ios/build-$PLAT, or build-gfx-$PLAT for the graphical engine
 # (engine.sh must have built it), and writes to app-engine-$PLAT (app-engine-gfx-$PLAT):
 #   libbar-engine-objs.a  the executable's own objects, main renamed to bar_engine_main
 #   res/                  base content and LuaUI files
@@ -12,7 +12,8 @@
 set -eu
 PLAT=${PLAT:-sim}
 case $PLAT in sim|dev) ;; *) echo "PLAT must be sim or dev" >&2; exit 2 ;; esac
-IOS=$HOME/build/bar/ios
+. "$(dirname "$0")/conf.sh"
+IOS=$BAR_BUILD_ROOT/ios
 if [ "${GFX:-0}" = 1 ]; then
   # ETAG picks an engine tree of one's own (engine.sh): build-gfx$ETAG-$PLAT and so on.
   T=${ETAG:-}
@@ -58,10 +59,10 @@ if [ "${GFX:-0}" = 1 ]; then
   SDL_SWAP=$IOS/prefix-$PLAT/lib/libSDL2.a
   /opt/homebrew/opt/llvm/bin/llvm-objcopy "${ren[@]}" "$SDL_SWAP" "$OUT/libSDL2-bar.a"
   nm "$OUT/libSDL2-bar.a" 2>/dev/null | grep -q ' T _BARSDL_SDL_GL_SwapWindow$' || { echo "SDL rename failed" >&2; exit 1; }
-  MVK=$HOME/build/bar/dl-moltenvk/MoltenVK/MoltenVK/static/MoltenVK.xcframework
+  MVK=$BAR_BUILD_ROOT/dl-moltenvk/MoltenVK/MoltenVK/static/MoltenVK.xcframework
   MVK=$MVK/$([ "$PLAT" = sim ] && echo ios-arm64-simulator || echo ios-arm64)/libMoltenVK.a
   # MESA_LIB links a Mesa archive of one's own (a patched Mesa under test).
-  MESA=${MESA_LIB:-$HOME/build/bar/ios-mesa-$PLAT/lib/libbar-mesa.a}
+  MESA=${MESA_LIB:-$BAR_BUILD_ROOT/ios-mesa-$PLAT/lib/libbar-mesa.a}
   [ -f "$MVK" ] && [ -f "$MESA" ] || { echo "need $MVK and $MESA (ios/mesa/static.sh)" >&2; exit 1; }
 fi
 

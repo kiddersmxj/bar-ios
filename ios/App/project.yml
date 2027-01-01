@@ -1,5 +1,5 @@
-# XcodeGen spec for the BAR iOS app. The .xcodeproj is generated from this on
-# mac-host (scripts/build.sh) and never committed.
+# XcodeGen spec for the BAR iOS app. The .xcodeproj is generated from this by
+# scripts/build.sh and never committed.
 name: Bar
 options:
   deploymentTarget:
@@ -11,7 +11,7 @@ packages:
     path: ../BarContent
   BarLobby:
     path: Lobby
-# One variant only: com.example.bar. Two apps would each hold the 2.1 GB of content.
+# One variant only (BAR_BUNDLE_ID). Two apps would each hold the 2.1 GB of content.
 configs:
   Release: release
 configFiles:
@@ -50,6 +50,12 @@ targets:
         # Set per build (the release build, or build.sh for the Simulator), so every run shows which build ran.
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         BarBuildStamp: $(BAR_BUILD_STAMP)
+        # Servers from local.conf (scripts/conf.sh); empty means none (AppInfo.swift).
+        BarLobbyHost: $(BAR_LOBBY_HOST)
+        BarLobbyPort: $(BAR_LOBBY_PORT)
+        BarContentURL: $(BAR_CONTENT_URL)
+        BarPushURL: $(BAR_PUSH_URL)
+        BarGameHost: $(BAR_GAME_HOST)
         LSRequiresIPhoneOS: true
         UIRequiresFullScreen: true
         UIStatusBarHidden: true
@@ -62,7 +68,7 @@ targets:
         UIRequiredDeviceCapabilities: [arm64]
         # bar://room/<id>, bar://invite/<id>, bar://friends (LobbyApp.swift, DeepLink).
         CFBundleURLTypes:
-          - CFBundleURLName: com.example.bar
+          - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER)
             CFBundleURLSchemes: [bar]
         UILaunchScreen: {}
         UIApplicationSupportsIndirectInputEvents: true
@@ -77,9 +83,8 @@ targets:
       properties:
         com.apple.developer.kernel.increased-memory-limit: true
         com.apple.developer.kernel.extended-virtual-addressing: true
-        # Game invites (docs/ios-app.md, Push notifications). The release build signs with
-        # whatever the profile says: production for the ad hoc build.
-        aps-environment: development
+        # aps-environment (game invites) is added after generation only when
+        # BAR_PUSH_URL is set (scripts/conf.sh): a free Apple account cannot sign it.
     postBuildScripts:
       - name: Copy engine base content
         basedOnDependencyAnalysis: false

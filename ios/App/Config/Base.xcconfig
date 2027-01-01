@@ -1,8 +1,9 @@
 // Build settings for the one variant (Release.xcconfig adds the rest). No signing
-// here: the release build signs iPhone builds, the Simulator build signs ad hoc.
+// here: phone builds are signed by whoever builds them, the Simulator build signs ad hoc.
 
 PRODUCT_NAME = Bar
-// The App ID, registered on the Apple team with both memory capabilities.
+// The App ID needs both memory capabilities on its team. Set in local.conf
+// (BAR_BUNDLE_ID); this is the default when the generated file has none.
 BAR_BUNDLE_ID_BASE = com.example.bar
 SDKROOT = iphoneos
 SUPPORTED_PLATFORMS = iphoneos iphonesimulator
@@ -37,3 +38,5 @@ OTHER_LDFLAGS = $(inherited) $(BAR_ENGINE_LDFLAGS) -lc++
 BAR_BUILD_STAMP = unknown
 // Written by scripts/engine-config.sh from the engine build tree; see docs/ios-app.md.
 #include? "Engine.generated.xcconfig"
+// Written from local.conf by scripts/conf.sh: bundle id, team, servers (Info.plist).
+#include? "Local.generated.xcconfig"
