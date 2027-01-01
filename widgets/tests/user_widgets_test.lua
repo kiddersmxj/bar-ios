@@ -45,7 +45,7 @@ local TEAMS = {
 	[4] = { ally = 2, gaia = true },
 }
 local PLAYERS = {
-	[0] = { name = "Alice", active = true, team = 0, ping = 0.031 },
+	[0] = { name = "Ada", active = true, team = 0, ping = 0.031 },
 	[1] = { name = "tester", active = false, team = 1 },
 	[2] = { name = "watcher", active = true, spec = true, team = 0 },
 }
@@ -304,7 +304,7 @@ do
 		end
 	end
 	check("players, user: four teams, no Gaia", #teams, 4)
-	check("players, user: own ally team first, own team marked", teams[1].me == true and teams[1].name == "Alice")
+	check("players, user: own ally team first, own team marked", teams[1].me == true and teams[1].name == "Ada")
 	check("players, user: own team says you", teams[1].status, "you")
 	check("players, user: ally who left is dim", teams[2].status == "left" and teams[2].dim == true)
 	check("players, user: AI named and marked", teams[3].name == "BARb" and teams[3].status == "AI")

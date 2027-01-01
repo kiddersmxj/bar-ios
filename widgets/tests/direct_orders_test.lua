@@ -1,7 +1,7 @@
 -- Off-engine test of Mobile Orders, Mobile Build and Mobile Groups on the direct path
 -- (docs/touch-controls.md, Touch as BAR user widgets): loaded as BAR loads a user widget,
 -- with the sandbox's debug table (traceback and getinfo only, no input emulation), they
--- must give every order themselves. Also checks the game widget path (our server's Touch
+-- must give every order themselves. Also checks the game widget path (the own server's Touch
 -- overlay) still emulates shift and the cursor as before.
 -- Run from the repo root with LuaJIT (Lua 5.1, as in Recoil):
 --   luajit widgets/tests/direct_orders_test.lua
@@ -353,7 +353,7 @@ do -- the engine path (no gesture layer): shift goes on the engine's order, not 
 	check("orders engine: red queue leaves the engine's order", o.widget:CommandNotify(CMD.FIGHT, { 1, 0, 2 }, { coded = 0 }), false)
 end
 
-do -- our server's game widget path: unchanged, shift held as a key while armed in the engine
+do -- the own server game widget path: unchanged, shift held as a key while armed in the engine
 	local w, WG = setup({ noGestures = true, gameWidget = true })
 	local o = load("widgets/mobile_orders.lua", w, WG)
 	o.widget:Initialize()
@@ -521,7 +521,7 @@ do
 	b.widget:Shutdown()
 end
 
-do -- our server's game widget path: unchanged, emulateMouseMove and no takeover
+do -- the own server game widget path: unchanged, emulateMouseMove and no takeover
 	local w, WG, b = buildSetup({ gameWidget = true })
 	check("build game widget: not direct", WG.mobileBuild.direct(), false)
 	armSolar(w, WG, b)

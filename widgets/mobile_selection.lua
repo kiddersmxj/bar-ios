@@ -653,7 +653,7 @@ local stripPanel = {
 -- drawing
 
 -- Deselect, as a text button in BAR's order menu look (BAR draws commands as text). It
--- was BAR's ecostats cross turned 45 degrees until 0.22; it was hard to tell what it did.
+-- was BAR's ecostats cross turned 45 degrees until 0.22, and players could not tell what it did.
 -- On the desktop a left click on empty ground deselects; on the phone that tap gives
 -- the context order, so the button stays (a two finger tap also deselects).
 local function drawDeselect(c, pressed)

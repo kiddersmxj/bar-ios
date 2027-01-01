@@ -1016,13 +1016,13 @@ do -- TouchDirect 1 in a game widget with the call-ins: direct, fingers from the
 	check("nothing emulated on the direct path", #w.emulated, 0)
 end
 
-do -- our server's game: a game widget with emulation keeps the emulated path
+do -- the own server game: a game widget with emulation keeps the emulated path
 	local w = loadWidget({ emulate = true, callins = true, getTouches = false })
 	w.units = { { id = 1, team = 0, def = 1, x = 300, y = 200 } }
 	check("emulated path with emulate functions", tostring(w.WG.touchInput.direct), "false")
 	play(w, tap(300, 200))
-	check("emulated tap is an emulated left click", table.concat(w.emulated, " "):find("press1 release1") ~= nil, true)
-	check("emulated tap selects nothing itself", #w.selected, 0)
+	check("own server tap is an emulated left click", table.concat(w.emulated, " "):find("press1 release1") ~= nil, true)
+	check("own server tap selects nothing itself", #w.selected, 0)
 end
 
 do -- GetTouches wins over the call-ins when the engine has both

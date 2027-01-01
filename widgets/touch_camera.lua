@@ -49,7 +49,7 @@ local RX_MIN, RX_MAX = PI * 0.51, PI * 0.99 -- the spring controller's own clamp
 -- Zoom tilt: the spring camera's pitch follows its distance, flatter close in
 -- and closer to overhead far out. Applied as a change, so a tilt the player set by
 -- hand is kept as an offset. Off by default from BAR Mobile 0.24 (TouchZoomTilt 1 turns
--- it on): BAR's spring camera keeps its pitch when zooming, and zooming
+-- it on): BAR's spring camera keeps its pitch when zooming, and in testing zooming
 -- in toward a side view made buildings impossible to place.
 local TILT_NEAR_DIST, TILT_FAR_DIST = 600, 4000
 local TILT_NEAR_RX, TILT_FAR_RX = PI * 0.70, PI * 0.86

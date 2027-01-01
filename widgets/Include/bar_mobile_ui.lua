@@ -505,7 +505,7 @@ function M.stateLights(x0, y0, x1, y1, count, on, colors)
 end
 
 -- A button label's size and lines (BAR Mobile 0.29): shrunk to fit the width as BAR's
--- order menu fits its cell text, but never under 9 pt, which stays readable on the phone
+-- order menu fits its cell text, but never under 9 pt, which still reads on a phone
 -- (docs/mobile-ui-design.md, Small fixes). A label still too wide at 9 pt breaks onto
 -- two lines at the space nearest its middle; one word stays on one line at 9 pt and may
 -- use the button's padding.

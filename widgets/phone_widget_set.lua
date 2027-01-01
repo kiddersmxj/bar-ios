@@ -7,7 +7,7 @@
 -- Loading LuaUI and 0.3 GB less in game, Lua heap 78 MB down to 35 MB. Figures and how they
 -- were taken: docs/graphics.md, LuaUI memory.
 --
--- Two ways in. As a game widget (the Touch overlay, our server's game) it gets the real
+-- Two ways in. As a game widget (the Touch overlay, the own server game) it gets the real
 -- handler and switches DEFAULT_OFF off once with DisableWidget, so the player can turn
 -- them back on. As a BAR user widget (LuaUI/Widgets in the write dir, official rooms)
 -- there is no real handler and no widget switching, so DEFAULT_OFF and the effect widgets
@@ -93,7 +93,7 @@ local REPLACED = {
 -- the choice is kept. Each costs Lua every frame; together about 25 ms a second late in a
 -- 2v2 on the iPhone 12 (quality.md, Full content on the iPhone 12).
 -- Never here: the range and coverage widgets and BAR's LOS view, which are game
--- information (2026-12-18). Kept on as well: AdvPlayersList Music Player New, which
+-- information (decided 2026-12-18). Kept on as well: AdvPlayersList Music Player New, which
 -- plays BAR's music.
 local DEFAULT_OFF = {
 	"Converter Usage", -- Settings, Interface

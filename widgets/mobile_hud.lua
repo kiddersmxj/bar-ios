@@ -9,7 +9,7 @@
 --     Factories. Tap and hold as in the design's rail table.
 --   * The banner: one line under the top bar; any widget sets it through the kit.
 --   * The game menu: speed row (against AI), Resume, Players, Chat, Settings, Resign,
---     Leave. Resign and Leave ask once more. No explanation lines (2026-11-30).
+--     Leave. Resign and Leave ask once more. No explanation lines (decided 2026-11-30).
 --   * Chat and the player list folded; the menu's Chat and Players open them.
 --   * The cursor hidden, the engine's clock, speed and fps readouts off.
 --   * TouchNotchMask 1 (island left) or 2 (right) draws the iPhone 15's island, rounded
@@ -23,7 +23,7 @@
 -- there is no real handler and no widget switching: BAR's AdvPlayersList and its clock
 -- line are replaced at load by Mobile Players (mobile_players.lua), which folds and opens
 -- itself from playersOpen here, and BAR's Minimap is left to whatever runs it. As a game
--- widget (the Touch overlay, our server's game) the player list folds by switching BAR's
+-- widget (the Touch overlay, the own server game) the player list folds by switching BAR's
 -- widgets, as before. TouchDirect 1 takes the user widget way from a game widget too.
 
 local widget = widget ---@type Widget
@@ -478,8 +478,8 @@ local function layout()
 end
 
 -- The rail (Commander, Idle builders, Army, Factories under the minimap) is gone from
--- BAR Mobile 0.22: it was hard to tell what it was, its slots showed units
--- the player did not have, and the idle slot repeated the commander's picture. Shortcuts, idle
+-- BAR Mobile 0.22: players could not tell what it was, its slots showed units
+-- they did not have, and the idle slot repeated the commander's picture. Shortcuts, idle
 -- builders and control groups are to be redone the BAR way (docs/roadmap.md). Its
 -- actions stay for the HUD's API; nothing draws or takes touches.
 local RAIL = false

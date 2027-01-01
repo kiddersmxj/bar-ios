@@ -39,7 +39,7 @@
 -- and from mouse input.
 --
 -- Two paths (docs/touch-controls.md, Touch as BAR user widgets). As a game widget (the
--- Touch overlay on our server) the cursor is moved with debug.emulateMouseMove. As a BAR
+-- Touch overlay on an own server) the cursor is moved with debug.emulateMouseMove. As a BAR
 -- user widget, or with TouchDirect 1, nothing is emulated: Spring.WarpMouse keeps the
 -- cursor on the ghost for BAR's previews, a mouse press (the engine's touch to mouse on
 -- BAR's interface) drops the previewed build first so the engine never places it, and a
@@ -1305,7 +1305,7 @@ end
 -- drawing, with the BAR Mobile UI kit (BAR's FlowUI look at phone size)
 
 -- The banner names what is armed and, in red, a placement that cannot go (blocked) or
--- will cancel a queued building. No help text (2026-11-30): the gestures are plain
+-- will cancel a queued building. No help text (decided 2026-11-30): the gestures are plain
 -- and the lines took space (BAR Mobile 0.22 removed them).
 local function bannerText()
 	if not armedDefID then

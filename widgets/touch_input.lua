@@ -90,7 +90,7 @@
 -- dropped unfinished. A plain left or right drag still lets go of its emulated button.
 --
 -- Two paths, picked at load:
---   * emulated (our server's game, through the Touch overlay as a game widget): the above,
+--   * emulated (the own server game, through the Touch overlay as a game widget): the above,
 --     with debug.emulateMouse* clicks and drags;
 --   * direct (docs/touch-controls.md, Touch as BAR user widgets): as a user widget in
 --     the write dir's LuaUI/Widgets, whose sandboxed debug has no emulate functions, or
