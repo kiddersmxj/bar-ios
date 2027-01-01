@@ -1,7 +1,7 @@
 #!/bin/bash
 # zgap-run.sh NAME [VAR=VALUE...]: one spectated game with the Zink gap probe, leased.
 set -e
-B=~/build/bar; Z=$B/zgap; name=$1; shift
+B=${BAR_BUILD_ROOT:-$HOME/build/bar}; Z=$B/zgap; name=$1; shift
 mkdir -p $Z/data/LuaUI/Widgets $Z/run
 for d in maps packages pool rapid games; do [ -e $B/data/$d ] && ln -sfn $B/data/$d $Z/data/$d; done
 cp $Z/zgap_test.lua $Z/data/LuaUI/Widgets/

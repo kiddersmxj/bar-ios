@@ -4,7 +4,7 @@
 # environment (SDLEGL_PRESENT=copy, SDLEGL_SCALE=2, VK_DRIVER_FILES=...).
 # Prints the FPS samples and the mean of the settled ones (t >= 50 s).
 set -e
-B=~/build/bar
+B=${BAR_BUILD_ROOT:-$HOME/build/bar}
 name=$1 w=$2 h=$3; shift 3
 cfg=$B/run/$name.cfg
 sed -E -e "s/^(XResolution|XResolutionWindowed) = .*/\1 = $w/" \

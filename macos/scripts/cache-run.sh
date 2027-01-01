@@ -2,7 +2,7 @@
 # cache-run.sh NAME SECS [VAR=VALUE...] (run from ~/build/bar/cache as run.sh): one MoltenVK game with the
 # phone profile, Mesa's shader cache in CACHE (default ~/build/bar/cache/mesa-NAME, kept between runs),
 # MoltenVK performance tracking on. Prints load seconds and compile totals; logs in NAME.out, NAME.log.
-B=~/build/bar; C=$B/cache; name=$1 secs=$2; shift 2
+B=${BAR_BUILD_ROOT:-$HOME/build/bar}; C=$B/cache; name=$1 secs=$2; shift 2
 cfg=$C/$name.cfg
 grep -vE "^(Fullscreen|XResolution|YResolution|XResolutionWindowed|YResolutionWindowed|RenderScale) " $B/run/phone-base.cfg > $cfg
 printf "Fullscreen = 0\nXResolution = 1278\nYResolution = 590\nXResolutionWindowed = 1278\nYResolutionWindowed = 590\nSpikeShots = 0\n" >> $cfg

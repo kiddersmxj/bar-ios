@@ -32,7 +32,7 @@
 #   cd ~/build/bar-uitest && ./run-one.sh hud mobile_hud_test redcomet.txt 300 bar-mobile-0.24t-test-32096-66fbac2.sdz
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
-B=~/build/bar
+B=${BAR_BUILD_ROOT:-$HOME/build/bar}
 [ $# -ge 4 ] || { sed -n 3,15p "$0"; exit 2; }
 NAME=$1 TEST=$2 SCRIPT=$3 SECS=$4 GAMEFILE=${5:-${GAMEFILE:-}}
 [ -f "$GAMEFILE" ] || GAMEFILE=$HERE/$GAMEFILE
