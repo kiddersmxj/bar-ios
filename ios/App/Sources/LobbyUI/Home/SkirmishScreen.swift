@@ -77,7 +77,13 @@ final class SkirmishModel {
             map = maps.first { $0.name == "Red Comet Remake 1.8" }?.name ?? maps[0].name
         }
         loaded = true
+        // Test hook: `-BarTestSkirmishStart YES` presses Start once, after the first load.
+        if UserDefaults.standard.bool(forKey: "BarTestSkirmishStart"), !testStarted {
+            testStarted = true
+            start()
+        }
     }
+    @ObservationIgnored private var testStarted = false
 
     var selected: GameMap? { maps.first { $0.name == map } }
 
