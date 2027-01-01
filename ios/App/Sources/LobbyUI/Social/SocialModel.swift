@@ -354,7 +354,7 @@ final class SocialModel {
         }
     }
 
-    /// "rowan@github, iphone-12" or "dani@github, PC".
+    /// "quill@github, iphone-12" or "delta@github, PC".
     static func identity(_ u: User) -> String {
         let device = u.isPC ? "PC" : (u.device ?? "")
         return [u.login, device.isEmpty ? nil : device].compactMap { $0 }.joined(separator: ", ")

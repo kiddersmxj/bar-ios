@@ -40,7 +40,7 @@ public struct User: Codable, Sendable, Hashable, Identifiable {
     public var online: Bool
     /// When the current away or in-game state began; for an offline user, last seen.
     public var since: Date?
-    /// Who the server says this is: the login on an own lobby ("rowan@github").
+    /// Who the server says this is: the login on an own lobby ("quill@github").
     public var login: String?
     /// The device the user connected from ("iphone-12"), or nil.
     public var device: String?
@@ -322,7 +322,7 @@ public struct ChatMessage: Codable, Sendable, Hashable, Identifiable {
     public var at: Date
     /// "/me" style (Spring protocol: SAYEX).
     public var isAction: Bool
-    /// From the lobby or autohost itself ("alex joined").
+    /// From the lobby or autohost itself ("apex joined").
     public var isSystem: Bool
 }
 
@@ -346,7 +346,7 @@ public struct Invite: Codable, Sendable, Hashable, Identifiable {
     public var id: String
     public var from: User
     public var target: Target
-    /// Battle title or "alex's party", for the invite banner.
+    /// Battle title or "apex's party", for the invite banner.
     public var title: String
     public var at: Date
     /// The party leader went into this battle and asks the party to follow.

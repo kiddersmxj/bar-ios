@@ -22,7 +22,7 @@ final class LocalLobbyTests: XCTestCase {
         XCTAssertNotEqual(me.colour, b.users[0].colour)
         try await l.leaveBattle()
         let after = try await l.battles()
-        XCTAssertEqual(after.first { $0.id == 1 }?.players, 2)  // sam and BARb1
+        XCTAssertEqual(after.first { $0.id == 1 }?.players, 2)  // sable and BARb1
     }
 
     func testHostBotsAndStart() async throws {
@@ -83,25 +83,25 @@ final class LocalLobbyTests: XCTestCase {
         var sawHello = false, sawReady = false
         for await e in events {
             if case .chat(let m) = e, m.text == "gl hf" { sawHello = true }
-            if case .battle(let x) = e, x.user("u-alex")?.status.ready == true { sawReady = true }
+            if case .battle(let x) = e, x.user("u-apex")?.status.ready == true { sawReady = true }
             if sawHello && sawReady { break }
         }
         let now = try await l.battles().first { $0.id == b.id }
         XCTAssertEqual(now?.players, 2)
         let chat = try await l.history(.battle(b.id))
-        XCTAssertTrue(chat.contains { $0.isSystem && $0.text == "alex joined" })
+        XCTAssertTrue(chat.contains { $0.isSystem && $0.text == "apex joined" })
     }
 
     func testFriendsPartiesInvites() async throws {
         let l = lobby()
         let events = l.events()
         _ = try await l.signIn(name: "maverick", password: "")
-        try await l.answerFriend("u-jo", accept: true)
+        try await l.answerFriend("u-juno", accept: true)
         let friends = try await l.friends()
-        XCTAssertEqual(friends.filter { $0.status == .friend }.map(\.user.name), ["alex", "finn", "jo", "kit", "nia", "sam", "theo"])
+        XCTAssertEqual(friends.filter { $0.status == .friend }.map(\.user.name), ["apex", "flint", "juno", "kilo", "nova", "sable", "titan"])
         let party = try await l.createParty()
         XCTAssertEqual(party.members.map(\.name), ["maverick"])
-        await l.receiveInvite(from: "sam", toBattle: 1)
+        await l.receiveInvite(from: "sable", toBattle: 1)
         var inviteID: String?
         for await e in events { if case .invite(let i) = e { inviteID = i.id; break } }
         try await l.answerInvite(try XCTUnwrap(inviteID), accept: true)
@@ -115,13 +115,13 @@ final class LocalLobbyTests: XCTestCase {
         let people = try await l.people()
         XCTAssertFalse(people.contains { $0.isBot })
         let byName = Dictionary(uniqueKeysWithValues: people.map { ($0.name, $0) })
-        XCTAssertEqual(byName["sam"]?.presence, .inRoom(1))
-        XCTAssertEqual(byName["nia"]?.presence, .playing(3))
-        XCTAssertEqual(byName["kit"]?.presence, .away)
-        XCTAssertEqual(byName["finn"]?.presence, .offline)
-        XCTAssertEqual(byName["dani"]?.isPC, true)
-        do { try await l.invite("u-finn", to: .battle(1)); XCTFail() } catch {
-            XCTAssertEqual(error as? LobbyError, .refused("finn is offline"))
+        XCTAssertEqual(byName["sable"]?.presence, .inRoom(1))
+        XCTAssertEqual(byName["nova"]?.presence, .playing(3))
+        XCTAssertEqual(byName["kilo"]?.presence, .away)
+        XCTAssertEqual(byName["flint"]?.presence, .offline)
+        XCTAssertEqual(byName["delta"]?.isPC, true)
+        do { try await l.invite("u-flint", to: .battle(1)); XCTFail() } catch {
+            XCTAssertEqual(error as? LobbyError, .refused("flint is offline"))
         }
     }
 
@@ -129,7 +129,7 @@ final class LocalLobbyTests: XCTestCase {
         let l = lobby(pace: 0.05)
         let events = l.events()
         _ = try await l.signIn(name: "maverick", password: "")
-        await l.receivePartyInvite(from: "alex")
+        await l.receivePartyInvite(from: "apex")
         var follow: Invite?
         for await e in events {
             if case .invite(let i) = e {
@@ -138,11 +138,11 @@ final class LocalLobbyTests: XCTestCase {
             }
         }
         let f = try XCTUnwrap(follow)
-        XCTAssertEqual(f.from.name, "alex")
+        XCTAssertEqual(f.from.name, "apex")
         try await l.answerInvite(f.id, accept: true)
         guard case .battle(let bid) = f.target else { return XCTFail() }
         let b = try await l.joinBattle(bid, password: nil)
-        XCTAssertNotNil(b.user("u-alex"))
+        XCTAssertNotNil(b.user("u-apex"))
         XCTAssertNotNil(b.user("me-maverick"))
     }
 
@@ -151,11 +151,11 @@ final class LocalLobbyTests: XCTestCase {
         let events = l.events()
         _ = try await l.signIn(name: "maverick", password: "")
         let p = try await l.createParty()
-        try await l.invite("u-jo", to: .party(p.id))
+        try await l.invite("u-juno", to: .party(p.id))
         for await e in events { if case .party(let x) = e, x?.members.count == 2 { break } }
         let b = try await l.joinBattle(1, password: nil)
-        for await e in events { if case .battle(let x) = e, x.id == b.id, x.user("u-jo") != nil { break } }
+        for await e in events { if case .battle(let x) = e, x.id == b.id, x.user("u-juno") != nil { break } }
         let chat = try await l.history(.party(p.id))
-        XCTAssertEqual(chat.filter(\.isSystem).map(\.text), ["maverick made a party", "jo joined the party"])
+        XCTAssertEqual(chat.filter(\.isSystem).map(\.text), ["maverick made a party", "juno joined the party"])
     }
 }

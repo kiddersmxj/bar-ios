@@ -67,57 +67,57 @@ public actor LocalLobby: LobbyService {
     public init(options: Options = Options()) {
         self.options = options
         let now = Date()
-        // Phones and PCs, with presence: alex in the lobby, sam in his room, kit away, nia
-        // playing, finn and theo offline, dani and rui not friends (dani on a PC).
+        // Phones and PCs, with presence: apex in the lobby, sable in his room, kilo away, nova
+        // playing, flint and titan offline, delta and rook not friends (delta on a PC).
         let people: [(String, Int, String?, Bool)] = [
-            ("alex", 3, "iphone-15", false), ("sam", 4, "sam-pc", true), ("jo", 2, "iphone-12", false),
-            ("rui", 5, "rui-desktop", true), ("kit", 2, "kit-iphone", false), ("nia", 6, "nia-pc", true),
-            ("finn", 1, "finn-iphone", false), ("theo", 3, "theo-pc", true), ("dani", 0, "dani-pc", true),
+            ("apex", 3, "iphone-15", false), ("sable", 4, "sable-pc", true), ("juno", 2, "iphone-12", false),
+            ("rook", 5, "rook-desktop", true), ("kilo", 2, "kilo-iphone", false), ("nova", 6, "nova-pc", true),
+            ("flint", 1, "flint-iphone", false), ("titan", 3, "titan-pc", true), ("delta", 0, "delta-pc", true),
         ]
         for (n, rank, device, pc) in people {
             users["u-\(n)"] = User(id: "u-\(n)", name: n, login: "\(n)@github", device: device, isPC: pc, rank: rank)
         }
-        users["u-kit"]?.away = true
-        users["u-kit"]?.since = now.addingTimeInterval(-20 * 60)
-        users["u-finn"]?.online = false
-        users["u-finn"]?.since = now.addingTimeInterval(-2 * 86400)
-        users["u-theo"]?.online = false
-        users["u-theo"]?.since = now.addingTimeInterval(-7 * 86400)
+        users["u-kilo"]?.away = true
+        users["u-kilo"]?.since = now.addingTimeInterval(-20 * 60)
+        users["u-flint"]?.online = false
+        users["u-flint"]?.since = now.addingTimeInterval(-2 * 86400)
+        users["u-titan"]?.online = false
+        users["u-titan"]?.since = now.addingTimeInterval(-7 * 86400)
         for n in 1...4 { users["host-\(n)"] = User(id: "host-\(n)", name: "BarHost\(n)", isBot: true) }
-        for n in ["alex", "sam", "kit", "nia", "finn", "theo"] {
+        for n in ["apex", "sable", "kilo", "nova", "flint", "titan"] {
             friendList["u-\(n)"] = Friend(user: users["u-\(n)"]!, status: .friend)
         }
-        friendList["u-jo"] = Friend(user: users["u-jo"]!, status: .requestReceived)
-        var b1 = Battle(id: 1, title: "sam's 2v2", founder: "host-1", bosses: ["u-sam"], map: options.map,
+        friendList["u-juno"] = Friend(user: users["u-juno"]!, status: .requestReceived)
+        var b1 = Battle(id: 1, title: "sable's 2v2", founder: "host-1", bosses: ["u-sable"], map: options.map,
                         game: options.game, engine: options.engine, maxPlayers: 4, passworded: false, locked: false,
                         inGame: false, users: [], bots: [], modOptions: [:], startBoxes: Self.defaultBoxes)
-        b1.users = [BattleUser(user: users["u-sam"]!, status: BattleStatus(ready: true), colour: Self.colours[0])]
-        b1.bots = [BattleBot(shortName: "BARb", version: "stable", name: "BARb1", owner: "u-sam",
+        b1.users = [BattleUser(user: users["u-sable"]!, status: BattleStatus(ready: true), colour: Self.colours[0])]
+        b1.bots = [BattleBot(shortName: "BARb", version: "stable", name: "BARb1", owner: "u-sable",
                              status: BattleStatus(ready: true, team: 1, allyTeam: 1, side: 1),
                              colour: Self.colours[1], options: ["profile": "hard"])]
-        var b2 = Battle(id: 2, title: "raptors", founder: "host-2", bosses: ["u-rui"], map: "Quicksilver Remake 1.24 Mobile",
+        var b2 = Battle(id: 2, title: "raptors", founder: "host-2", bosses: ["u-rook"], map: "Quicksilver Remake 1.24 Mobile",
                         game: options.game, engine: options.engine, maxPlayers: 6, passworded: false, locked: false,
                         inGame: false, users: [], bots: [], modOptions: ["raptor_difficulty": "easy"],
                         startBoxes: Self.defaultBoxes)
-        b2.users = [BattleUser(user: users["u-rui"]!, status: BattleStatus(), colour: Self.colours[0])]
-        b2.bots = [BattleBot(shortName: "RaptorsAI", version: nil, name: "Raptors", owner: "u-rui",
+        b2.users = [BattleUser(user: users["u-rook"]!, status: BattleStatus(), colour: Self.colours[0])]
+        b2.bots = [BattleBot(shortName: "RaptorsAI", version: nil, name: "Raptors", owner: "u-rook",
                              status: BattleStatus(ready: true, team: 1, allyTeam: 1, side: 2),
                              colour: Self.colours[6], options: [:])]
         // A running 1v1 on host-4, so host-3 stays the free autohost hostBattle takes.
-        var b3 = Battle(id: 3, title: "nia vs BARb", founder: "host-4", bosses: ["u-nia"], map: "Avalanche 3.4 Mobile",
+        var b3 = Battle(id: 3, title: "nova vs BARb", founder: "host-4", bosses: ["u-nova"], map: "Avalanche 3.4 Mobile",
                         game: options.game, engine: options.engine, maxPlayers: 2, passworded: false, locked: false,
                         inGame: true, users: [], bots: [], modOptions: [:], startBoxes: Self.defaultBoxes)
         b3.startedAt = now.addingTimeInterval(-14 * 60)
-        b3.users = [BattleUser(user: users["u-nia"]!, status: BattleStatus(ready: true), colour: Self.colours[0])]
-        b3.bots = [BattleBot(shortName: "BARb", version: "stable", name: "BARb1", owner: "u-nia",
+        b3.users = [BattleUser(user: users["u-nova"]!, status: BattleStatus(ready: true), colour: Self.colours[0])]
+        b3.bots = [BattleBot(shortName: "BARb", version: "stable", name: "BARb1", owner: "u-nova",
                              status: BattleStatus(ready: true, team: 1, allyTeam: 1, side: 1),
                              colour: Self.colours[1], options: ["profile": "hard"])]
         battlesByID = [1: b1, 2: b2, 3: b3]
-        users["u-sam"]?.battleID = 1
-        users["u-rui"]?.battleID = 2
-        users["u-nia"]?.battleID = 3
-        users["u-nia"]?.inGame = true
-        users["u-nia"]?.since = now.addingTimeInterval(-14 * 60)
+        users["u-sable"]?.battleID = 1
+        users["u-rook"]?.battleID = 2
+        users["u-nova"]?.battleID = 3
+        users["u-nova"]?.inGame = true
+        users["u-nova"]?.since = now.addingTimeInterval(-14 * 60)
         users["host-1"]?.battleID = 1
         users["host-2"]?.battleID = 2
         users["host-4"]?.battleID = 3
@@ -180,8 +180,8 @@ public actor LocalLobby: LobbyService {
         passwords[id] = password
         myBattle = id
         changed(id)
-        if party?.members.contains(where: { $0.id == "u-alex" }) != true {
-            later { await $0.arrive("u-alex", in: id) }
+        if party?.members.contains(where: { $0.id == "u-apex" }) != true {
+            later { await $0.arrive("u-apex", in: id) }
         }
         partyFollows(into: id)
         return b

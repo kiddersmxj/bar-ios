@@ -14,9 +14,9 @@ final class FriendActionTests: XCTestCase {
                hasRoomInvites: a.roomInvites, hasParties: a.parties)
     }
 
-    private let idle = User(id: "1", name: "alex")
-    private let inRoom = User(id: "2", name: "sam", battleID: 7)
-    private let playing = User(id: "3", name: "jo", inGame: true, battleID: 8)
+    private let idle = User(id: "1", name: "apex")
+    private let inRoom = User(id: "2", name: "sable", battleID: 7)
+    private let playing = User(id: "3", name: "juno", inGame: true, battleID: 8)
     private let away = User(id: "4", name: "kim", away: true)
     private let offline = User(id: "5", name: "lee", online: false)
 
@@ -56,7 +56,7 @@ final class FriendActionTests: XCTestCase {
 
     func testBarTrustsStatusInOurOwnRoom() {
         // In our room BAR sends their CLIENTSTATUS, so in game is real.
-        let mate = User(id: "6", name: "rowan", inGame: true, battleID: 9)
+        let mate = User(id: "6", name: "quill", inGame: true, battleID: 9)
         XCTAssertFalse(mate.whereUnknown(knowsWhereUsersAre: false, myRoom: 9))
         XCTAssertEqual(mate.seen(knowsWhereUsersAre: false, myRoom: 9).presence, .playing(9))
         XCTAssertEqual(offer(mate, bar, myRoom: 9), .watch(9))

@@ -164,7 +164,7 @@ final class FakeLobby: @unchecked Sendable {
             send(c, "ADDSTARTRECT \(Int(words[5])! - 1) \(words[1]) \(words[2]) \(words[3]) \(words[4])",
                  "SAIDBATTLEEX \(founder) Start box for team \(words[5]) set")
         case "start" where readyRefusal:
-            send(c, "SAIDPRIVATE \(founder) Not ready: pcfriend, jo. !forcestart starts anyway")
+            send(c, "SAIDPRIVATE \(founder) Not ready: pcfriend, juno. !forcestart starts anyway")
         case "start", "forcestart":
             send(c, "SAIDBATTLEEX \(founder) Starting \(map): the host is loading it")
             queue.asyncAfter(deadline: .now() + 0.3) { self.send(c, "CLIENTSTATUS \(self.founder) 65") }
@@ -192,12 +192,12 @@ final class SpringLobbyTests: XCTestCase {
     func testStatusBits() {
         let s = BattleStatus(ready: true, team: 3, allyTeam: 1, isPlayer: true, handicap: 20, sync: .synced, side: 1)
         let v = SpringLobby.encode(s)
-        // As a test client's status(1, 1) with team 3 and bonus 20.
+        // As that run's status(1, 1) with team 3 and bonus 20.
         XCTAssertEqual(v, 2 | 3 << 2 | 1 << 6 | 1024 | 20 << 11 | 1 << 22 | 1 << 24)
         XCTAssertEqual(SpringLobby.decode(v), s)
         XCTAssertEqual(SpringLobby.encode(SpringLobby.decodeColour(16737792)), 16737792)
         XCTAssertEqual(SpringLobby.hash(""), "1B2M2Y8AsgTpgAmY7PhCfg==")
-        XCTAssertEqual(SpringLobby.tag("userName=sam\tmsg=hi", "msg"), "hi")
+        XCTAssertEqual(SpringLobby.tag("userName=sable\tmsg=hi", "msg"), "hi")
     }
 
     func fake() throws -> (FakeLobby, SpringLobby) {
@@ -306,7 +306,7 @@ final class SpringLobbyTests: XCTestCase {
         _ = await log.wait { if case .battle(let b) = $0 { return b.bosses.isEmpty }; return false }
         try await l.setBoss("tester")
         f.readyRefusal = true
-        do { try await l.start(); XCTFail() } catch { XCTAssertEqual(error as? LobbyError, .notReady(["pcfriend", "jo"])) }
+        do { try await l.start(); XCTFail() } catch { XCTAssertEqual(error as? LobbyError, .notReady(["pcfriend", "juno"])) }
         f.readyRefusal = false
         try await l.forceStart()
         XCTAssertTrue(f.lines().contains("SAYPRIVATE barhost2 !forcestart"))
