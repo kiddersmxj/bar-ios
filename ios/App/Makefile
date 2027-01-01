@@ -32,6 +32,9 @@ ifneq ($(MAC),)
 	rsync -a --delete $(ROOT)/config/phone/ $(MAC):$(REMOTE)/config/phone/
 	@# The settings go with the copy; with no local.conf here, none there either.
 	if [ -f $(ROOT)/local.conf ]; then rsync -a $(ROOT)/local.conf $(MAC):$(REMOTE)/local.conf; else ssh $(MAC) 'rm -f $(REMOTE)/local.conf'; fi
+	@# The Touch overlay the app bundles is built from these (scripts/touch-overlay.sh).
+	rsync -a --delete $(ROOT)/widgets/ $(MAC):$(REMOTE)/widgets/
+	rsync -a --delete $(ROOT)/game/ $(MAC):$(REMOTE)/game/
 endif
 
 build: push

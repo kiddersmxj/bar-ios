@@ -1,19 +1,23 @@
-"""Copy the lobby art the app ships from BAR's own archives into Resources/Lobby.
+"""Make the lobby art the app ships, from BAR's own archives, in Resources/Lobby.
 
 The lobby screens draw with Chobby's Armada Blues skin, Chobby's icons, BAR's loading
 pictures and the Poppins and Exo 2 fonts (docs/lobby-ui.md, Assets). This script takes
-them from a directory filled by docs/mockups/extract_assets.py (the same one the mockups
-use, docs/lobby-design.md, Mockup source) and writes the app's copies, resized where the
-originals are far bigger than a phone shows them. Each output's archive path is in
-Resources/Lobby/sources.tsv.
+them from a directory holding the archives' files at their archive paths and writes the
+app's copies, resized where the originals are far bigger than a phone shows them. Each
+output's archive path is in Resources/Lobby/sources.tsv.
 
-  python -I ios/App/scripts/lobby-assets.py <extracted assets dir> ios/App/Resources/Lobby [repo]
+The art is BAR's and is never committed: scripts/lobby-art.sh fills the directory from
+BAR's public sources and runs this with --art, which writes the art only and leaves the
+committed fonts, tips and sources.tsv alone. Without --art it also writes those, from a
+directory that holds the game package's fonts and language/en/tips.json too.
+
+  python -I ios/App/scripts/lobby-assets.py <archives dir> ios/App/Resources/Lobby [--art]
 """
 import os, shutil, subprocess, sys
 from PIL import Image
 
-SRC, OUT = sys.argv[1], sys.argv[2]
-REPO = os.path.abspath(sys.argv[3] if len(sys.argv) > 3 else '.')
+ART_ONLY = '--art' in sys.argv[1:]
+SRC, OUT = [a for a in sys.argv[1:] if a != '--art'][:2]
 
 SKIN = 'luamenu/widgets/chili/skins/armada blues/'
 IMG = 'luamenu/images/'
@@ -22,7 +26,7 @@ BYAR = 'luamenu/configs/gameconfig/byar/'
 rows = []
 
 def put(src, dst, how=None):
-    s = os.path.join(SRC, src) if not os.path.isabs(src) else src
+    s = os.path.join(SRC, src)
     d = os.path.join(OUT, dst)
     os.makedirs(os.path.dirname(d), exist_ok=True)
     if how is None:
@@ -31,7 +35,7 @@ def put(src, dst, how=None):
         how(s, d)
     else:
         how(Image.open(s), d)
-    rows.append((dst, src if not os.path.isabs(src) else os.path.relpath(src, REPO)))
+    rows.append((dst, src))
 
 def width(w, quality=None):
     def f(im, d):
@@ -44,10 +48,15 @@ def width(w, quality=None):
     return f
 
 def magick(w):
-    """The skirmish JPEGs are ones PIL cannot decode; ImageMagick can."""
+    """The skirmish JPEGs are ones PIL cannot decode; ImageMagick can, or macOS's sips."""
     def f(src, d):
-        subprocess.run(['magick', src, '-resize', '%dx%d>' % (w, w * 4), '-quality', '85',
-                        '-strip', '-interlace', 'Plane', d], check=True)
+        if shutil.which('magick'):
+            subprocess.run(['magick', src, '-resize', '%dx%d>' % (w, w * 4), '-quality', '85',
+                            '-strip', '-interlace', 'Plane', d], check=True)
+        else:
+            subprocess.run(['sips', '-s', 'format', 'jpeg', '-s', 'formatOptions', '85',
+                            '--resampleWidth', str(w), src, '--out', d],
+                           check=True, stdout=subprocess.DEVNULL)
     return f
 
 def raw(f):
@@ -111,6 +120,13 @@ for n, cx in [(1, 0.42), (2, 0.5), (3, 0.5), (5, 0.5), (7, 0.5), (8, 0.5), (10, 
     put(BYAR + 'skinning/loadpictures/bar4k_loadingscreen_%d.jpg' % n,
         'backgrounds/loadingscreen_%d.jpg' % n, portrait(cx))
 
+# BAR's icon, for in-app invite banners: buildResources/icon.png in bar-lobby
+put('bar-lobby/buildResources/icon.png', 'logo/bar-icon.png', width(180))
+
+if ART_ONLY:
+    print('wrote %d files to %s' % (len(rows), OUT))
+    sys.exit(0)
+
 # Fonts: Chobby's Poppins, the game's Exo 2
 for n in ['poppins-regular.otf', 'poppins-medium.otf', 'exo2-semibold.otf', 'exo2-regular.otf']:
     put('fonts/' + n, 'fonts/' + n)
@@ -127,11 +143,8 @@ if os.path.exists(tips):
     json.dump(keep, open(os.path.join(OUT, 'text/tips.json'), 'w'), indent=1, sort_keys=True)
     rows.append(('text/tips.json', 'language/en/tips.json (tips.loadscreen, filtered)'))
 
-# The app's own icon, for in-app invite banners
-put(os.path.join(REPO, 'art/official/bar-icon-512.png'), 'logo/bar-icon.png', width(180))
-
 with open(os.path.join(OUT, 'sources.tsv'), 'w') as f:
-    f.write('# app path\tsource (Chobby package or game package archive path; repo path)\n')
+    f.write('# app path\tsource (Chobby package or game package archive path; bar-lobby repo path)\n')
     for d, s in rows:
         f.write('%s\t%s\n' % (d, s))
 print('wrote %d files to %s' % (len(rows), OUT))

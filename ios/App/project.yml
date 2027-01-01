@@ -27,7 +27,7 @@ targets:
           - Info.plist
           - Bar.entitlements
           - "Lobby/**"
-      # Lobby art and fonts from BAR's archives (scripts/lobby-assets.py), kept as a
+      # Lobby art and fonts from BAR's archives (scripts/lobby-art.sh), kept as a
       # folder so Bar.app/Lobby/<path> matches Resources/Lobby/<path>.
       - path: Resources/Lobby
         type: folder
@@ -88,6 +88,12 @@ targets:
         com.apple.developer.kernel.extended-virtual-addressing: true
         # aps-environment (game invites) is added after generation only when
         # BAR_PUSH_URL is set (scripts/conf.sh): a free Apple account cannot sign it.
+    # BAR's lobby art is never committed; scripts/lobby-art.sh fetches it.
+    preBuildScripts:
+      - name: Lobby art
+        basedOnDependencyAnalysis: false
+        script: |
+          "$SRCROOT/scripts/lobby-art.sh" --check
     postBuildScripts:
       - name: Copy engine base content
         basedOnDependencyAnalysis: false
@@ -95,6 +101,13 @@ targets:
           set -e
           [ -d "$BAR_ENGINE_RES" ] || { echo "error: no engine resources at $BAR_ENGINE_RES (run scripts/engine-lib.sh)"; exit 1; }
           rsync -a --delete-after "$BAR_ENGINE_RES/" "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/engine/"
+      # The any-build Touch overlay, built from widgets/ and game/ into the bundle's engine
+      # data dir (TouchWidgets.swift). After the copy above, which would delete it.
+      - name: Touch overlay
+        basedOnDependencyAnalysis: false
+        script: |
+          set -e
+          "$SRCROOT/scripts/touch-overlay.sh" "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/engine/games"
       # Offline play (docs/offline.md): the AI interface and BARb as frameworks, when the
       # engine was built with them (engine.sh AI=1). Signed here like any embedded
       # framework, before Xcode signs the app.

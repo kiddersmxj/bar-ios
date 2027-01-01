@@ -1,3 +1,8 @@
 Bar.xcodeproj/
 Config/Engine.generated.xcconfig
 Config/Local.generated.xcconfig
+# BAR's and Chobby's lobby art: never committed, fetched by scripts/lobby-art.sh
+Resources/Lobby/*
+!Resources/Lobby/fonts/
+!Resources/Lobby/text/
+!Resources/Lobby/sources.tsv
