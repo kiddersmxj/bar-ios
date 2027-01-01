@@ -158,6 +158,15 @@ public final class AstcOverlays: @unchecked Sendable {
         return jobs
     }
 
+    /// The work a game on this map waits for: BAR's textures, and the map's own when its
+    /// archive is given. Other maps are left out, so a game never waits for them.
+    public func pendingJobs(forMap archive: URL?) -> [AstcJob] {
+        var jobs: [AstcJob] = []
+        if let plan = try? gamePlan(), plan.needsWrite { jobs.append(.game) }
+        if let archive, mapNeedsWork(archive) { jobs.append(.map(archive)) }
+        return jobs
+    }
+
     public func run(_ job: AstcJob, progress: ((AstcProgress) -> Void)? = nil,
                     isCancelled: () -> Bool = { false }) throws -> AstcReport {
         switch job {

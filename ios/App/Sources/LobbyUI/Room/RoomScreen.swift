@@ -387,6 +387,13 @@ struct RoomScreen: View {
             // BAR's rooms: the game and map first (the panel above).
             twoLine(icon: .ready(false), "NOT READY", "After the download", colour: Bar.white.opacity(0.5))
                 .barPanel()
+        } else if model.textures != .ready && !model.amReady {
+            // A phone without BC: the room's textures first (the panel above).
+            let p = PhoneTextures.shared.progress
+            twoLine(icon: .ready(false), "NOT READY",
+                    model.textures == .checking ? "Checking textures" : "Preparing textures" + (p.map { " \(Int($0.fraction * 100))%" } ?? ""),
+                    colour: Bar.white.opacity(0.5))
+                .barPanel()
         } else {
             let on = model.amReady
             Button { Task { await model.toggleReady() } } label: {

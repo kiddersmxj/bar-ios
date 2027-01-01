@@ -56,4 +56,38 @@ final class AstcTests: XCTestCase {
         let skip = dds.withUnsafeBytes { ddsastc_convert($0.bindMemory(to: UInt8.self).baseAddress, $0.count, 1, 1, 1, 1, &out, &size) }
         XCTAssertEqual(skip, 2)
     }
+
+    /// A game waits for BAR's textures and its own map's, never another map's; a map a
+    /// content server covers, or one already converted, holds nothing up.
+    func testPendingJobsForMap() throws {
+        let root = try dir()
+        let write = root.appendingPathComponent("write", isDirectory: true)
+        let other = root.appendingPathComponent("content", isDirectory: true)
+        let maps = write.appendingPathComponent("maps", isDirectory: true)
+        try FileManager.default.createDirectory(at: maps, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: other.appendingPathComponent("games"), withIntermediateDirectories: true)
+        let a = maps.appendingPathComponent("Alpha_v1.sd7"), b = maps.appendingPathComponent("beta.sdz")
+        try Data("a".utf8).write(to: a)
+        try Data("b".utf8).write(to: b)
+        let cfg = AstcConfiguration(writeDirectory: write, otherDataDirectories: [other])
+        let astc = AstcOverlays(configuration: cfg)
+        // No BAR package on the phone, so no game job.
+        XCTAssertEqual(astc.pendingJobs(forMap: a), [.map(a)])
+        XCTAssertEqual(astc.pendingJobs(forMap: nil), [])
+        XCTAssertEqual(Set(astc.pendingJobs().map(\.description)), ["map Alpha_v1.sd7", "map beta.sdz"])
+
+        // The content server has Alpha's overlay.
+        try Data().write(to: other.appendingPathComponent("games/alpha_v1_astc.sdz"))
+        XCTAssertEqual(astc.pendingJobs(forMap: a), [])
+        XCTAssertEqual(astc.pendingJobs(forMap: b), [.map(b)])
+
+        // beta was converted and needed no overlay (state written by an earlier run).
+        let attrs = try FileManager.default.attributesOfItem(atPath: b.path)
+        let size = (attrs[.size] as! NSNumber).int64Value
+        let mtime = Int64((attrs[.modificationDate] as! Date).timeIntervalSince1970)
+        try FileManager.default.createDirectory(at: cfg.stateDirectory, withIntermediateDirectories: true)
+        let state = "{\"skipped\":[],\"maps\":{\"beta.sdz\":{\"size\":\(size),\"mtime\":\(mtime)}}}"
+        try Data(state.utf8).write(to: cfg.stateDirectory.appendingPathComponent("state.json"))
+        XCTAssertEqual(AstcOverlays(configuration: cfg).pendingJobs(forMap: b), [])
+    }
 }

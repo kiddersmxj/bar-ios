@@ -106,7 +106,10 @@ final class LobbyApp {
             official: Settings.lobbyServer == .official ? OfficialRoomFiles(
                 missing: { map, game in OfficialFiles.shared.missing(map: map, game: game) },
                 download: { map, game, p in try await OfficialFiles.shared.download(map: map, game: game, progress: p) },
-                describe: { OfficialFiles.plainWords($0) }) : nil), battle: b)
+                describe: { OfficialFiles.plainWords($0) }) : nil,
+            textures: PhoneTextures.shared.needed ? RoomTextures(
+                ready: { await PhoneTextures.shared.ready(map: $0) },
+                prepare: { await PhoneTextures.shared.prepare(map: $0) }) : nil), battle: b)
         room = r
         return r
     }

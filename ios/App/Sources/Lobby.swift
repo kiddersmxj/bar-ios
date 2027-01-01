@@ -97,6 +97,15 @@ final class MapFiles: @unchecked Sendable {
 
     func has(_ m: GameMap) -> Bool { has(archive: m.archive) }
 
+    /// The content dir's archive of a map the lobby data names, when it is there.
+    func url(mapNamed name: String) -> URL? {
+        lock.lock()
+        let archive = archives[name]
+        lock.unlock()
+        guard let archive, has(archive: archive) else { return nil }
+        return AppPaths.contentDir.appendingPathComponent(Self.path(archive))
+    }
+
     private func has(archive: String) -> Bool {
         FileManager.default.fileExists(atPath: AppPaths.contentDir.appendingPathComponent(Self.path(archive)).path)
     }

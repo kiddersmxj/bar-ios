@@ -15,6 +15,8 @@ final class JoinViewController: ShellViewController, UITextFieldDelegate {
     private let qualityControl = UISegmentedControl()
     /// Set when this screen follows a game: the engine's exit code.
     private let ended: Int32?
+    /// An offline game waits for its textures on a phone without BC (PhoneTextures).
+    private var preparing = false
 
     init(game: GameInfo, ended: Int32? = nil) {
         self.game = game
@@ -144,6 +146,24 @@ final class JoinViewController: ShellViewController, UITextFieldDelegate {
         guard !name.isEmpty, name.count <= 32,
               name.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "_-[]".contains($0)) }) else {
             errorLabel.text = "Name: letters, digits, _ - [ ], up to 32"; return
+        }
+        if skirmish && PhoneTextures.shared.needed && !preparing {
+            // The game's and map's textures first, as the skirmish screen does; quick
+            // when they are done already.
+            preparing = true
+            joinButton.isEnabled = false
+            errorLabel.text = "Preparing textures"
+            let d = UserDefaults.standard.string(forKey: "BarSkirmishMap") ?? ""
+            let map = d.isEmpty ? Skirmish(game: "").map : d
+            Task { @MainActor [weak self] in
+                await PhoneTextures.shared.prepare(map: map)
+                guard let self else { return }
+                self.joinButton.isEnabled = true
+                self.errorLabel.text = nil
+                self.join()
+                self.preparing = false
+            }
+            return
         }
         if !skirmish { Settings.host = host }
         Settings.port = port
