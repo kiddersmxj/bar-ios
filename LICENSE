@@ -4,13 +4,18 @@ Copyright (C) 2026 kiddersmxj
 SPDX-License-Identifier: GPL-2.0-or-later
 
 The project's own code in this repository (the iOS app, the touch and mobile
-widgets, the build, test and server scripts, our patches' own changes, and the
-docs) is free software: you can redistribute it and/or modify it under the
-terms of the GNU General Public License as published by the Free Software
-Foundation, either version 2 of the License, or (at your option) any later
-version. It is distributed WITHOUT ANY WARRANTY; without even the implied
-warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. The full
-text of version 2 follows below.
+widgets, the build and test scripts, our patches' own changes and the
+documentation) is free software: you can redistribute it and/or modify it
+under the terms of the GNU General Public License as published by the Free
+Software Foundation, either version 2 of the License, or (at your option) any
+later version. It is distributed WITHOUT ANY WARRANTY; without even the
+implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. The
+full text of version 2 follows below.
+
+An app built from this repository includes Arm's ASTC encoder (below), which
+is under the Apache License 2.0. Apache-2.0 code can be combined with GPL
+version 3 but not version 2, so a built app is distributed under the GPL
+version 3 option of the line above.
 
 Third-party parts keep their own licences and are not covered by the line
 above:
@@ -21,35 +26,35 @@ above:
   licences). Mesa, MoltenVK (Apache-2.0) and SDL (zlib) are not in this
   repository.
 - ios/BarContent/Sources/CAstc/vendor/astcenc/: Arm's ASTC encoder 5.7.1,
-  Apache License 2.0 (LICENSE.txt there), Arm Limited. Apache-2.0 code can be
-  combined with GPL version 3 but not version 2, so an app built with it is
-  under the GPL version 3 option of the line above.
+  Apache License 2.0 (LICENSE.txt there), Arm Limited.
 - ios/BarContent/Sources/CAstc/vendor/bcdec/: bcdec by Sergii Kudlai, MIT
   or public domain (LICENSE there).
 - ios/BarContent/Sources/CAstc/vendor/lzma/: the 7z decoder of Igor Pavlov's
   LZMA SDK 24.09, public domain; bar_prefix.h and one line in Precomp.h are
   ours.
-- lobby/uberserver.patch: a patch against uberserver, under its own licence.
-- game/overrides/: modified copies of Beyond All Reason widgets, GPL v2 or
+- game/overrides/: modified copies of Beyond All Reason files, GPL v2 or
   later (one, gui_replaybuttons.lua, says "click button magic"), by their
   authors named in each file.
-- ios/App/Resources/Lobby/ (except sources.tsv): Beyond All Reason's and
-  Chobby's lobby art, rank and faction images, loading screens, logo and
-  tips, copied from BAR's packages as listed in sources.tsv. They stay under
-  BAR's licences (mostly the BAR Project License) and are not ours to
-  relicense.
 - ios/App/Resources/Lobby/fonts/: Poppins and Exo 2, SIL Open Font
   License 1.1, by their authors.
-- art/official/bar-icon-512.png and lobby/icon.png: Beyond All Reason's
-  icon and logo, BAR's art.
+- ios/App/Resources/Lobby/text/tips.json: Beyond All Reason's loading screen
+  tips, copied from BAR's lobby package as listed in sources.tsv there. They
+  stay under BAR's licence.
 - fixtures/demos/: replays of Beyond All Reason games on BAR's maps; the
   game and map content they refer to belongs to BAR and the map authors.
 - ios/App/Lobby/Tests/BarLobbyTests/Fixtures/: data generated from BAR's
   game and map archives.
-- docs/img/: screenshots that show BAR's art, units and maps.
 
-Beyond All Reason's game, art, sound and maps are not in this repository and
-are not ours; they are under BAR's and their authors' licences.
+Beyond All Reason's art is not in this repository. The lobby art the app
+shows (ios/App/Resources/Lobby/, listed in sources.tsv there) is fetched
+from BAR's archives when the app is built and stays under BAR's licences
+(mostly the BAR Project License); it is not ours to relicense. BAR's game,
+sound and maps are likewise not here and are under BAR's and their authors'
+licences.
+
+Files of this project that are not in its public repository are under the
+same terms: our own work under the GPL line above, and anything of BAR's
+or another party's under its own licence.
 
 ================================================================================
 
