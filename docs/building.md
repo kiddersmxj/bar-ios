@@ -1,0 +1,267 @@
+# Building
+
+Everything builds on one Apple Silicon Mac. Third-party source, downloads and build
+output go under `BAR_BUILD_ROOT` (default `~/build/bar`), never into the repo. With
+`BAR_MAC` set, `make` copies the scripts and sources to that Mac with rsync and builds
+there over ssh instead.
+
+## Tools
+
+- Xcode with the iOS SDK and a Simulator runtime. Deployment target iOS 17.0.
+- Homebrew: `cmake ninja pkgconf bison flex llvm python` for the engine build (its
+  first step checks for them and names what is missing), `xcodegen` for the app. Meson
+  and Mesa's Python packages are installed into a venv under `BAR_BUILD_ROOT` at the
+  versions in `ios/pins.sh`.
+- For the lobby art: `python3` with Pillow, or `uv` (the script then runs Pillow
+  through it).
+- Optional: the Mac test engine takes its libraries from Homebrew (SDL2, OpenAL Soft,
+  MoltenVK, the Vulkan loader and Recoil's other desktop dependencies), and
+  `content/astc` needs `7z` for maps.
+- Install with `HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1`, or `brew install` may upgrade
+  unrelated packages as dependents.
+- `luajit` for the off-engine widget tests.
+
+## local.conf
+
+Copy `local.conf.example` to `local.conf` at the repo root. It is gitignored. The
+Makefiles, the Xcode settings and the scripts all read it, so write `KEY=value` with no
+spaces around `=` and no quotes. Every key is optional; the example file documents each
+one.
+
+| Key | What | Empty means |
+|---|---|---|
+| `BAR_BUILD_ROOT` | Where third-party trees, builds and test data go | `~/build/bar` on the Mac that builds |
+| `BAR_MAC` | An ssh host (an Apple Silicon Mac) that runs the builds; `make` copies the sources there | Build on this Mac |
+| `BAR_WRAP` | A command the heavy steps run under, called as `$BAR_WRAP KIND -- COMMAND...` (KIND is `build`, `app-build`, `sync-test` or `sim-game`) | Run them directly |
+| `BAR_BUNDLE_ID` | The app's bundle id, unique to your team. Register it with the increased memory limit and extended virtual addressing capabilities before making a profile | `com.example.bar` |
+| `BAR_APP_ICON` | An icon of your own, a 1024 x 1024 PNG; a relative path is from `local.conf`'s directory | The committed icon |
+| `BAR_TEAM_ID` | Your Apple team id, for phone builds | Signing left to Xcode |
+| `BAR_LOBBY_HOST`, `BAR_LOBBY_PORT` | A lobby of your own, offered besides BAR's ([lobby.md](lobby.md), Another Spring lobby) | BAR's official lobby only; port 8200 |
+| `BAR_CONTENT_URL` | A content server's manifest URL (Content server mode, [content.md](content.md)) | BAR's mirrors only |
+| `BAR_PUSH_URL` | Base URL that takes the app's push tokens | Push off, no push entitlement |
+| `BAR_GAME_HOST` | A game host for the debug join screen and `sync/live-join` | None |
+| `BAR_DEPLOY_HOST`, `BAR_DEPLOY_DATA` | An ssh host and its engine data dir, where `game/` and `content/astc/` deploy archives for a server of your own | Build only; deploy targets refuse |
+| `BAR_DEPLOY_SLOT` | A command the deploy host runs its heavy steps under | None |
+| `BAR_TEST_DEVICE` | A phone's device id, for device test scripts of your own | None |
+
+## Engine
+
+One script builds the whole engine side from pinned sources, on an Apple Silicon Mac:
+
+```
+make -C ios engine                    # ios/build-engine.sh, or on BAR_MAC with BAR_MAC set
+make -C ios engine STEPS="deps mesa"  # only those steps
+make -C ios engine FORCE=1            # redo steps already done
+ios/build-engine.sh mesa              # the script directly, one step
+```
+
+Steps, in order: `check` (tools), `fetch` (pinned tarballs into `dl/`, SHA-256 checked),
+`recoil`, `source`, `deps`, `mesa`, `engines`. Each step records a key made from its
+inputs and is skipped next time while they are unchanged. Every pin lives in
+`ios/pins.sh` and nowhere else; a tarball whose hash differs stops the fetch.
+
+What it fetches, into `BAR_BUILD_ROOT`:
+
+| Part | Pin |
+|---|---|
+| Recoil | [`macos/release-2026.09.03`](https://github.com/tomjn/RecoilEngine/tree/macos/release-2026.09.03) at `70e7a4779a`, with submodules (no skirmish AIs but BARb) |
+| Mesa | 26.3.1 release tarball |
+| MoltenVK | 1.4.2 iOS release (static) |
+| SDL2 | 2.30.12 |
+| DevIL | 1.8.0 (IL and ILU, PNG and JPEG only) |
+| libpng, libjpeg-turbo | 1.6.44, 3.0.4 |
+| FreeType | 2.13.3 |
+| libogg, libvorbis | 1.3.5, 1.3.7 |
+| OpenAL Soft | 1.24.3 |
+| curl | 8.11.1 (no TLS; linked by pr-downloader, unused on the phone) |
+| Meson and Mesa's Python packages | Exact versions in `pins.sh`, into a venv |
+
+astcenc 5.7.1, bcdec and the LZMA SDK's 7z decoder are not fetched: they are vendored in
+`ios/BarContent/Sources/CAstc/vendor/` and build with the app.
+
+What the steps run, each a script you can run alone (they read `local.conf` through
+`ios/env.sh`):
+
+1. **Recoil** (`recoil` step). A shallow fetch of the pinned commit and its submodules
+   into `recoil/`, the `patches/recoil/base/` fixes committed on top, tagged
+   `2026.09.03`.
+2. **Engine source** (`ios/prepare-source.sh PATCH_DIR`). Exports that checkout's
+   committed HEAD and every submodule into a fresh git repo (`ios/recoil-gfx`) and
+   applies the patch series (below). `AI=1` also exports the BARb submodule. `DST=`
+   picks the output tree.
+3. **Dependencies** (`ios/build-deps.sh`, `PLAT=sim|dev`). Static libraries into
+   `ios/prefix-sim` and `ios/prefix-dev`. Homebrew is kept out of every search
+   (`CMAKE_IGNORE_PREFIX_PATH`, `PKG_CONFIG_LIBDIR`). zlib and libunwind are the SDK's.
+4. **Mesa for iOS** (`ios/mesa/`, `sim` or `dev`): `cross-ios.sh` writes the meson
+   cross file (system `darwin`, subsystem `ios`), `setup.sh` configures Zink only, EGL
+   (surfaceless) and no Vulkan driver of its own (MoltenVK is linked into the app) with
+   LLVM off, `build.sh` compiles (the final dylib links fail, as expected), `static.sh`
+   packs the EGL and gallium objects into one `ios-mesa-<plat>/lib/libbar-mesa.a`. The
+   Mesa 26.3.1 tarball is patched with every patch in `patches/mesa/`.
+5. **Engines** (`ios/engine.sh`, `PLAT=sim|dev`, `GFX=1` for the graphical engine, `AI=1`
+   for BARb). The `engines` step builds the graphical engine with BARb and
+   `spring-headless`, for both platforms. `configure` wipes and configures the build
+   tree, `build` resumes it, `all` does both. CMake with `CMAKE_SYSTEM_NAME=iOS`, arm64, RelWithDebInfo flags as `-O2
+   -DNDEBUG` without `-g`. With `AI=1` it also relinks the C AI interface and BARb as
+   dylibs and wraps them as frameworks.
+6. **Mac engine** (for the sync replays and the live widget suites; not part of
+   `build-engine.sh`). Every patch except
+   `ios-*` (plus `syncdbg-*` with `SYNCDBG=1`), `MAC_EGL_ZINK=OFF`, `AI_TYPES=NATIVE`
+   without CppTestAI, NullAI and CircuitAI. The Mac Mesa build (`macos/scripts/build-mesa.sh`)
+   and the EGL shim (`macos/sdl-egl/`) let it draw through Zink on MoltenVK or
+   KosmicKrisp. Optional for app work.
+
+### Patch series
+
+`prepare-source.sh` applies `patches/recoil/` in this order, each group in name order:
+
+| Order | Group | What |
+|---|---|---|
+| 0 | `base/` | Upstream fixes, committed into the checkout before the rest: [#3818](https://github.com/beyond-all-reason/RecoilEngine/pull/3818), [#3529](https://github.com/beyond-all-reason/RecoilEngine/pull/3529), [#3724](https://github.com/beyond-all-reason/RecoilEngine/pull/3724) (without its base content change), [#3880](https://github.com/beyond-all-reason/RecoilEngine/pull/3880) |
+| 1 | `0*` | macOS GL through SDL, build fixes |
+| 2 | `ios-*` | iOS only: no OpenGL or legacy target at configure, no child processes, no `wordexp`, `libproc`, IOKit or AppKit, no compiled-in data dir, no drawing while hidden, AI from frameworks, render scale in pixels, OpenAL names |
+| 3 | `touch-*` | Touch call-ins, haptics, touch v2 (`Spring.GetTouches`, touch to mouse, no cursor, config caps) |
+| 4 | `mem-*` | Memory cuts ([graphics.md](graphics.md), Memory) |
+| 5 | `astc-*` | ASTC DDS textures, ETC2 tiles, overlays |
+| 6 | `cache-*` | Archive cache written after hashing |
+| 7 | `net-*` | Heartbeat through the first draw, one way link check, quit waits for acks |
+| 8 | `perf-*` | Unsynced rings for model and render buffers, GL debug calls only with `debuggl` |
+| 9 | `restart-*` | A second game in the same process |
+| Mac only | `syncdbg-*` | `SPRING_DUMP_STATE_RANGE` for desync hunts. Never in a phone build |
+
+`touch-v2-0001` comes after `touch-callins` and `touch-haptic-0001`: it moves the finger
+handling into `TouchInput.cpp` and extends the haptics lines. Every group applies with
+and without `ios-*`.
+
+To make a new iOS patch, edit the prepared tree and save `git diff -- <files>` there as
+`patches/recoil/<group>-NNNN-<name>.patch`.
+
+### Engine gotchas
+
+- The engine takes its version from `git describe`. An untagged commit reports
+  `2026.09.03-1-g<hash>` and BAR's hosts refuse it at connect. Tag the commit you build;
+  after moving the tag, delete `build/VERSION` and rerun cmake.
+- Old CMake files ask for a minimum below 3.5, which CMake 4 refuses: every configure
+  passes `CMAKE_POLICY_VERSION_MINIMUM=3.5`.
+- iOS turns `CMAKE_MACOSX_BUNDLE` on by default, and pr-downloader's install then fails.
+  It is set off.
+- libjpeg-turbo needs `CMAKE_SYSTEM_PROCESSOR=aarch64`, which CMake leaves empty for iOS.
+  DevIL's ILU is hard coded shared; the build makes it static and skips ILUT.
+- Two engine installs whose `base/` is the same files give "duplicate base content".
+  Keep test engine dirs apart, or link only the binaries.
+- `mem-0002` touches the mimalloc submodule; `git apply` on the export handles it as
+  plain files.
+
+## App
+
+`ios/App` is an XcodeGen project; the `.xcodeproj` is generated and never committed.
+
+```
+ios/App/scripts/lobby-art.sh     # BAR's lobby art, when any of it is missing
+make -C ios/App build            # Simulator build (scripts/build.sh sim)
+make -C ios/App sim              # install on the Simulator
+make -C ios/App run ARGS="-BarQuality low"
+make -C ios/App build ENGINE=headless
+```
+
+`build.sh` builds for the Simulator only, signed ad hoc. It links the engine
+(`engine-config.sh`), fetches the lobby art when missing, writes the settings from
+`local.conf` into `Config/Local.generated.xcconfig`, generates `Bar.xcodeproj` and runs
+`xcodebuild`. The Simulator scripts use a Simulator device named `bar-headless`: make
+one (`xcrun simctl create bar-headless "iPhone 15"`) or pass `SIM_DEVICE=<name>`.
+
+For a phone, open the generated `ios/App/Bar.xcodeproj` in Xcode after a `make build`.
+It links the iPhone engine too when `build-engine.sh` built it. Pick the phone and sign
+with your team and a profile for `BAR_BUNDLE_ID` that has both memory capabilities.
+There is no make target for a device build.
+
+- **Lobby art.** `ios/App/scripts/lobby-art.sh` fetches Chobby's package from BAR's
+  public rapid repository and BAR's icon from BAR's lobby repository at a fixed commit
+  (hash checked), into `~/Library/Caches/bar-ios` (`BAR_CACHE`), and `lobby-assets.py`
+  makes `ios/App/Resources/Lobby/` from them, as listed in `sources.tsv`. It does
+  nothing when every file is there. The fonts, tips and `sources.tsv` are committed; the
+  art is BAR's and is not. An Xcode pre-build step runs `lobby-art.sh --check` and stops
+  the build with a message saying how to fetch the art when any is missing.
+- **Touch overlay.** An Xcode post-build step runs `scripts/touch-overlay.sh`, which
+  builds `bar-touch.sdz` from `widgets/` and `game/overrides/` into the bundle's
+  `engine/games/`. It needs the index of BAR's rapid package for the build named in
+  `game/mobile.conf` (about 0.5 MB), fetched once into the same cache.
+- **Icon.** With `BAR_APP_ICON` set, the build makes a generated asset catalog from that
+  PNG (checked to be 1024 x 1024) and uses it in place of the committed icon.
+- **Engine link.** `scripts/engine-lib.sh` turns an engine build tree into what Xcode
+  links: the engine objects with `main` renamed (`llvm-objcopy --redefine-sym`), the rest
+  of the CMake link line, a copy of SDL with the replaced window and GL functions renamed
+  `BARSDL_*`, Mesa and the static MoltenVK, and the portable install as `engine/`.
+  `scripts/engine-config.sh` remakes these when the engine is newer and writes
+  `Config/Engine.generated.xcconfig`.
+- **Signing.** Manual code signing style, team from `BAR_TEAM_ID`, bundle id from
+  `BAR_BUNDLE_ID`. The Simulator build signs ad hoc. Entitlements: increased memory
+  limit, extended virtual addressing, and `aps-environment` only when `BAR_PUSH_URL` is
+  set (added after the project is generated; a free account cannot sign push). Both
+  memory capabilities must be on the App ID before the profile is made. A paid
+  developer account is known to work; whether a free one can sign the two memory
+  entitlements is not yet confirmed.
+- **Strip.** Archives keep global symbols (`STRIP_STYLE = non-global`). The engine
+  replaces `operator new` and `delete` with mimalloc and the system libc++ uses them
+  only while the app exports them. With the default strip the app aborts before `main`.
+  Check an archive with `dyld_info -exports Bar.app/Bar | grep __Znwm`.
+- **One scheme, one config.** Every scheme action points at `Release`; XcodeGen crashes
+  looking for a debug config otherwise.
+- **Dead code stripping** on, `ENABLE_DEBUG_DYLIB = NO` so the engine finds itself next
+  to `engine/` with `dladdr`.
+
+### Simulator
+
+The app runs in an iPhone Simulator (iOS 26.2 runtime tested). It proves flow and
+logic; it is not a performance or memory figure. Useful launch arguments:
+
+| Argument | Does |
+|---|---|
+| `-BarLocalLobby YES` | In-memory lobby with made-up players, no network |
+| `-BarLobbyHost H -BarLobbyPort P` | Another lobby, for a scripted test lobby |
+| `-BarAllowLiveLobby YES` | Allow BAR's real lobby and mirrors from the Simulator |
+| `-BarTestMirror URL` | Point BAR's rapid repo and map search at a test mirror |
+| `-BarQuality low\|medium\|high` | Force a quality tier |
+| `-BarFakeAvailableMB N` | Pretend the phone has N MB available (the Simulator reports 0) |
+| `-BarSkipContent YES` | Skip the launch downloads |
+| `-BarSkirmishWatch YES` | Offline BARb against BARb |
+| `-BarTestSteps "5:room-2,25:ready"` | Scripted actions, each that many seconds after launch |
+| `-BarTestSkirmishStart YES` | Press Start on the skirmish screen once it loads |
+| `-BarConvertTextures YES` | Convert textures on the phone even where the GPU samples BC (the Simulator does) |
+
+Pass each argument as its own word; zsh does not split a quoted string.
+
+### Device runs and performance
+
+`make -C ios/App perf DEVICE=<id> NAME=<run>` runs `scripts/perf-run.sh` against the
+app already installed on that phone (or `SIM=<device>` in the Simulator, plumbing
+only). It copies the bench widget and the reference demo into the app's container with
+`devicectl`, replays fixed segments at real speed, collects `app.log` and
+`infolog.txt`, and prints GO or NO-GO against the frame time and memory targets.
+
+## Texture overlays on the Mac
+
+The phone converts textures itself ([content.md](content.md)). For Mac test runs and for
+a server of your own, `content/astc/` builds the same converter natively (`make tools`:
+astcenc and bcdec at the same pins, cloned into its work dir) and writes the ASTC
+overlays from a BAR data dir (`make textures-any`, `make maps`; `DATA=` picks the data
+dir, default `BAR_BUILD_ROOT/data`). `game/` builds the Touch overlay from `widgets/`
+(`make overlay-any`). With `BAR_DEPLOY_HOST` and `BAR_DEPLOY_DATA` set, the build runs on
+that host and the `deploy*` targets copy the archives into its `games/`; without them
+the deploy targets refuse.
+
+## Tests
+
+| Test | Command |
+|---|---|
+| Widgets, off engine | `luajit widgets/tests/<name>_test.lua` from the repo root |
+| Lobby client | `swift test` in `ios/App/Lobby` (scripted Teiserver and SPADS on loopback, no network) |
+| Content and conversion | `swift test` in `ios/BarContent` (fake mirror in process) |
+| Live widget suites, Mac engine | `macos/scripts/ui-test/all-user.sh` (user widget path) and `all.sh` (overlay path); usage in each header |
+| Sync | `sync/replay ENGINE DATA DEMO OUT` ([sync.md](sync.md)) |
+
+Live tests against BAR's real lobby (`BAR_LIVE=1 swift test --filter SpringLobbyBarLiveTests`
+in `ios/App/Lobby`) read a test account from `~/.bar-test.env` (`BAR_TEST_NAME`,
+`BAR_TEST_PASSWORD`, `BAR_TEST_USER_ID`), never from the environment, and only sign in,
+list rooms and sign out. BAR allows 4 sign-ins per user a minute: run them alone and
+rarely.
