@@ -278,6 +278,10 @@ sees which ones it asks for, then zipped. It needs the iPhone engine, as `make d
 does. It carries none of BAR's art, so it can be shared; the app fetches the art from
 BAR's public sources on first launch.
 
+The engine keeps its source file paths, so an IPA built under a home folder names that
+user. For a build you will publish, put `BAR_BUILD_ROOT` and the checkout under a path
+that names no one (for example `/Users/Shared/bar-release`), and build there on the Mac.
+
 Whether a free Apple ID can sign the increased memory limit and extended virtual
 addressing entitlements is not confirmed. Without them the app runs under the normal
 memory limit, and phones with less memory may run out of memory in a game.
