@@ -5,4 +5,4 @@
 plat=${1:-dev}
 . "$(dirname "$0")/../env.sh"
 export PATH=$BAR_BUILD_ROOT/mesa-venv/bin:$PATH
-wrap ios-build ninja -k 0 -C "$BAR_BUILD_ROOT/ios-mesa-build-$plat"
+wrap build ninja -k 0 -C "$BAR_BUILD_ROOT/ios-mesa-build-$plat"

@@ -11,7 +11,7 @@ export PATH=$B/mesa-venv/bin:/opt/homebrew/opt/bison/bin:/opt/homebrew/opt/flex/
 unset PKG_CONFIG_LIBDIR
 "$IOS_SCRIPTS/mesa/cross-ios.sh" "$plat" > "$B/ios-mesa-$plat.cross"
 rm -rf "$B/ios-mesa-build-$plat"
-wrap ios-build meson setup "$B/ios-mesa-build-$plat" "$B/mesa-$MESA_VERSION" --cross-file "$B/ios-mesa-$plat.cross" \
+wrap build meson setup "$B/ios-mesa-build-$plat" "$B/mesa-$MESA_VERSION" --cross-file "$B/ios-mesa-$plat.cross" \
   --prefix="$B/ios-mesa-$plat" --buildtype=release \
   -Dgallium-drivers=zink -Dvulkan-drivers= -Dmoltenvk-dir="$B/dl-moltenvk/MoltenVK" \
   -Dplatforms=macos -Degl-native-platform=surfaceless \

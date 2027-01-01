@@ -4,7 +4,7 @@
 #                          directly when that is empty. Unset, BAR_WRAP comes from the
 #                          local.conf that ios/Makefile copies to $B/src.
 B=${BAR_BUILD_ROOT:-$HOME/build/bar}
-[ "${BAR_WRAP+set}" = set ] || BAR_WRAP=$(sed -n 's/^BAR_WRAP=//p' "$B/src/local.conf" 2>/dev/null | tail -1)
+[ "${BAR_WRAP+set}" = set ] || BAR_WRAP=$(cat "$B/local.conf" "$B/src/local.conf" 2>/dev/null | sed -n "s/^BAR_WRAP=//p" | tail -1)
 export BAR_WRAP
 wrap() { local k=$1; shift; if [ -n "$BAR_WRAP" ]; then $BAR_WRAP "$k" -- "$@"; else "$@"; fi; }
 export PATH=/opt/homebrew/bin:/opt/homebrew/opt/bison/bin:/opt/homebrew/opt/flex/bin:$PATH

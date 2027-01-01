@@ -36,7 +36,7 @@ configure() {
   # Same float settings as the macOS ARM64 build that passes sync.md: the engine's
   # own CMake adds -ffp-contract=off for arm64. -O2 as RelWithDebInfo, minus -g to
   # keep the tree small (debug info does not change code).
-  wrap ios-build cmake -S "$SRCT" -B "$B" "${IOS_CMAKE[@]}" \
+  wrap build cmake -S "$SRCT" -B "$B" "${IOS_CMAKE[@]}" \
     -DCMAKE_BUILD_TYPE=RELWITHDEBINFO \
     -DCMAKE_C_FLAGS_RELWITHDEBINFO="-O2 -DNDEBUG" -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="-O2 -DNDEBUG" \
     -DCMAKE_INSTALL_PREFIX="$INST" -DINSTALL_PORTABLE=ON -DMACOSX_BUNDLE=OFF \
@@ -47,7 +47,7 @@ configure() {
   echo "[engine] configured"
 }
 build() {
-  wrap ios-build ninja -k 0 -C "$B" $TARGET > "$B/build.log" 2>&1
+  wrap build ninja -k 0 -C "$B" $TARGET > "$B/build.log" 2>&1
   rc=$?
   echo "[engine] exit $rc"; [ $rc -eq 0 ] || grep -B2 -A12 "error:\|FAILED" "$B/build.log" | head -150
   [ $rc -eq 0 ] && [ "${AI:-0}" = 1 ] && { install_ai || rc=1; }

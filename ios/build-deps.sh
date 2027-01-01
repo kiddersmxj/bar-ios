@@ -14,7 +14,7 @@ if [ "${1:-}" = __step ]; then  # inside the wrap: __step name srcdir cmake-args
 fi
 one() {  # name srcdir cmake-args...
   rm -rf "$B/$1"
-  wrap ios-build "$0" __step "$@" || { echo "[deps] $1 failed, see $B/$1.log"; tail -30 "$B/$1.log"; exit 1; }
+  wrap build "$0" __step "$@" || { echo "[deps] $1 failed, see $B/$1.log"; tail -30 "$B/$1.log"; exit 1; }
   echo "[deps] $1 ok"
 }
 libs=${*:-zlibpc sdl2 png jpeg curl devil freetype ogg vorbis openal}
