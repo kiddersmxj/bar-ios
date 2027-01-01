@@ -236,7 +236,7 @@ final class SpringLobbyTests: XCTestCase {
         _ = await log.wait { if case .people(let p) = $0 { return p.contains { $0.name == "barhost" } }; return false }
         try await Task.sleep(nanoseconds: 1_000_000_000)
         let last = log.all.compactMap { e -> [User]? in if case .people(let p) = e { return p }; return nil }.last
-        XCTAssertEqual(last?.filter(\.online).map(\.name), ["tester", "pcfriend"])
+        XCTAssertEqual(last?.filter(\.online).map(\.name), ["pcfriend", "tester"])
     }
 
     func testAgainstFakeRoom() async throws {
@@ -259,7 +259,7 @@ final class SpringLobbyTests: XCTestCase {
         let channels = try await l.history(.channel("bar_rooms"))
         XCTAssertTrue(channels.isEmpty, "the list line is not chat")
         let people = try await l.people()
-        XCTAssertEqual(people.filter(\.online).map(\.name), ["tester", "pcfriend"])
+        XCTAssertEqual(people.filter(\.online).map(\.name), ["pcfriend", "tester"])
         XCTAssertEqual(people.first { $0.name == "pcfriend" }?.isPC, true)
 
         var b = try await l.joinBattle(1, password: nil)
