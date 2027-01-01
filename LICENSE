@@ -33,13 +33,18 @@ above:
   LZMA SDK 24.09, public domain; bar_prefix.h and one line in Precomp.h are
   ours.
 - game/overrides/: modified copies of Beyond All Reason files, GPL v2 or
-  later (one, gui_replaybuttons.lua, says "click button magic"), by their
-  authors named in each file.
+  later, by their authors named in each file. BAR's LICENSE.md puts all code
+  in its repository under GPL-2.0-or-later unless a file says otherwise. One
+  file, gui_replaybuttons.lua, has "click button magic" in its licence field,
+  as BAR's own copy does; that names no licence, so it is taken under BAR's
+  GPL-2.0-or-later like the rest.
 - ios/App/Resources/Lobby/fonts/: Poppins and Exo 2, SIL Open Font
-  License 1.1, by their authors.
+  License 1.1, by their authors (OFL.txt there).
 - ios/App/Resources/Lobby/text/tips.json: Beyond All Reason's loading screen
-  tips, copied from BAR's lobby package as listed in sources.tsv there. They
-  stay under BAR's licence.
+  tips, from language/en/tips.json in BAR's game (sources.tsv there). BAR's
+  LICENSE.md splits its repository into code, under GPL-2.0-or-later, and art
+  and audio, recorded file by file; the tips are not among the art and audio
+  records, so they are BAR's text under GPL-2.0-or-later.
 - fixtures/demos/: replays of Beyond All Reason games on BAR's maps; the
   game and map content they refer to belongs to BAR and the map authors.
 - ios/App/Lobby/Tests/BarLobbyTests/Fixtures/: data generated from BAR's
@@ -51,10 +56,6 @@ from BAR's archives when the app is built and stays under BAR's licences
 (mostly the BAR Project License); it is not ours to relicense. BAR's game,
 sound and maps are likewise not here and are under BAR's and their authors'
 licences.
-
-Files of this project that are not in its public repository are under the
-same terms: our own work under the GPL line above, and anything of BAR's
-or another party's under its own licence.
 
 ================================================================================
 
