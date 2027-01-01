@@ -1,3 +1,9 @@
+From: Paweł Ptaszek <29601271+PtaQQ@users.noreply.github.com>
+Subject: Restore team colors of units and features after loading a save (Recoil #3529)
+
+Recoil PR #3529 by PtaQQ, merged 2026-10-29 (db09713d), the code change of commit
+eb9a05a4; doc/ left out.
+
 diff --git a/rts/Sim/Objects/SolidObject.cpp b/rts/Sim/Objects/SolidObject.cpp
 index 750de80..8b7d5cd 100644
 --- a/rts/Sim/Objects/SolidObject.cpp

@@ -1,3 +1,9 @@
+From: Paweł Ptaszek <29601271+PtaQQ@users.noreply.github.com>
+Subject: Load creg saves paused, GameLoaded call-in (Recoil #3724)
+
+Recoil PR #3724 by PtaQQ, merged 2026-11-11 (592d678b), its code commits 83332485,
+dbe270e9 and b443ccb8; doc/ and the LuaGadgets call-in lists in cont/base left out.
+
 diff --git a/cont/LuaUI/widgets.lua b/cont/LuaUI/widgets.lua
 index bbed83d..8ad2448 100644
 --- a/cont/LuaUI/widgets.lua

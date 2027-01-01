@@ -1,3 +1,9 @@
+From: Adam Burgess <71059850+qant-au@users.noreply.github.com>
+Subject: COB: give SHIELD_POWER the x86 result outside int range (Recoil #3818)
+
+Recoil PR #3818 by tomjn (Tom J Nowell), open, the code change of commit e31d1790
+by Adam Burgess (qant-au); doc/ left out.
+
 diff --git a/rts/Sim/Units/Scripts/UnitScript.cpp b/rts/Sim/Units/Scripts/UnitScript.cpp
 index 0e56389..6f9bad5 100644
 --- a/rts/Sim/Units/Scripts/UnitScript.cpp
