@@ -22,7 +22,6 @@ together: [docs/architecture.md](docs/architecture.md).
 | `sync/` | Sync test scripts: replays, live host and join, demo checksums |
 | `fixtures/demos/` | Reference demos for sync and performance runs |
 | `macos/` | Mac build and run scripts, the EGL shim, the Mac test harness (`scripts/ui-test/`) |
-| `art/` | App icon and its sources |
 | `docs/` | Design and facts, one doc per subsystem |
 | `local.conf.example` | Every local setting, documented. Copy to `local.conf` (gitignored) |
 

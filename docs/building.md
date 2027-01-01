@@ -34,7 +34,7 @@ one.
 | `BAR_MAC` | An ssh host (an Apple Silicon Mac) that runs the builds; `make` copies the sources there | Build on this Mac |
 | `BAR_WRAP` | A command the heavy steps run under, called as `$BAR_WRAP KIND -- COMMAND...` (KIND is `build`, `app-build`, `sync-test` or `sim-game`) | Run them directly |
 | `BAR_BUNDLE_ID` | The app's bundle id, unique to your team. Register it with the increased memory limit and extended virtual addressing capabilities before making a profile | `com.example.bar` |
-| `BAR_APP_ICON` | An icon of your own, a 1024 x 1024 PNG; a relative path is from `local.conf`'s directory | The committed icon |
+| `BAR_APP_ICON` | An icon of your own, a 1024 x 1024 PNG; a relative path is from `local.conf`'s directory | BAR's icon, fetched at build time |
 | `BAR_TEAM_ID` | Your Apple team id, for phone builds | `make device` refuses (use `UNSIGNED=1`) |
 | `BAR_LOBBY_HOST`, `BAR_LOBBY_PORT` | A lobby of your own, offered besides BAR's ([lobby.md](lobby.md), Another Spring lobby) | BAR's official lobby only; port 8200 |
 | `BAR_CONTENT_URL` | A content server's manifest URL (Content server mode, [content.md](content.md)) | BAR's mirrors only |
@@ -189,16 +189,19 @@ has only been tried on the author's own setup so far.
 - **Lobby art.** `ios/App/scripts/lobby-art.sh` fetches Chobby's package from BAR's
   public rapid repository and BAR's icon from BAR's lobby repository at a fixed commit
   (hash checked), into `~/Library/Caches/bar-ios` (`BAR_CACHE`), and `lobby-assets.py`
-  makes `ios/App/Resources/Lobby/` from them, as listed in `sources.tsv`. It does
-  nothing when every file is there. The fonts, tips and `sources.tsv` are committed; the
-  art is BAR's and is not. An Xcode pre-build step runs `lobby-art.sh --check` and stops
-  the build with a message saying how to fetch the art when any is missing.
+  makes `ios/App/Resources/Lobby/` from them, as listed in `sources.tsv`. BAR's icon,
+  scaled to 1024 px, also becomes the app icon
+  (`Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png`). It does nothing when
+  every file is there. The fonts, tips and `sources.tsv` are committed; the art and the
+  icon are BAR's and are not. An Xcode pre-build step runs `lobby-art.sh --check` and
+  stops the build with a message saying how to fetch them when any is missing.
 - **Touch overlay.** An Xcode post-build step runs `scripts/touch-overlay.sh`, which
   builds `bar-touch.sdz` from `widgets/` and `game/overrides/` into the bundle's
   `engine/games/`. It needs the index of BAR's rapid package for the build named in
   `game/mobile.conf` (about 0.5 MB), fetched once into the same cache.
-- **Icon.** With `BAR_APP_ICON` set, the build makes a generated asset catalog from that
-  PNG (checked to be 1024 x 1024) and uses it in place of the committed icon.
+- **Icon.** The app icon is BAR's own (see Lobby art). With `BAR_APP_ICON` set, the build
+  makes a generated asset catalog from that PNG (checked to be 1024 x 1024) and uses it
+  in place of BAR's icon.
 - **Engine link.** `scripts/engine-lib.sh` turns an engine build tree into what Xcode
   links: the engine objects with `main` renamed (`llvm-objcopy --redefine-sym`), the rest
   of the CMake link line, a copy of SDL with the replaced window and GL functions renamed

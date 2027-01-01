@@ -53,7 +53,7 @@ cd bar-ios
 cp local.conf.example local.conf
 $EDITOR local.conf                 # every key is optional; BAR_BUNDLE_ID and BAR_TEAM_ID for a phone
 make -C ios engine                 # runs ios/build-engine.sh: pinned sources, patches, both engines
-ios/App/scripts/lobby-art.sh       # BAR's lobby art from BAR's archives (the app build also runs it)
+ios/App/scripts/lobby-art.sh       # BAR's lobby art and icon from BAR's archives (the app build also runs it)
 make -C ios/App build sim run      # Simulator build, install, launch
 ```
 
@@ -92,13 +92,15 @@ uses them ([docs/content.md](docs/content.md)).
 The project's own code is GPL-2.0-or-later, as Recoil. See [LICENSE](LICENSE), which
 also lists the third-party parts and their own licences.
 
-The app links Arm's ASTC encoder (astcenc 5.7.1, vendored in `ios/BarContent`), which is
-Apache-2.0. Apache-2.0 code can be combined with GPL version 3 but not version 2, so an
-app built with it is distributed under the GPL version 3 option of the licence. The
+The app links Arm's ASTC encoder (astcenc 5.7.1, vendored in `ios/BarContent`) and
+MoltenVK, both Apache-2.0. Apache-2.0 code can be combined with GPL version 3 but not
+version 2, so an app built with them is distributed under the GPL version 3 option of the
+licence. OpenAL Soft is linked statically under the LGPL. The
 other vendored parts are bcdec (MIT or public domain) and the LZMA SDK's 7z decoder
 (public domain).
 
 BAR's game, art, sound and maps are not in this repo and are not ours. The lobby art the
-app shows is fetched from BAR's archives when you build, and the game and maps are
+app shows and its icon, which is BAR's own, are fetched from BAR's archives when you
+build, and the game and maps are
 downloaded by the app from BAR's mirrors. Texture copies the phone needs are made on the
 phone from the files it downloaded.
