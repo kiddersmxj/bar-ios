@@ -12,7 +12,8 @@ let package = Package(
     ],
     targets: [
         // ddsastc (content/astc, linked in) with astcenc, bcdec and the LZMA SDK's 7z
-        // decoder, vendored under Sources/CAstc/vendor with their licences. arm64 only.
+        // decoder, vendored under Sources/CAstc/vendor with their licences. astcenc picks
+        // its SIMD path from the target (NEON on arm64).
         .target(
             name: "CAstc",
             exclude: ["vendor/astcenc/LICENSE.txt", "vendor/bcdec/LICENSE"],
@@ -21,12 +22,6 @@ let package = Package(
                 .headerSearchPath("vendor/astcenc"),
                 .headerSearchPath("vendor/bcdec"),
                 .define("DDSASTC_NO_MAIN"),
-                .define("ASTCENC_NEON", to: "1"),
-                .define("ASTCENC_SVE", to: "0"),
-                .define("ASTCENC_SSE", to: "0"),
-                .define("ASTCENC_AVX", to: "0"),
-                .define("ASTCENC_POPCNT", to: "0"),
-                .define("ASTCENC_F16C", to: "0"),
                 // astcenc's invariance build, as its CMake sets it, so the phone's
                 // blocks match the ones made on an x86 server.
                 .unsafeFlags(["-ffp-contract=off", "-O3"]),
