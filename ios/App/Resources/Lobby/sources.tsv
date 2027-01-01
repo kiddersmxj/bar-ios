@@ -1,4 +1,4 @@
-# app path	source (Chobby package or game package archive path; repo path)
+# app path	source (Chobby package or game package archive path; bar-lobby repo path)
 skin/tech_mainwindow_cool.png	luamenu/widgets/chili/skins/armada blues/tech_mainwindow_cool.png
 skin/tech_mainwindow_cool_small.png	luamenu/widgets/chili/skins/armada blues/tech_mainwindow_cool_small.png
 skin/panel2_bg.png	luamenu/widgets/chili/skins/armada blues/panel2_bg.png
@@ -127,9 +127,9 @@ backgrounds/loadingscreen_7.jpg	luamenu/configs/gameconfig/byar/skinning/loadpic
 backgrounds/loadingscreen_8.jpg	luamenu/configs/gameconfig/byar/skinning/loadpictures/bar4k_loadingscreen_8.jpg
 backgrounds/loadingscreen_10.jpg	luamenu/configs/gameconfig/byar/skinning/loadpictures/bar4k_loadingscreen_10.jpg
 backgrounds/loadingscreen_11.jpg	luamenu/configs/gameconfig/byar/skinning/loadpictures/bar4k_loadingscreen_11.jpg
+logo/bar-icon.png	bar-lobby/buildResources/icon.png
 fonts/poppins-regular.otf	fonts/poppins-regular.otf
 fonts/poppins-medium.otf	fonts/poppins-medium.otf
 fonts/exo2-semibold.otf	fonts/exo2-semibold.otf
 fonts/exo2-regular.otf	fonts/exo2-regular.otf
 text/tips.json	language/en/tips.json (tips.loadscreen, filtered)
-logo/bar-icon.png	art/official/bar-icon-512.png

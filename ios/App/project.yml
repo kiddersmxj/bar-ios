@@ -27,7 +27,7 @@ targets:
           - Info.plist
           - Bar.entitlements
           - "Lobby/**"
-      # Lobby art and fonts from BAR's archives (scripts/lobby-assets.py), kept as a
+      # Lobby art and fonts from BAR's archives (scripts/lobby-art.sh), kept as a
       # folder so Bar.app/Lobby/<path> matches Resources/Lobby/<path>.
       - path: Resources/Lobby
         type: folder
@@ -80,6 +80,12 @@ targets:
         # Game invites (docs/ios-app.md, Push notifications). The release build signs with
         # whatever the profile says: production for the ad hoc build.
         aps-environment: development
+    # BAR's lobby art is never committed; scripts/lobby-art.sh fetches it.
+    preBuildScripts:
+      - name: Lobby art
+        basedOnDependencyAnalysis: false
+        script: |
+          "$SRCROOT/scripts/lobby-art.sh" --check
     postBuildScripts:
       - name: Copy engine base content
         basedOnDependencyAnalysis: false

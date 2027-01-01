@@ -23,6 +23,8 @@ lease() { $BAR_WRAP app-build -- "$@"; }
 
 # Engine objects, link arguments and the generated xcconfig.
 BAR_SIM_ONLY=1 ENGINE=$ENGINE ETAG=${ETAG:-} "$HERE/engine-config.sh" "$SRC"
+# BAR's lobby art, fetched from BAR's archives when missing (it is never committed).
+"$HERE/lobby-art.sh"
 
 # Build stamp: the time and the source commit (.source-commit, written by `make push`),
 # in the Info.plist as BarBuildStamp and CFBundleVersion (CURRENT_PROJECT_VERSION). The app logs it at launch.
