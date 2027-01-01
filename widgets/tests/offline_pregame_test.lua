@@ -5,7 +5,8 @@
 -- real touch (the app's -BarTestTaps). With none after WAIT s it taps through
 -- /touchsim instead, which takes the same route through Touch Input. Then it finds
 -- BAR's Ready button through its IsAbove, logs where it is, and waits for a touch on
--- it the same way. Once the game runs it checks both commanders stand in their own
+-- it the same way. Plain BAR has no BAR Mobile pregame UI to search, so there it sends
+-- BAR's own ready (ready_to_start_game) instead. Once the game runs it checks both commanders stand in their own
 -- boxes (BARb's seen through /globallos), logs [offpre] lines and quits.
 
 function widget:GetInfo()
@@ -94,6 +95,13 @@ function widget:Update(dt)
 		elseif placedBy == "nothing" then
 			lookAtBox()
 		end
+	elseif step == 2 and t > 2 and not WG.barMobilePregameUI then
+		-- Plain BAR: no BAR Mobile pregame UI to find a button in. Send BAR's own ready,
+		-- as its Ready button does.
+		log("no BAR Mobile pregame UI (plain BAR): sending ready_to_start_game")
+		Spring.SendLuaRulesMsg("ready_to_start_game")
+		readiedBy = "ready_to_start_game"
+		step, t = 3, 0
 	elseif step == 2 and t > 2 then
 		readyAt = findReady()
 		check("Ready button shown", readyAt ~= nil)
@@ -108,7 +116,7 @@ function widget:Update(dt)
 	elseif step == 3 then
 		local r = readyState()
 		if frame > 0 or r == 1 or r == 2 then
-			readiedBy = readiedBy == "touchsim" and "touchsim" or "a real touch"
+			if readiedBy == "nothing" then readiedBy = "a real touch" end
 			check("readied by " .. readiedBy, true, "ready state " .. tostring(r) .. ", frame " .. frame)
 			step, t = 4, 0
 		elseif t > WAIT and readiedBy == "nothing" then
