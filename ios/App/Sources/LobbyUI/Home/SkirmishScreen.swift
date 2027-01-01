@@ -112,6 +112,7 @@ struct SkirmishScreen: View {
                     DifficultyPicker(selection: $model.difficulty).padding(.top, 8)
                     BarHeading("Faction").padding(.top, 14)
                     factions.padding(.top, 8)
+                    TexturePanel().padding(.top, 8)
                 }
                 .padding(.bottom, 12)
             }

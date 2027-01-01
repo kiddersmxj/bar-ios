@@ -241,6 +241,7 @@ final class LaunchFlow {
                     content.detail = GameInfo.load().summary
                     running = false
                     AppLog.write("launch: can't reach \(Settings.contentURL.host ?? "the server") (\(why)), the game is on the phone: offline")
+                    PhoneTextures.shared.start()
                     LobbyApp.shared.enterOffline()
                     return
                 }
@@ -301,6 +302,7 @@ final class LaunchFlow {
             guard await sync() else { return }
         }
         running = false
+        PhoneTextures.shared.start()
         if UserDefaults.standard.bool(forKey: "BarLaunchHold") { return }
         if Settings.autoJoin {
             // Test runs (live-test.sh, device-test.sh) join straight from the old join screen.

@@ -28,6 +28,7 @@ final class GameSession {
     func gameStarted(offline: Bool) {
         inGame = true
         self.offline = offline
+        PhoneTextures.onMain { $0.pause() }
         AwayPause.signal(false)
         lastReturn = nil
         UIApplication.shared.isIdleTimerDisabled = true
@@ -49,6 +50,7 @@ final class GameSession {
         UIApplication.shared.isIdleTimerDisabled = false
         endBackgroundTask()
         UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+        PhoneTextures.onMain { $0.resume() }
     }
 
     /// Calls, Control Centre, an app switch: start the background task at once, so the

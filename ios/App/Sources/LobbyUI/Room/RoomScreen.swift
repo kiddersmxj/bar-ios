@@ -97,6 +97,7 @@ struct RoomScreen: View {
                 .scrollDisabled(drag != nil)
                 touchPanel
                 contentPanel
+                TexturePanel()
                 catchUpPanel
                 votePanel
                 chatStrip
