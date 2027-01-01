@@ -396,9 +396,9 @@ final class SpringLobbyTests: XCTestCase {
 
     func testNameRule() {
         XCTAssertTrue(LocalLobby.validName("tester"))
-        XCTAssertTrue(LocalLobby.validName("[TAG]pilot_2"))
+        XCTAssertTrue(LocalLobby.validName("[ABC]player_2"))
         XCTAssertFalse(LocalLobby.validName("mx"))
-        XCTAssertFalse(LocalLobby.validName("pilot-k"))
+        XCTAssertFalse(LocalLobby.validName("player-k"))
         XCTAssertFalse(LocalLobby.validName(String(repeating: "a", count: 21)))
     }
 

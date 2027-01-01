@@ -9,7 +9,7 @@ struct HomeEnvironment {
     /// nil until loaded, or when the content host is out of reach.
     var gameData: () async -> GameData?
     var mode: LobbyServerMode = .own
-    /// "our server".
+    /// The lobby's name on screen ("BAR official lobby", "Own server").
     var serverName: String
     /// This phone's launch quality tier ("low", "medium", "high"; quality.md), for the
     /// slowest-player warning.

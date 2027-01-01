@@ -1,6 +1,6 @@
 import Foundation
 
-/// The Simulator plays through the Mac's speakers,
+/// The Simulator plays through the Mac's speakers, which may be a remote desktop's,
 /// so Simulator runs are silent unless launched with SOUND=1
 /// (`SIMCTL_CHILD_SOUND=1 xcrun simctl launch ...`). Real devices keep their sound.
 enum SimAudio {
