@@ -70,6 +70,7 @@ struct LaunchScreen: View {
             if flow.chooseServer {
                 serverChoice(flow)
             } else {
+                if flow.showArt { step(flow.art, icon: .download) }
                 step(flow.server, icon: nil)
                 step(flow.account, icon: nil)
                 step(flow.content, icon: .download)
@@ -155,7 +156,10 @@ struct LaunchScreen: View {
                 } else {
                     BarButton("Retry", kind: .simple, size: 12.5, height: 40) { flow.retry() }
                 }
-                if flow.elsewhere == nil, OfflinePlay.available {
+                if flow.artFailed {
+                    BarButton("Continue", kind: .simple, size: 12.5, height: 40) { flow.skipArt() }
+                }
+                if flow.elsewhere == nil, !flow.artFailed, OfflinePlay.available {
                     BarButton("Play offline", kind: .simple, size: 12.5, height: 40) { flow.playOffline() }
                 }
                 if flow.offerChangeName {

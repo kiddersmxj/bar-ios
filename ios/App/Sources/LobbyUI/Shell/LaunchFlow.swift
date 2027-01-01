@@ -19,6 +19,12 @@ final class LaunchFlow {
         var state: State = .waiting
     }
 
+    /// A build without BAR's art fetches it first (RuntimeArt); shown only then.
+    var art = Step(title: "BAR's art")
+    let showArt = RuntimeArt.needed
+    /// The art fetch failed: offer to go on with the plain stand-ins.
+    var artFailed = false
+    private var artSkipped = false
     var server = Step(title: "Server")
     var account = Step(title: "Account")
     var content = Step(title: "Game content")
@@ -106,7 +112,8 @@ final class LaunchFlow {
 
     func retry() {
         running = false
-        for s in [\LaunchFlow.server, \LaunchFlow.account, \LaunchFlow.content] where self[keyPath: s].state == .failed {
+        artFailed = false
+        for s in [\LaunchFlow.art, \LaunchFlow.server, \LaunchFlow.account, \LaunchFlow.content] where self[keyPath: s].state == .failed {
             self[keyPath: s].state = .waiting
         }
         start()
@@ -218,6 +225,10 @@ final class LaunchFlow {
 
     private func run() async {
         let app = LobbyApp.shared
+        // Before anything else: BAR's art, in a build that fetches it (RuntimeArt).
+        if showArt, art.state != .done, !artSkipped {
+            guard await fetchArt() else { return }
+        }
         // 0. First launch: which server. Test launches keep the own lobby.
         if !Settings.serverChosen && !Settings.autoJoin && !Settings.useLocalLobby {
             if !chooseServer {
@@ -612,6 +623,81 @@ final class LaunchFlow {
         suggestedName = nil
         running = false
         AppLog.write("launch: \(text)")
+    }
+
+    // MARK: BAR's art
+
+    /// Go on without BAR's art: the plain stand-ins until a later launch fetches it.
+    func skipArt() {
+        artSkipped = true
+        artFailed = false
+        failure = nil
+        art.detail = "Plain look for now"
+        running = false
+        AppLog.write("launch: on without BAR's art")
+        start()
+    }
+
+    /// Fetches BAR's lobby art from BAR's public sources (the build's art manifest).
+    private func fetchArt() async -> Bool {
+        art.state = .working
+        art.detail = "Starting"
+        guard let store = RuntimeArt.store() else {
+            art.state = .failed
+            art.detail = "No manifest"
+            artFailed = true
+            fail("This build's art list is missing or damaged, so BAR's art cannot be fetched.")
+            return false
+        }
+        if RuntimeArt.refused {
+            art.state = .failed
+            art.detail = "Refused"
+            artFailed = true
+            fail("Simulator: BAR's art is not fetched from BAR's servers without -BarAllowLiveLobby YES or -BarArtSource.")
+            return false
+        }
+        heading = "Getting BAR's art"
+        fraction = 0
+        leftLine = ""
+        rightLine = ""
+        downloading = true
+        startedAt = Date()
+        do {
+            try await store.fetch { p in
+                Task { @MainActor [weak self] in self?.showArt(p) }
+            }
+            downloading = false
+            art.state = .done
+            art.detail = "\(store.manifest.items.count) files"
+            AppLog.write(String(format: "lobby art fetched: %d files in %.1f s", store.manifest.items.count,
+                                Date().timeIntervalSince(startedAt)))
+            BarArt.useFetched(store.directory)
+            LobbyApp.shared.artVersion += 1
+            return true
+        } catch is CancellationError {
+            downloading = false
+            return false
+        } catch {
+            downloading = false
+            art.state = .failed
+            art.detail = "Not fetched"
+            artFailed = true
+            AppLog.write("lobby art fetch failed: \(error)")
+            fail("Could not get BAR's art: \(LobbyArt.reason(error)). The app works without it; Retry fetches what is missing.")
+            // Test hook: `-BarTestArtContinue YES` presses Continue, for the stand-ins' screens.
+            if UserDefaults.standard.bool(forKey: "BarTestArtContinue") {
+                Task { @MainActor in self.skipArt() }
+            }
+            return false
+        }
+    }
+
+    private func showArt(_ p: LobbyArt.Progress) {
+        guard downloading, failure == nil else { return }
+        art.detail = "\(p.done) of \(p.total)"
+        fraction = p.fraction
+        leftLine = "\(p.done) of \(p.total) files"
+        rightLine = String(format: "%.1f MB", Double(p.bytes) / 1e6)
     }
 
     // MARK: Content

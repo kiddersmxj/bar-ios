@@ -138,23 +138,56 @@ extension View {
 
 // MARK: - Art
 
-/// The lobby's packaged art, `Bar.app/Lobby/<path>` (Resources/Lobby, made by
-/// scripts/lobby-assets.py; sources.tsv there says where each file came from).
+/// The lobby's art, `Bar.app/Lobby/<path>` (Resources/Lobby, made by
+/// scripts/lobby-assets.py; sources.tsv there says where each file came from). A build
+/// made with BAR_ART_AT_RUNTIME carries only the fonts and tips there and fetches the art
+/// on first launch into Application Support (RuntimeArt); until then each image is a
+/// plain stand-in (ArtFallback).
 enum BarArt {
     static let root = Bundle.main.resourceURL!.appendingPathComponent("Lobby", isDirectory: true)
     private static let cache = NSCache<NSString, UIImage>()
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var fetched: URL?
+    nonisolated(unsafe) private static var standIns: [String: UIImage] = [:]
 
-    static func uiImage(_ path: String) -> UIImage? {
-        if let i = cache.object(forKey: path as NSString) { return i }
-        guard let i = UIImage(contentsOfFile: root.appendingPathComponent(path).path) else {
-            AppLog.write("lobby art missing: \(path)")
-            return nil
-        }
-        cache.setObject(i, forKey: path as NSString)
-        return i
+    /// Where the art is read from after the bundle: the fetched art's directory.
+    static func useFetched(_ dir: URL?) {
+        lock.lock()
+        fetched = dir
+        standIns = [:]
+        lock.unlock()
+        cache.removeAllObjects()
+        SliceCache.shared.clear()
     }
 
-    /// A resizable SwiftUI image of a packaged file, or a clear one if it is missing.
+    /// The file for an art path: the bundle's, else the fetched copy, else nil.
+    static func url(_ path: String) -> URL? {
+        let b = root.appendingPathComponent(path)
+        if FileManager.default.fileExists(atPath: b.path) { return b }
+        lock.lock(); let f = fetched; lock.unlock()
+        if let f {
+            let u = f.appendingPathComponent(path)
+            if FileManager.default.fileExists(atPath: u.path) { return u }
+        }
+        return nil
+    }
+
+    /// The image for an art path, or its stand-in when the art is not there.
+    static func uiImage(_ path: String) -> UIImage? {
+        if let i = cache.object(forKey: path as NSString) { return i }
+        if let u = url(path), let i = UIImage(contentsOfFile: u.path) {
+            cache.setObject(i, forKey: path as NSString)
+            return i
+        }
+        lock.lock(); defer { lock.unlock() }
+        if let s = standIns[path] { return s }
+        if !RuntimeArt.enabled { AppLog.write("lobby art missing: \(path)") }
+        let s = ArtFallback.image(path)
+        standIns[path] = s
+        return s
+    }
+
+    /// A resizable SwiftUI image of an art file, or of its stand-in.
     static func image(_ path: String) -> Image {
         uiImage(path).map { Image(uiImage: $0).resizable() } ?? Image(uiImage: UIImage()).resizable()
     }

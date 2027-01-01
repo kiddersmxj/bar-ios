@@ -8,6 +8,8 @@ NAME is the package's name ("Beyond All Reason test-32096-66fbac2") or its tag
   python3 -I rapid.py CACHE REPO NAME                 the package index; prints its path
   python3 -I rapid.py CACHE REPO NAME REGEX OUTDIR    also writes the files whose archive
                                                       path matches REGEX under OUTDIR
+  python3 -I rapid.py CACHE REPO NAME --list          prints each file's archive path and
+                                                      pool MD5, tab separated
 """
 import gzip, hashlib, os, re, sys, urllib.request
 
@@ -36,7 +38,7 @@ def find(versions, name):
 
 
 def main():
-    if len(sys.argv) not in (4, 6):
+    if len(sys.argv) not in (4, 5, 6) or (len(sys.argv) == 5 and sys.argv[4] != '--list'):
         sys.exit(__doc__.strip())
     cache, repo, name = sys.argv[1:4]
     base = 'https://%s/%s' % (HOST, repo)
@@ -51,6 +53,13 @@ def main():
     if md5 is None or not re.fullmatch(r'[0-9a-f]{32}', md5):
         sys.exit('rapid.py: no package %r in %s' % (name, base))
     sdp = fetch('%s/packages/%s.sdp' % (base, md5), os.path.join(cache, 'packages', md5 + '.sdp'))
+    if len(sys.argv) == 5:
+        data, i = gzip.open(sdp).read(), 0
+        while i < len(data):
+            k = data[i]; i += 1
+            path = data[i:i + k].decode('latin1'); i += k
+            print('%s\t%s' % (path, data[i:i + 16].hex())); i += 24
+        return
     if len(sys.argv) == 6:
         pat, out = re.compile(sys.argv[4]), os.path.abspath(sys.argv[5])
         data, i, n = gzip.open(sdp).read(), 0, 0

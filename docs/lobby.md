@@ -134,7 +134,8 @@ repo.
 SwiftUI, hosted in one UIKit view controller, drawn in Chobby's Armada Blues skin: each
 skin image is cut into nine slices with the skin's tile sizes and tinted with its colours,
 with Poppins (Chobby) and Exo 2 (the game). No system list styles. The art comes from
-BAR's and Chobby's archives at build time ([building.md](building.md), App).
+BAR's and Chobby's archives at build time ([building.md](building.md), App), or at
+first launch (Art at run time, below).
 
 - **Launch.** One window over a random BAR loading picture, with the steps Server,
   Account (sign in, make an account, email code) and Game content. A build with a lobby
@@ -161,6 +162,29 @@ BAR's and Chobby's archives at build time ([building.md](building.md), App).
   from the game", "You were away too long" or "This game has ended", with one button,
   Back to room, as on PC.
 - **Deep links.** `bar://room/<id>`, `bar://play|rooms|friends|chat|settings`.
+
+## Art at run time
+
+A build made with `BAR_ART_AT_RUNTIME=1` carries no BAR art, so the app file can be
+shared ([building.md](building.md), Sideloading). It carries the art manifest instead.
+
+- On first launch a "BAR's art" step comes before Server, with the download bar. The
+  app fetches each file from BAR's rapid pool (and BAR's icon from bar-lobby), checks
+  its MD5 or SHA-256 against the manifest, and does what `lobby-assets.py` does
+  (resize, JPEG, portrait strip) with ImageIO (`LobbyArt` in BarContent). Six at a time;
+  all 129 files took 3.7 s in the Simulator.
+- The files go to `Application Support/lobby-art/<manifest hash>/`, not backed up. A
+  `.complete` file written last marks them whole; later launches read them there and
+  show no step. A build with another manifest fetches into a new directory and removes
+  the old one once complete.
+- A failed fetch keeps the files it made and shows the reason, Retry (fetches only the
+  missing ones) and Continue. Until the art is there every image has a plain stand-in
+  drawn in code (`ArtFallback`): navy windows with a blue edge, blue-grey button faces
+  the skin's tints colour, gradients for the pictures, system symbols for the icons, the
+  game's name in Exo 2 for the logo. Fonts and tips are always in the app.
+- When the art arrives, the lobby is drawn again from the top.
+- The Simulator fetches from BAR's real sources only with `-BarAllowLiveLobby YES`, or
+  from `-BarArtSource` for a test.
 
 ## Tests
 

@@ -12,6 +12,7 @@ final class LobbyRootViewController: ShellViewController {
         super.viewDidLoad()
         view.backgroundColor = .black
         BarArt.registerFonts()
+        _ = RuntimeArt.needed   // points BarArt at fetched art before the first draw
         let app = LobbyApp.shared
         app.host = self
         let hosting = UIHostingController(rootView: LobbyRootView().environment(app))
@@ -67,6 +68,8 @@ struct LobbyRootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: app.phase)
+        // Drawn again from the top once BAR's art is fetched (RuntimeArt).
+        .id(app.artVersion)
         .preferredColorScheme(.dark)
         .onOpenURL { url in
             if let l = DeepLink(url: url) { app.handle(l) }
