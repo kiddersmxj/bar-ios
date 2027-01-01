@@ -14,6 +14,8 @@ DerivedData/
 # Downloaded third-party source and tarballs
 third_party/
 vendor/
+# Vendored on purpose, with their licences (LICENSE)
+!ios/BarContent/Sources/CAstc/vendor/
 downloads/
 *.tar.gz
 *.tar.xz
