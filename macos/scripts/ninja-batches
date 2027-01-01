@@ -1,11 +1,7 @@
 #!/bin/bash
-# ninja-batches KIND BUILDDIR TARGET...: compile in leased batches of at most 13 minutes until done.
-. ~/build/bar/scripts/env.sh
+# ninja-batches KIND BUILDDIR TARGET...: compile under BAR_WRAP (env.sh) until done.
+. "$(dirname "$0")/env.sh"
 kind=$1; dir=$2; shift 2
-while :; do
-  wrap "$kind" ~/build/bar/scripts/tlimit 780 ninja -k 0 -C "$dir" "$@"
-  rc=$?
-  [ $rc -eq 124 ] && { echo "[batches] batch stopped at the limit, next batch"; continue; }
-  [ $rc -eq 75 ] && { echo "[batches] cancelled, retry in 10 min"; sleep 600; continue; }
-  echo "[batches] exit $rc"; exit $rc
-done
+wrap "$kind" ninja -k 0 -C "$dir" "$@"
+rc=$?
+echo "[batches] exit $rc"; exit $rc

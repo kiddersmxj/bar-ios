@@ -16,7 +16,7 @@
 # Afterwards: DIR/infolog.txt, DIR/screenshots/, DIR/run.log.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
-B=~/build/bar
+B=${BAR_BUILD_ROOT:-$HOME/build/bar}
 [ $# -ge 1 ] || { sed -n 3,9p "$0"; exit 2; }
 NAME=$1 SECS=${2:-300}
 GAME=${GAME:-Beyond All Reason test-32096-66fbac2}

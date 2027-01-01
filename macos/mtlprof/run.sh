@@ -7,7 +7,7 @@
 #   wrap render-test ./run.sh g1 plan1.txt 600
 # Output: NAME.prof (mtlprof), NAME.gpu (widget steps), NAME.con (console, Mac epoch
 # stamps, MoltenVK performance lines), NAME.log (infolog). PASSES=0 skips pass timing.
-B=~/build/bar; G=~/build/bar-gpu; name=$1 plan=$2 secs=$3; shift 3
+B=${BAR_BUILD_ROOT:-$HOME/build/bar}; G=~/build/bar-gpu; name=$1 plan=$2 secs=$3; shift 3
 tier=medium; case ${1:-} in low|medium|high) tier=$1; shift ;; esac
 wd=$G/wd-$name; rm -rf $wd; mkdir -p $wd/cache $wd/games $wd/LuaUI/Widgets $wd/LuaUI/Config
 for d in maps packages pool rapid; do ln -s $B/data/$d $wd/$d; done

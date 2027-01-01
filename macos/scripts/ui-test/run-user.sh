@@ -31,7 +31,7 @@
 #   scp widgets/Include/*.lua mac-host:build/bar/swarm-r5/ui/include/
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
-B=~/build/bar
+B=${BAR_BUILD_ROOT:-$HOME/build/bar}
 [ $# -ge 4 ] || { sed -n 2,16p "$0"; exit 2; }
 NAME=$1 TEST=$2 SCRIPT=$3 SECS=$4
 GAME=${GAME:-Beyond All Reason test-32388-d38ff3c}

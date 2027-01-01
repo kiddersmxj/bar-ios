@@ -1,16 +1,17 @@
 #!/bin/bash
-# Make the iOS engine source tree ~/build/bar/ios/recoil: a clean export of the
+# Make the iOS engine source tree $BAR_BUILD_ROOT/ios/recoil: a clean export of the
 # shared checkout's HEAD and submodules (never its working tree, which other work
 # patches), as a local git repo, with patches/recoil/0*.patch applied and committed, ios-*.patch, touch-*.patch, mem-*.patch, astc-*.patch, cache-*.patch, net-*.patch, perf-*.patch and restart-*.patch applied on top.
 #   prepare-source.sh PATCH_DIR
-# DST picks another tree (the graphical build uses ~/build/bar/ios/recoil-gfx).
+# DST picks another tree (the graphical build uses $BAR_BUILD_ROOT/ios/recoil-gfx).
 # SYNCDBG=1 also applies syncdbg-*.patch (Mac replay builds only).
 # AI=1 also exports BARb (AI/Skirmish/BARb), for the offline skirmish build (docs/offline.md).
-# SRC picks another checkout to export (default ~/build/bar/recoil).
+# SRC picks another checkout to export (default $BAR_BUILD_ROOT/recoil).
 set -eu
 PATCHES=$(cd "$1" && pwd)
-SRC=${SRC:-$HOME/build/bar/recoil}
-DST=${DST:-$HOME/build/bar/ios/recoil}
+. "$(dirname "$0")/env.sh"
+SRC=${SRC:-$BAR_BUILD_ROOT/recoil}
+DST=${DST:-$IOS/recoil}
 rm -rf "$DST"; mkdir -p "$DST"
 git -C "$SRC" archive HEAD | tar -x -C "$DST"
 git -C "$SRC" submodule foreach --quiet --recursive 'echo $displaypath' | while read -r sm; do

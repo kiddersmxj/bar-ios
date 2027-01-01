@@ -1,19 +1,20 @@
 #!/bin/bash
-# Cross-build the headless engine's libraries for iOS into ~/build/bar/ios/prefix-$PLAT.
+# Cross-build the engine's libraries for iOS into $BAR_BUILD_ROOT/ios/prefix-$PLAT,
+# from the tarballs build-engine.sh unpacked into $BAR_BUILD_ROOT/ios/src.
 #   PLAT=sim|dev build-deps.sh [lib...]     (default: all)
-# Runs on mac-host under one Mac build lease per library.
+# Each library is one step under BAR_WRAP (env.sh).
 set -eu
 . "$(dirname "$0")/env.sh"
 SRC=$IOS/src B=$IOS/deps-build-$PLAT
 mkdir -p "$B" "$PREFIX"
-if [ "${1:-}" = __step ]; then  # inside the lease: __step name srcdir cmake-args...
+if [ "${1:-}" = __step ]; then  # inside the wrap: __step name srcdir cmake-args...
   n=$2 s=$3; shift 3
   cmake -S "$s" -B "$B/$n" "${IOS_CMAKE[@]}" "$@" > "$B/$n.log" 2>&1
   exec ninja -C "$B/$n" install >> "$B/$n.log" 2>&1
 fi
 one() {  # name srcdir cmake-args...
   rm -rf "$B/$1"
-  lease "$0" __step "$@" || { echo "[deps] $1 failed, see $B/$1.log"; tail -30 "$B/$1.log"; exit 1; }
+  wrap build "$0" __step "$@" || { echo "[deps] $1 failed, see $B/$1.log"; tail -30 "$B/$1.log"; exit 1; }
   echo "[deps] $1 ok"
 }
 libs=${*:-zlibpc sdl2 png jpeg curl devil freetype ogg vorbis openal}

@@ -2,7 +2,7 @@
 # bench-matrix.sh ROUNDS: copy vs direct present, KosmicKrisp and MoltenVK, at 720p,
 # iPhone 15 native (2556x1179) and half of it. Each run waits until no compiler is
 # running on the Mac, so other builds do not skew the numbers. Results: run/matrix.txt
-B=~/build/bar
+B=${BAR_BUILD_ROOT:-$HOME/build/bar}
 MVK="ZINK_ALLOW_NO_NULL_DESCRIPTOR=1 VK_DRIVER_FILES=/opt/homebrew/etc/vulkan/icd.d/MoltenVK_icd.json"
 no_builds() { while pgrep -q -x clang || pgrep -q -x clang++ || pgrep -q -x ninja; do sleep 20; done; }
 run() {  # name w h env...

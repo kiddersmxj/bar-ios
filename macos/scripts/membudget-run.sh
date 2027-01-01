@@ -7,7 +7,7 @@
 #   wrap render-test ./run.sh b0 fd2v2.sdfz plan-fd.txt 900
 # ENGINE (default ~/build/bar-mem/engine) holds spring; MEMEXTRA=file adds settings;
 # MTLACCT=1 injects mtlacct.dylib; GLTRACE=1 sets SDLEGL_GLTRACE.
-B=~/build/bar; M=~/build/bar-mem; name=$1 demo=$2 plan=$3 secs=$4; shift 4
+B=${BAR_BUILD_ROOT:-$HOME/build/bar}; M=~/build/bar-mem; name=$1 demo=$2 plan=$3 secs=$4; shift 4
 ENGINE=${ENGINE:-$M/engine}
 wd=$M/wd-$name; rm -rf $wd; mkdir -p $wd/cache $wd/games $wd/LuaUI/Widgets $wd/LuaUI/Config
 for d in maps packages pool rapid; do ln -s $B/data/$d $wd/$d; done

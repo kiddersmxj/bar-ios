@@ -1,7 +1,7 @@
 #!/bin/bash
 # memov-run.sh NAME SECS (run from ~/build/bar/memov as run.sh) [VAR=VALUE...]: one MoltenVK game with the phone profile (as mem/fast.sh),
 # mtlacct.dylib injected, footprint sampled each second; footprint -v at SNAPS seconds.
-B=~/build/bar; M=$B/memov; name=$1 secs=$2; shift 2
+B=${BAR_BUILD_ROOT:-$HOME/build/bar}; M=$B/memov; name=$1 secs=$2; shift 2
 cfg=$M/$name.cfg
 grep -vE "^(Fullscreen|XResolution|YResolution|XResolutionWindowed|YResolutionWindowed|RenderScale) " $B/run/phone-base.cfg > $cfg
 printf "Fullscreen = 0\nXResolution = 1278\nYResolution = 590\nXResolutionWindowed = 1278\nYResolutionWindowed = 590\n" >> $cfg

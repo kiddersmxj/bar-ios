@@ -1,12 +1,13 @@
 #!/bin/bash
 # Wrap the iPhone build of spring-headless in an unsigned app bundle, for a first
 # device run. Signing and install need an Apple team, a profile and a device.
-#   BUNDLE_ID=<your bundle id> package-headless-app.sh [OUT_DIR]
-# Makes OUT_DIR/BarHeadless.app (default ~/build/bar/ios/app-dev). Never guesses the id.
+#   BUNDLE_ID=<your registered id> package-headless-app.sh [OUT_DIR]
+# Makes OUT_DIR/BarHeadless.app (default $BAR_BUILD_ROOT/ios/app-dev). Never guesses the id.
 set -eu
 : "${BUNDLE_ID:?set BUNDLE_ID to the bundle id you registered; it is not guessed}"
-ENG=$HOME/build/bar/ios/engine-dev
-OUT=${1:-$HOME/build/bar/ios/app-dev}
+. "$(dirname "$0")/env.sh"
+ENG=$IOS/engine-dev
+OUT=${1:-$IOS/app-dev}
 APP=$OUT/BarHeadless.app
 rm -rf "$APP"; mkdir -p "$APP"
 cp "$ENG/spring-headless" "$APP/"
