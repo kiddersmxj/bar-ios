@@ -271,7 +271,8 @@ has only been tried on the author's own setup so far.
 `make -C ios/App ipa` (`build.sh ipa`) makes `ios/App/build/Bar.ipa`: an iPhone build
 with `BAR_ART_AT_RUNTIME=1`, the project's own icon, bundle id `com.example.bar`
 (`IPA_BUNDLE_ID=...` for another), and none of `local.conf`'s servers, team or icon. It
-is not signed with any identity. `Payload/Bar.app` is signed ad hoc with the app's
+is not signed with any identity. The app and its frameworks lose their debug and local
+symbols (the debug map names the build machine's paths). `Payload/Bar.app` is signed ad hoc with the app's
 entitlements, so a tool that re-signs with the user's own Apple ID (SideStore, AltStore)
 sees which ones it asks for, then zipped. It needs the iPhone engine, as `make device`
 does. It carries none of BAR's art, so it can be shared; the app fetches the art from

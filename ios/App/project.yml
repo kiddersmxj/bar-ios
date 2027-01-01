@@ -120,6 +120,10 @@ targets:
           mkdir -p "$D"
           for f in "$BAR_AI_FRAMEWORKS_DIR"/*.framework; do
             rsync -a --delete "$f" "$D/"
+            # The engine build named the framework after its own bundle id; this app's
+            # id replaces it, so the framework is signed under the app that carries it.
+            n=$(basename "$f" .framework)
+            /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $PRODUCT_BUNDLE_IDENTIFIER.ai.$(echo "$n" | tr 'A-Z' 'a-z')" "$D/$n.framework/Info.plist"
             if [ "$CODE_SIGNING_ALLOWED" = YES ]; then
               codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --timestamp=none "$D/$(basename "$f")"
             fi

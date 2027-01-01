@@ -89,15 +89,19 @@ bar_wrap app-build "${BUILD[@]}" > "$LOG" 2>&1 \
 APP=$OUT/Build/Products/$CONFIG-$SDK/Bar.app
 echo "[app] $APP ($(du -sh "$APP" | cut -f1))"
 
-# The prebuilt app: Payload/Bar.app, signed ad hoc so a re-signing tool sees the
+# The prebuilt app: Payload/Bar.app without debug or local symbols (their debug map
+# names the build machine's paths), signed ad hoc so a re-signing tool sees the
 # entitlements it asks for, zipped.
 if [ -n "$IPA" ]; then
   STAGE=$OUT/ipa
   rm -rf "$STAGE" "$OUT/Bar.ipa"
   mkdir -p "$STAGE/Payload"
   ditto "$APP" "$STAGE/Payload/Bar.app"
-  for f in "$STAGE/Payload/Bar.app/Frameworks/"*; do
-    [ -e "$f" ] && codesign --force --sign - --timestamp=none "$f" > /dev/null
+  xcrun strip -S -x "$STAGE/Payload/Bar.app/Bar" 2> /dev/null
+  for f in "$STAGE/Payload/Bar.app/Frameworks/"*.framework; do
+    [ -e "$f" ] || continue
+    xcrun strip -S -x "$f/$(basename "$f" .framework)" 2> /dev/null
+    codesign --force --sign - --timestamp=none "$f" > /dev/null
   done
   codesign --force --sign - --timestamp=none --entitlements "$SRC/Resources/Bar.entitlements" "$STAGE/Payload/Bar.app"
   (cd "$STAGE" && zip -qry "$OUT/Bar.ipa" Payload)
