@@ -2,7 +2,7 @@
 // The lobby's client layer: game data from the content server, and the backend-agnostic
 // lobby service (rooms, players, teams, chat, friends, parties, invites, game start) with
 // a local implementation. Foundation only, so `swift test` runs it on the Mac
-// (docs/lobby-client.md).
+// (docs/lobby.md).
 import PackageDescription
 
 let package = Package(

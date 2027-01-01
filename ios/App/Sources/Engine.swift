@@ -21,7 +21,7 @@ protocol GameEngine: AnyObject {
 /// twice and the `--write-dir` value not at all. Freeing what argv held afterwards freed
 /// argv[0] twice, and malloc aborted the app (signal 6) every time a game ended cleanly,
 /// Leave game in the game menu included. So the strings are freed from a copy of the pointers taken
-/// before the call (docs/ios-app.md, Leaving a game).
+/// before the call (docs/building.md).
 func callEngineMain(_ arguments: [String]) -> Int32 {
     let owned: [UnsafeMutablePointer<CChar>?] = arguments.map { strdup($0) }
     defer { owned.forEach { free($0) } }
@@ -39,7 +39,7 @@ final class HeadlessEngine: GameEngine {
 }
 
 /// The graphical engine (`spring`): draws through Mesa (zink on MoltenVK) into the
-/// layer, see BarDisplay.m and docs/ios-graphics.md.
+/// layer, see BarDisplay.m and docs/graphics.md.
 final class GraphicalEngine: GameEngine {
     let name = "spring"
     let rendersToLayer = true
@@ -52,7 +52,7 @@ final class GraphicalEngine: GameEngine {
         setenv("MESA_GLSL_VERSION_OVERRIDE", "460", 0)
         setenv("MESA_LOADER_DRIVER_OVERRIDE", "zink", 0)
         setenv("ZINK_ALLOW_NO_NULL_DESCRIPTOR", "1", 0)
-        // Shader caches, docs/ios-graphics.md "Shader caches". One game writes about 6 MB;
+        // Shader caches, docs/graphics.md. One game writes about 6 MB;
         // the cap stops it growing past that by much.
         setenv("MESA_SHADER_CACHE_DIR", AppPaths.prepareShaderCache().path, 0)
         setenv("MESA_SHADER_CACHE_MAX_SIZE", "64M", 0)
@@ -103,8 +103,8 @@ struct EngineLaunch {
     /// Every other game keeps the Touch overlay (TouchWidgets.swift).
     var barRoom = false
 
-    /// Client script, as `bar-script client` prints it (docs/server.md), with the
-    /// lobby's password when there is one (docs/lobby-protocol.md, Start and the game).
+    /// Client start script (docs/lobby.md), with the lobby's password when there is
+    /// one.
     var startScript: String {
         let pw = scriptPassword.map { "\tMyPasswd=\($0);\n" } ?? ""
         return """
@@ -155,11 +155,11 @@ struct EngineLaunch {
         // content dir: for two archive files of the same name the first data dir wins, so
         // the bundled bar-touch.sdz beats a content server's (TouchWidgets.swift). The write
         // dir is passed on the command line and is not inside either. SPRING_ISOLATED must
-        // stay unset (operations.md: it is read as a path).
+        // stay unset (the engine reads it as a path).
         setenv("SPRING_DATADIR", AppPaths.engineResources.path + ":" + AppPaths.contentDir.path, 1)
         unsetenv("SPRING_ISOLATED")
         unsetenv("SPRING_WRITEDIR")
-        // The AI code is in the app's Frameworks folder (Recoil ios-0006, docs/offline.md).
+        // The AI code is in the app's Frameworks folder (Recoil ios-0006, docs/content.md).
         if let fw = Bundle.main.privateFrameworksPath,
            fm.fileExists(atPath: fw + "/AIInterface.framework") {
             setenv("BAR_AI_FRAMEWORKS", fw, 1)
@@ -167,20 +167,20 @@ struct EngineLaunch {
         // The engine adds the working directory as a data dir; make it the write dir, not "/".
         fm.changeCurrentDirectoryPath(AppPaths.writeDir.path)
         // Test hook: `-BarDemo FILE` (a path in the write dir, or absolute) plays that demo
-        // instead of joining. Used by scripts/perf-run.sh (docs/ios-app.md, Performance runs).
+        // instead of joining. Used by scripts/perf-run.sh (docs/building.md).
         if let demo = UserDefaults.standard.string(forKey: "BarDemo"), !demo.isEmpty {
             let path = demo.hasPrefix("/") ? demo : AppPaths.writeDir.appendingPathComponent(demo).path
             AppLog.write("demo playback: \(path)")
             AwayPause.remove()
             return ([Engines.linked.name, "--write-dir", AppPaths.writeDir.path, path], false)
         }
-        // An offline game (docs/offline.md): the engine hosts it and runs BARb itself.
+        // An offline game (docs/content.md): the engine hosts it and runs BARb itself.
         if let s = skirmish ?? Skirmish.fromLaunchArguments(playerName: playerName) {
             let url = AppPaths.writeDir.appendingPathComponent("skirmish.txt")
             try s.startScript.write(to: url, atomically: true, encoding: .utf8)
             AppLog.write("skirmish: \(s.game) on \(s.map), \(s.side) against BARb \(s.aiProfile) \(s.aiSide)"
                          + (s.allyAI ? ", BARb ally" : "") + (s.watch ? ", watching BARb against BARb" : ""))
-            // Away from the app pauses it (GameSession.swift, docs/offline.md).
+            // Away from the app pauses it (GameSession.swift, docs/content.md).
             try AwayPause.install()
             return ([Engines.linked.name, "--write-dir", AppPaths.writeDir.path, url.path], true)
         }
@@ -190,7 +190,7 @@ struct EngineLaunch {
 }
 
 /// Runs the engine, one game at a time. A game that has ended can be followed by
-/// another in the same process (docs/ios-app.md, Playing again): the engine's own
+/// another in the same process (docs/building.md): the engine's own
 /// shutdown frees its state, Recoil `restart-0001` closes the infolog and resets what
 /// shutdown left behind, and BarDisplay.m drops the old layer's surface.
 final class EngineHost {

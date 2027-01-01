@@ -3,7 +3,7 @@
 
 A small archive that depends on one BAR release and adds the touch widgets.
 The engine loads it first and BAR after it, so its files win over BAR's and
-everything else comes from BAR unchanged. See docs/mobile-game.md.
+everything else comes from BAR unchanged. See docs/touch.md.
 
     build-archive [--bar-version V] [--mobile-version V] [--widgets DIR] [--out DIR]
                   [--overlay [--overlay-checksum HEX]]
@@ -27,7 +27,7 @@ changes onto it is clean; overrides that do not merge are left out for that buil
 widgets/user/*.lua (widgets only the user widget path runs) go in --any-build as
 user/luaui/widgets/<name>: a path the engine never serves from an overlay, which the
 app copies into the write dir's LuaUI/Widgets/ for BAR rooms on the user widget path
-(docs/mobile-game.md, Touch in BAR rooms).
+(docs/touch.md).
 
 Defaults come from game/mobile.conf and widgets/ in the repo. Prints the path
 of the archive and its game name. The output is byte for byte reproducible:

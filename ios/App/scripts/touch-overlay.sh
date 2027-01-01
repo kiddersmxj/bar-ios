@@ -1,6 +1,6 @@
 #!/bin/bash
-# The any-build Touch overlay, bar-touch.sdz (docs/mobile-game.md, Touch overlay for any
-# BAR build), for the app bundle. game/build-archive --any-build packs this tree's
+# The any-build Touch overlay, bar-touch.sdz (docs/touch.md),
+# for the app bundle. game/build-archive --any-build packs this tree's
 # widgets/ and game/overrides/; it needs the index of BAR's rapid package for
 # game/mobile.conf's BAR_VERSION (about 0.5 MB), fetched once from BAR's public
 # repository into BAR_CACHE. Run by the Xcode build (project.yml).

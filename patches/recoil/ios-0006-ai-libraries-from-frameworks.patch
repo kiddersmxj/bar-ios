@@ -15,7 +15,7 @@ index 92d1892..8d3cdfe 100644
  		return dataDir;
  	}
  
-+	// iOS: code may only be loaded from a signed framework in the app (docs/offline.md).
++	// iOS: code may only be loaded from a signed framework in the app (docs/content.md).
 +	// The app names that folder; a Skirmish AI is <shortName>.framework, eg. BARb.framework.
 +	if (const char* fw = std::getenv("BAR_AI_FRAMEWORKS"); fw != nullptr && *fw != 0)
 +		return std::string(fw) + cPS + sn + ".framework" + cPS + sn;
@@ -40,7 +40,7 @@ index d738066..3187c97 100644
  		libFileName = "lib" + libFileName; // "libAIInterface"
  	#endif
  
-+	// iOS: code may only be loaded from a signed framework in the app (docs/offline.md).
++	// iOS: code may only be loaded from a signed framework in the app (docs/content.md).
 +	// The app names that folder; the interface named "C" is AIInterface.framework.
 +	if (const char* fw = std::getenv("BAR_AI_FRAMEWORKS"); fw != nullptr && *fw != 0)
 +		return std::string(fw) + sPS + "AIInterface.framework" + sPS + "AIInterface";

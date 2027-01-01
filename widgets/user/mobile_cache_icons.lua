@@ -4,8 +4,7 @@
 -- 0.4 GB in game on the Mac with BC hidden (docs/graphics.md, LuaUI memory). This one takes
 -- its place (GetInfo replaces) and loads only the start units' build options at frame 0;
 -- the rest load when a menu first shows them. It replaces game/overrides' copy of
--- gui_cache_icons.lua on the user widget path (docs/touch-controls.md, Touch as BAR user
--- widgets).
+-- gui_cache_icons.lua on the user widget path (docs/touch.md).
 
 local widget = widget ---@type Widget
 

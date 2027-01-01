@@ -1,5 +1,5 @@
 -- Test for the app's Away Pause widget (ios/App/Resources/away_pause.lua,
--- docs/offline.md, Pause on leaving). Not part of BAR Mobile: offline-run.sh copies it
+-- docs/content.md). Not part of BAR Mobile: offline-run.sh copies it
 -- into the write dir with EXTRA_WIDGETS. Watches the same signal file as the app's
 -- widget, logs the game frame and pause state when the app leaves and comes back,
 -- checks the frame holds for 10 s after the return, then plays on ("pause 0", as the

@@ -1,5 +1,5 @@
--- Touch gesture recogniser for BAR on iPhone (v2 gestures, docs/mobile-ui-design.md,
--- Map gestures).
+-- Touch gesture recogniser for BAR on iPhone (v2 gestures,
+-- docs/touch.md).
 --
 -- Pure Lua 5.1, no Spring calls, so it can be tested off the engine
 -- (see widgets/tests/touch_gestures_test.lua). The touch_input widget feeds it

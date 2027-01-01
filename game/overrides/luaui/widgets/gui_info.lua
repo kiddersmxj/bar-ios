@@ -46,7 +46,7 @@ local backgroundRect = { 0, 0, 0, 0 }
 
 -- BAR Mobile: inside the phone's safe area, and shown only for a selection: on a touch
 -- screen the cursor stays where the last finger lifted, so "hover" is whatever was
--- tapped last (docs/touch-controls.md, Phone layout). TouchInfo 0 gives BAR's back.
+-- tapped last (docs/touch.md). TouchInfo 0 gives BAR's back.
 local mobileSafe = VFS.Include(LUAUI_DIRNAME .. "Include/mobile_safe.lua")
 local touchInfo = Spring.GetConfigInt("TouchInfo", 1) == 1
 local currentTooltip = ""

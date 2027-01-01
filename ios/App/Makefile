@@ -59,7 +59,7 @@ seed:
 run:
 	$(call app,sim.sh launch $(ARGS))
 
-# Performance run (docs/ios-app.md, Performance runs): the bench widget, the reference
+# Performance run (docs/building.md): the bench widget, the reference
 # demo and the scripts go to $(BROOT)/ios/perf on the build Mac; nothing in app-src
 # changes. DEVICE=<udid> for a phone, or SIM=<simulator name>. MODE=live joins a BARb
 # game on a test host instead of replaying the demo.

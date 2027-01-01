@@ -31,7 +31,7 @@ local leftClickMove = Spring.GetConfigInt("MinimapLeftClickMove", 1) == 1
 local vsx, vsy, _, vpy = spGetViewGeometry()
 
 -- BAR Mobile: the map sits inside the phone's safe area, clear of the rounded corner
--- and the Dynamic Island (docs/touch-controls.md, Phone layout).
+-- and the Dynamic Island (docs/touch.md).
 local mobileSafe = VFS.Include(LUAUI_DIRNAME .. "Include/mobile_safe.lua")
 local safe = mobileSafe.get()
 local mapLeft = 0

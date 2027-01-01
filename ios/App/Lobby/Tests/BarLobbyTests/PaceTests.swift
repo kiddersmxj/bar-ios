@@ -115,7 +115,7 @@ final class PaceTests: XCTestCase {
 }
 
 final class CatchUpTests: XCTestCase {
-    /// The estimates in docs/lobby-client.md (Watching a running game).
+    /// The estimates in docs/lobby.md.
     func testEstimates() throws {
         let duel10 = try XCTUnwrap(CatchUp.seconds(gameAge: 600, kind: .duel))
         XCTAssertEqual(duel10, 27, accuracy: 3)

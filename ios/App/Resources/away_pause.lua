@@ -1,5 +1,5 @@
--- Pauses an offline game when the app leaves the foreground (docs/offline.md, Pause
--- on leaving). Not part of BAR Mobile: the app copies it into the write dir's
+-- Pauses an offline game when the app leaves the foreground (docs/content.md).
+-- Not part of BAR Mobile: the app copies it into the write dir's
 -- LuaUI/Widgets/ for offline games only and removes it for online ones (Engine.swift).
 --
 -- The app has no command path into the engine, so it says "away" with a file: it

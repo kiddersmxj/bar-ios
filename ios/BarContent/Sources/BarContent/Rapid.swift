@@ -1,7 +1,7 @@
 import Foundation
 
-/// BAR's rapid format, as pr-downloader reads it (docs/cross-play.md, Content from BAR's
-/// mirrors). A repo's `versions.gz` lists packages, a package (`packages/<hash>.sdp`)
+/// BAR's rapid format, as pr-downloader reads it (docs/content.md).
+/// A repo's `versions.gz` lists packages, a package (`packages/<hash>.sdp`)
 /// lists files, and each file lives once in the shared pool as
 /// `pool/<md5[0..2]>/<md5[2..]>.gz`, gzip of the file, named by the MD5 of its contents.
 public enum Rapid {

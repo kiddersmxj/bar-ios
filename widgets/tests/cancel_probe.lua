@@ -1,5 +1,5 @@
--- Touch cancel probe, for the app's test touches in the Simulator (docs/touch-controls.md,
--- Touch cancel). Not part of BAR Mobile: copy it to the write dir's LuaUI/Widgets/
+-- Touch cancel probe, for the app's test touches in the Simulator (docs/touch.md).
+-- Not part of BAR Mobile: copy it to the write dir's LuaUI/Widgets/
 -- (offline-run.sh PROBE=...). Once the game runs it gives 6 Pawns and 4 Rocketeers by
 -- cheat, selects all 10 and logs where the Pawn card is, as fractions of the view. Then
 -- it logs every change to the selection and puts the 10 back 4 s later, so each test

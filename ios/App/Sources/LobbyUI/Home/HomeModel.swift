@@ -21,7 +21,7 @@ struct HomeEnvironment {
     var watchRoom: @MainActor (Battle) -> Void = { _ in }
     var openSettings: @MainActor () -> Void = {}
     var openFriends: @MainActor () -> Void = {}
-    /// The skirmish screen: a game against BARb on this phone (docs/offline.md).
+    /// The skirmish screen: a game against BARb on this phone (docs/content.md).
     var openSkirmish: @MainActor () -> Void = {}
     /// A short line over the screen (LobbyApp.say).
     var say: @MainActor (String) -> Void = { _ in }
@@ -234,7 +234,7 @@ final class HomeModel {
 
     enum RoomAccess: Hashable { case open, password(String) }
 
-    /// Create room (lobby-design.md, Flows, Custom room): the lobby takes an empty
+    /// Create room (docs/lobby.md): the lobby takes an empty
     /// autohost room and makes us its boss (hostBattle); on an own server it also sets the
     /// password. On BAR's official server the room keeps its title and has no password.
     func createRoom(title: String, access: RoomAccess) async {

@@ -7,8 +7,7 @@
 -- time with the radar selected, with nothing selected, and with every range widget and
 -- the LOS view off. In BAR Mobile
 -- it selects by tapping (/touchsim) and also checks the quality governor's last level
--- leaves all of it on. Logs [paritytest] lines and quits. Docs: docs/touch-controls.md,
--- Ranges as on a PC.
+-- leaves all of it on. Logs [paritytest] lines and quits. Docs: docs/touch.md.
 
 function widget:GetInfo()
 	return { name = "Ranges Parity Test", desc = "", author = "test", layer = 0, enabled = true }

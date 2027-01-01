@@ -2,7 +2,7 @@ import BarLobby
 import Foundation
 
 /// An offline game: the player against BARb, with the game server and the AI in this
-/// process and nothing on the network (docs/offline.md). The engine hosts the game
+/// process and nothing on the network (docs/content.md). The engine hosts the game
 /// itself when the start script says `IsHost=1`, and runs BARb from the bundle's
 /// `engine/AI/`.
 struct Skirmish {
@@ -20,7 +20,7 @@ struct Skirmish {
     var allyAI = false
     /// The player watches BARb against BARb, as a spectator: a demo with nobody
     /// playing, and the test that splits the memory of the player's own UI from the
-    /// server's and the AIs' (docs/offline.md).
+    /// server's and the AIs' (docs/content.md).
     var watch = false
     /// Income bonus for the player, in percent (the Beginner difficulty gives 25).
     var playerBonus = 0

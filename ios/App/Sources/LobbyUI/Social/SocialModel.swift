@@ -3,7 +3,7 @@ import Foundation
 import Observation
 
 /// What the social screens need from the app. The shell builds one; the harness and
-/// tests build their own (docs/lobby-design.md, Implementation notes).
+/// tests build their own (docs/lobby.md).
 struct SocialEnvironment {
     var service: LobbyService
     /// Opens the room screen for the battle the player just joined.
@@ -45,7 +45,7 @@ final class SocialModel {
     /// A line for the banner when something failed.
     var error: String?
 
-    /// One-tap messages above the text field (docs/lobby-design.md, Chat).
+    /// One-tap messages above the text field (docs/lobby.md).
     static let presets = ["gl hf", "Ready?", "One more", "brb", "gg", "wp"]
 
     private var listener: Task<Void, Never>?
@@ -244,7 +244,7 @@ final class SocialModel {
     func removeFriend(_ id: UserID) async { await run { try await self.env.service.removeFriend(id) } }
 
     /// What a friend's row and sheet offer: by presence, and only what the lobby supports
-    /// (`FriendAction.offer`; docs/lobby-design.md, Friends; docs/lobby-ui.md).
+    /// (`FriendAction.offer`; docs/lobby.md).
     func action(for u: User) -> FriendAction {
         let s = env.service
         return .offer(for: u, myRoom: battle?.id, party: party, knowsWhereUsersAre: s.knowsWhereUsersAre,

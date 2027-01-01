@@ -4,9 +4,9 @@ import UserNotifications
 /// What the app does when it leaves the foreground during a lockstep game. iOS
 /// suspends a backgrounded app within seconds; a background task stretches that to
 /// about 30 s, and nothing stretches it further without an always-on background mode.
-/// Detail and measured behaviour: docs/ios.md, App lifecycle.
+/// Detail and measured behaviour: docs/building.md.
 ///
-/// An offline game (the phone hosts it, docs/offline.md) pauses instead: no time
+/// An offline game (the phone hosts it, docs/content.md) pauses instead: no time
 /// limit, no warnings, no report on return. The Away Pause widget (Resources/
 /// away_pause.lua) sends BAR's pause when the app writes its signal file.
 final class GameSession {
@@ -62,7 +62,7 @@ final class GameSession {
         if offline { AwayPause.signal(true) }
         // Stop drawing now, while GPU work is still allowed: iOS ends an app that sends
         // GPU work from the background (on the iPhone 12, signal 9 two seconds after
-        // leaving). The sim and the network go on. docs/ios.md, App lifecycle.
+        // leaving). The sim and the network go on. docs/building.md.
         bar_display_visible(0)
         guard backgroundTask == .invalid else { return }
         backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "lockstep game") { [weak self] in
@@ -134,8 +134,8 @@ final class GameSession {
     }
 }
 
-/// The app's side of the Away Pause widget (Resources/away_pause.lua; docs/offline.md,
-/// Pause on leaving).
+/// The app's side of the Away Pause widget (Resources/away_pause.lua;
+/// docs/content.md).
 enum AwayPause {
     private static var signalFile: URL { AppPaths.writeDir.appendingPathComponent("LuaUI/bar-app-away") }
     private static var widgetFile: URL {

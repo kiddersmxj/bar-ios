@@ -3,7 +3,7 @@ import Foundation
 
 // Game options generated from the game's modoptions.lua (modoptions.json), as BAR's
 // lobbies show them: sections in BAR's order, rows by type, lock and unlock lists, and
-// what differs from BAR's defaults (docs/lobby-design.md, Game options).
+// what differs from BAR's defaults (docs/lobby.md).
 
 struct OptionsState {
     let data: ModOptions

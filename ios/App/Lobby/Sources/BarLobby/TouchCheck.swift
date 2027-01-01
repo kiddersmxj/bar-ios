@@ -3,7 +3,7 @@ import Foundation
 /// Why a room is not playable by touch: the phone's controls are user widgets on BAR's
 /// servers, and BAR's widget handler (barwidgets.lua at 2e6272b, L113-140) turns them off
 /// or stops them giving orders on these mod options. A spectator always has both, so
-/// only playing is blocked (docs/lobby-ui.md, Not playable by touch).
+/// only playing is blocked (docs/lobby.md).
 public enum TouchBlock: String, Codable, Sendable, Hashable {
     /// `allowuserwidgets` off: no user widget loads.
     case userWidgetsOff

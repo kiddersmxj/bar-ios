@@ -117,11 +117,11 @@ local soundButton = "LuaUI/Sounds/buildbar_waypoint.wav"
 
 local uiOpacity = Spring.GetConfigFloat("ui_opacity", 0.7)
 local uiScale = Spring.GetConfigFloat("ui_scale", 1)
--- BAR Mobile: finger sized cells in a fixed grid along the bottom (docs/touch-controls.md).
+-- BAR Mobile: finger sized cells in a fixed grid along the bottom (docs/touch.md).
 -- TouchOrderMenu 0 gives BAR's own layout back.
 local touchLayout = Spring.GetConfigInt("TouchOrderMenu", 1) == 1
 local touchCols, touchRows = 8, 2
--- BAR Mobile: the phone's safe area (docs/touch-controls.md, Phone layout)
+-- BAR Mobile: the phone's safe area (docs/touch.md)
 local mobileSafe = VFS.Include(LUAUI_DIRNAME .. "Include/mobile_safe.lua")
 
 ---@alias OrderMenuRect [number, number, number, number]

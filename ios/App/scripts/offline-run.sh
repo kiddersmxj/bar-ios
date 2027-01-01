@@ -1,5 +1,5 @@
 #!/bin/bash
-# Offline skirmish in the Simulator (docs/offline.md): the app hosts the game itself
+# Offline skirmish in the Simulator (docs/content.md): the app hosts the game itself
 # and runs BARb, no host anywhere. On the Mac, under BAR_WRAP's sim-game kind when set:
 #   offline-run.sh NAME SECONDS [APP ARGS...]
 # Installs the build, seeds CONTENT (a synced content dir) when set, copies the probe

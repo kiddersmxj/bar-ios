@@ -2,7 +2,7 @@ import BarContent
 import BarLobby
 import SwiftUI
 
-/// Offline play (docs/offline.md): whether the phone has the whole game to play without
+/// Offline play (docs/content.md): whether the phone has the whole game to play without
 /// the network, and the cache the skirmish screen draws its maps from.
 enum OfflinePlay {
     /// No content server: the game and starter maps come from BAR's mirrors instead,

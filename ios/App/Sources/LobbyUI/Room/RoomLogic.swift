@@ -3,8 +3,7 @@ import Foundation
 
 // The room's rules, apart from any view: who sits in which team block, what a drag
 // does, which bots may be added and with what status, the speed line, the start boxes
-// for a team count. Screens in this folder draw from these (docs/lobby-design.md, Room
-// and Game setup).
+// for a team count. Screens in this folder draw from these (docs/lobby.md).
 
 /// A row in a team block or the spectator list.
 enum RoomMember: Identifiable, Hashable {
@@ -321,7 +320,7 @@ enum StartBoxes {
 
 // MARK: Speed line
 
-/// Whether this phone keeps up with the room (docs/lobby-design.md, Game speed), by the
+/// Whether this phone keeps up with the room (docs/lobby.md), by the
 /// rooms list's rule (Home/Pace.swift), until the lobby carries each player's tier.
 struct SpeedRating: Equatable {
     var full: Bool

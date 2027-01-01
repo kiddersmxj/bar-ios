@@ -7,8 +7,8 @@ import UIKit
 /// The launch steps under BAR's loading art (mockup 1): the server (reached), the account
 /// (signed in by name on an own lobby; on BAR's official lobby the BAR account: sign in,
 /// make an account, the email code) and the game content (mockups lobby-signin-*). Replaces the
-/// old content screen; the sync itself is BarContent's, as before (docs/ios-app.md,
-/// docs/content.md). docs/lobby-ui.md, Launch and BAR sign-in.
+/// old content screen; the sync itself is BarContent's, as before (docs/building.md,
+/// docs/content.md, docs/lobby.md).
 @MainActor @Observable
 final class LaunchFlow {
     enum State: Equatable { case waiting, working, done, failed }
@@ -44,7 +44,7 @@ final class LaunchFlow {
     var name = Settings.playerName
     var nameError: String?
 
-    // BAR's official lobby (docs/lobby-ui.md, BAR sign-in).
+    // BAR's official lobby (docs/lobby.md).
 
     /// First launch, or Change server: the server choice fills the window.
     var chooseServer = false
@@ -147,7 +147,7 @@ final class LaunchFlow {
         AppLog.write("launch: signed in on \(device)")
     }
 
-    /// Skirmish on the phone instead of signing in: the offline home (docs/offline.md).
+    /// Skirmish on the phone instead of signing in: the offline home (docs/content.md).
     func playOffline() {
         task?.cancel()
         running = false
@@ -244,7 +244,7 @@ final class LaunchFlow {
             if let url = Settings.contentURL, let why = await LaunchFlow.probe(url) {
                 server.state = .failed
                 server.detail = "Not reachable"
-                // The whole game is on the phone: play offline (docs/offline.md).
+                // The whole game is on the phone: play offline (docs/content.md).
                 if OfflinePlay.contentReady {
                     server.detail = "Offline"
                     content.state = .done

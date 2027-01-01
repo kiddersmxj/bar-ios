@@ -1,5 +1,5 @@
 # Build the BAR Mobile game archive, and copy it to a game host. See
-# docs/mobile-game.md. Settings from local.conf at the repo root: the build needs no
+# docs/touch.md. Settings from local.conf at the repo root: the build needs no
 # host; the deploy targets copy to BAR_DEPLOY_HOST (its BAR_DEPLOY_DATA/games) and
 # refuse without one.
 -include ../local.conf
@@ -21,8 +21,8 @@ deploy: build
 	rsync -t --chmod=F640 $$(./build-archive | head -1) $(HOST):$(DEST)/
 	ssh $(HOST) 'ls -l $(DEST)'
 
-# The touch overlay "Beyond All Reason <BAR> Touch" (docs/mobile-game.md, Touch
-# overlay). OVERLAY_CHECKSUM is BAR's archive checksum, from the ASTC overlay's modinfo.
+# The touch overlay "Beyond All Reason <BAR> Touch" (docs/touch.md).
+# OVERLAY_CHECKSUM is BAR's archive checksum, from the ASTC overlay's modinfo.
 OVERLAY_CHECKSUM ?= $(shell $(call on,unzip -p $(ASTC_OUT)/bar-*-astc.sdz modinfo.lua) 2>/dev/null | grep -o '[0-9a-f]\{128\}' | head -1)
 
 overlay:
@@ -34,7 +34,7 @@ deploy-overlay:
 	ssh $(HOST) 'ls -l $(DEST)'
 
 # The touch overlay for any BAR build, "Beyond All Reason Touch" (bar-touch.sdz;
-# docs/mobile-game.md, Touch overlay for any build). It needs a rapid index and BAR's
+# docs/touch.md). It needs a rapid index and BAR's
 # package (about 1 MB) for the MD5s of the BAR files the overrides replace: from the
 # host's data, or with no host from DATA (an engine write dir holding BAR).
 DATA ?= $(if $(HOST),$(BAR_DEPLOY_DATA),$(or $(BAR_BUILD_ROOT),$(HOME)/build/bar)/data)

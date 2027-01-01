@@ -1,8 +1,8 @@
 import BarLobby
 import Foundation
 
-/// Which lobby the app is on. Only changes what the screens allow (lobby-design.md,
-/// How it maps onto a backend): on both a player can claim an empty autohost room; on your
+/// Which lobby the app is on. Only changes what the screens allow (docs/lobby.md):
+/// on both a player can claim an empty autohost room; on your
 /// own server also with a password, and quick games.
 enum LobbyServerMode: String, Sendable {
     case own, official
@@ -38,7 +38,7 @@ enum RoomPvE: String, Sendable, Hashable {
 }
 
 /// What a room row shows beyond the counts, from BattleSummary's room fields (on an own
-/// lobby the room bot's list line, docs/lobby-protocol.md, Room list).
+/// lobby the room bot's list line, docs/lobby.md).
 struct RoomExtras: Sendable, Hashable {
     var bossNames: [String] = []
     var ranked: Bool = false
@@ -94,7 +94,7 @@ enum RoomKind: String, CaseIterable, Sendable { case pvp, ai, pve
     var label: String { switch self { case .pvp: "PvP"; case .ai: "vs AI"; case .pve: "PvE" } }
 }
 
-/// The filter chips on the Rooms tab (lobby-design.md, Rooms list), from Chobby's and
+/// The filter chips on the Rooms tab (docs/lobby.md), from Chobby's and
 /// bar-lobby's lists.
 struct RoomFilter: Sendable, Hashable {
     enum Size: Int, CaseIterable, Sendable {

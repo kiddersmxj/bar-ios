@@ -1,8 +1,7 @@
 import CryptoKit
 import Foundation
 
-/// Where BAR's own content comes from and where it goes (docs/cross-play.md, Content
-/// from BAR's mirrors; docs/content.md, Official rooms).
+/// Where BAR's own content comes from and where it goes (docs/content.md).
 public struct OfficialConfiguration: @unchecked Sendable {
     /// BAR's game repo on its rapid CDN, as `repos-cdn.beyondallreason.dev/repos.gz`
     /// lists it: `versions.gz`, `packages/<hash>.sdp`, `pool/xx/yyyy.gz` under it.

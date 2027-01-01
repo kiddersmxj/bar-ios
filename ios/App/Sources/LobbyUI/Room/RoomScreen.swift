@@ -3,7 +3,7 @@ import BarLobby
 import SwiftUI
 import UIKit
 
-/// The room (mockup 3, docs/lobby-design.md Room): header, map panel with start boxes,
+/// The room (docs/lobby.md): header, map panel with start boxes,
 /// one block per ally team, spectators, the chat strip, Spectate and Ready or Start.
 /// Hold a row 0.3 s to lift it and drag it to another team or to Spectators; hold and
 /// let go in place, or tap, for the row's actions. Game setup (map picker, bots, teams,
@@ -438,8 +438,8 @@ struct RoomScreen: View {
 
     // MARK: Not playable by touch
 
-    /// The room's options stop the phone's touch controls (lobby-ui.md, Not playable by
-    /// touch): why, above the buttons; Ready is blocked. Watching still works.
+    /// The room's options stop the phone's touch controls (docs/lobby.md):
+    /// why, above the buttons; Ready is blocked. Watching still works.
     @ViewBuilder private var touchPanel: some View {
         if let why = model.touchBlock {
             HStack(spacing: 10) {
@@ -457,7 +457,7 @@ struct RoomScreen: View {
     // MARK: Watching a running game
 
     /// BAR's rooms: watching means catching up from the game's start; say how long when
-    /// that is over a minute, or that it is not known (lobby-ui.md, Watch).
+    /// that is over a minute, or that it is not known (docs/lobby.md).
     @ViewBuilder private var catchUpPanel: some View {
         if let line = model.catchUpWarning {
             HStack(spacing: 10) {

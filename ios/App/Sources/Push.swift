@@ -1,7 +1,7 @@
 import UIKit
 import UserNotifications
 
-/// A game invite from a push (docs/ios-app.md, Push notifications). Kept in
+/// A game invite from a push (docs/building.md). Kept in
 /// UserDefaults for ten minutes, so an invite that arrives during a game still fills
 /// the join screen after it, or on the next launch.
 struct PushInvite: Codable {
@@ -83,7 +83,7 @@ final class Push: NSObject, UNUserNotificationCenterDelegate {
     }
 
     /// POST the token to the lobby, when one is set. Again after Join, so the lobby
-    /// learns the player name that goes with this phone. Interface: docs/ios-app.md.
+    /// learns the player name that goes with this phone. Interface: docs/building.md.
     func sendToLobby() {
         guard let token, let base = Settings.lobbyURL else { return }
         #if targetEnvironment(simulator)

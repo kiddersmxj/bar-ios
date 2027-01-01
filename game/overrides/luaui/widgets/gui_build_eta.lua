@@ -52,8 +52,8 @@ local ETA_SCREEN_OFFSET_Y = -35 -- pixels below the projected world position (ne
 
 -- BAR Mobile: the phone's camera sits 1000 to 2500 elmos out, past BAR's 1000 elmo
 -- cut, so the text never showed; and BAR's sizes are pixels for a desktop view, twice
--- the phone's 590 px. TouchBuildETA 0 gives BAR's numbers back (docs/touch-controls.md,
--- Build ETA). Cheaper too: the estimates update four times a game second instead of
+-- the phone's 590 px. TouchBuildETA 0 gives BAR's numbers back (docs/touch.md).
+-- Cheaper too: the estimates update four times a game second instead of
 -- every frame, and the texts print in one font batch.
 local phoneETA = Spring.GetConfigInt("TouchBuildETA", 1) == 1
 local ETA_UPDATE = phoneETA and 0.25 or 0

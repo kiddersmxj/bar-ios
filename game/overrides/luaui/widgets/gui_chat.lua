@@ -32,7 +32,7 @@ local spGetActiveCommand = Spring.GetActiveCommand
 -- player with a console (on the phone they showed allocator stats and load notes
 -- over the map); player chat and the console lines BAR formats as game messages
 -- (pause, sharing) still show. TouchChat 0 gives
--- them back (docs/touch-controls.md, Phone layout).
+-- them back (docs/touch.md).
 local touchChat = Spring.GetConfigInt("TouchChat", 1) == 1
 
 local LineTypes = {

@@ -26,7 +26,7 @@ DEAD_CODE_STRIPPING = YES
 // The engine replaces operator new and delete with mimalloc. The system libc++ only
 // uses them while the app exports them, and an archive's default strip ("all")
 // drops them, so libc++ frees mimalloc memory with free() and the app aborts
-// before main (docs/operations.md, iPhone app). Strip local symbols only.
+// before main (docs/building.md). Strip local symbols only.
 STRIP_STYLE = non-global
 // Which engine is linked (scripts/build.sh writes these into the generated file).
 GCC_PREPROCESSOR_DEFINITIONS = $(inherited) $(BAR_ENGINE_C_DEFINES)
@@ -34,11 +34,11 @@ SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) $(BAR_ENGINE_SWIFT_CONDITIONS
 HEADER_SEARCH_PATHS = $(inherited) $(BAR_ENGINE_HEADER_PATHS)
 // The engine is C++ built with libc++.
 OTHER_LDFLAGS = $(inherited) $(BAR_ENGINE_LDFLAGS) -lc++
-// Default stamp; build.sh passes the real one, the release build's comes from the generated file.
+// Default stamp; build.sh passes the real one.
 BAR_BUILD_STAMP = unknown
 // The app icon set; LocalIcon when local.conf names an icon of one's own (BAR_APP_ICON).
 BAR_APP_ICON_SET = AppIcon
-// Written by scripts/engine-config.sh from the engine build tree; see docs/ios-app.md.
+// Written by scripts/engine-config.sh from the engine build tree; see docs/building.md.
 #include? "Engine.generated.xcconfig"
 // Written from local.conf by scripts/conf.sh: bundle id, team, servers (Info.plist).
 #include? "Local.generated.xcconfig"

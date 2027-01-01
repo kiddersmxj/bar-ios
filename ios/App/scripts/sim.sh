@@ -8,7 +8,7 @@
 #                                     -BarName tester -BarAutoJoin YES
 #   sim.sh container                  print the data container path
 #   sim.sh stop
-# SIM_DEVICE names the simulator (default bar-headless, made as in development.md);
+# SIM_DEVICE names the simulator (default bar-headless, made as in docs/building.md);
 # APP_OUT the build output build.sh used (default $BAR_BUILD_ROOT/ios/app-build);
 # BUNDLE the app (default BAR_BUNDLE_ID).
 set -eu

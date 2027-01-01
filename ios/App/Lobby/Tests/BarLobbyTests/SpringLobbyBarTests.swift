@@ -5,7 +5,7 @@ import XCTest
 
 /// BAR's Teiserver on loopback, replaying its post-login order as it sends it to a client
 /// with an unknown name (`:full`: no JOINEDBATTLE for other rooms, CLIENTSTATUS for bots
-/// only), from spring_out.ex do_login_accepted (docs/cross-play.md, Spring sign-in).
+/// only), from spring_out.ex do_login_accepted (docs/lobby.md).
 /// Room 101 (SPADS host `[teh]host1`, alice playing, bob spectating) and room 102
 /// (`[teh]host2`, in game).
 final class FakeTeiserver: @unchecked Sendable {
@@ -136,7 +136,7 @@ final class FakeTeiserver: @unchecked Sendable {
     }
 
     /// A SPADS command from us, answered as BAR's SPADS answers it (strings from spads.pl
-    /// and barmanager.py, docs/cross-play.md, SPADS replies). Room 101 has alice playing,
+    /// and barmanager.py, docs/lobby.md). Room 101 has alice playing,
     /// so asks there go to a vote; 105 is ours alone, so they are done at once.
     private func spadsCommand(_ c: NWConnection, _ text: String, inBattle: Bool) {
         let w = text.dropFirst().split(separator: " ", maxSplits: 1).map(String.init)

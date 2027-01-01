@@ -5,7 +5,7 @@ import Foundation
 /// What the lobby screens share: the game data from the content server and the lobby
 /// service: BAR's official lobby or the build's own (SpringLobby, by
 /// `Settings.lobbyServer`), or with `-BarLocalLobby YES` the in-memory one with made-up
-/// players (docs/lobby-client.md).
+/// players (docs/lobby.md).
 enum Lobby {
     /// https://<content host>/lobby/, next to the manifest. With no content server, a
     /// name that never resolves (RFC 6761): the cache, or nothing.
@@ -66,7 +66,7 @@ enum Lobby {
 }
 
 /// Whether a map's archive is in the content dir, and fetching just that one archive
-/// before Ready (lobby-ui.md, Map download). The launch sync fetches every map the host
+/// before Ready (docs/lobby.md). The launch sync fetches every map the host
 /// has, so this matters when the host gained a map since, or the sync was skipped.
 final class MapFiles: @unchecked Sendable {
     static let shared = MapFiles()

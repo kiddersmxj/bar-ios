@@ -2,7 +2,7 @@ import BarLobby
 import Foundation
 import Security
 
-/// The BAR account on this phone, in the Keychain (docs/lobby-client.md, In the app): the
+/// The BAR account on this phone, in the Keychain (docs/lobby.md): the
 /// name, the password, and the install's user ID that BAR's LOGIN carries. Readable after
 /// the first unlock, so a lobby sign-in in the background works; Keychain items outlive a
 /// reinstall, so the user ID stays the same and BAR sees one install, not a new one each

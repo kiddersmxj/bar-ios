@@ -110,7 +110,7 @@ if tonumber(ram) and tonumber(ram) > 1000 and tonumber(ram) < 11000 then
 	hasLowRam = true
 end
 -- BAR Mobile: no "below the recommended memory" line. Every phone is below BAR's
--- desktop figure, and BAR Mobile is set up for it (docs/touch-controls.md, Phone layout).
+-- desktop figure, and BAR Mobile is set up for it (docs/touch.md).
 local touchIntro = Spring.GetConfigInt("TouchLoadScreen", 1) == 1
 if touchIntro then
 	hasLowRam = false

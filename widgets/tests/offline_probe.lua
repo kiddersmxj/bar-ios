@@ -1,5 +1,5 @@
 -- Offline skirmish probe: every 30 s of game time, logs each team's unit count and its
--- kills and losses, so a test run shows BARb building and fighting (docs/offline.md).
+-- kills and losses, so a test run shows BARb building and fighting (docs/content.md).
 -- Not part of BAR Mobile. ios/App/scripts/offline-run.sh copies it into the write dir's
 -- LuaUI/Widgets/. Lines start with "[offline]" in infolog.txt.
 

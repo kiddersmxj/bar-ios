@@ -55,12 +55,12 @@ final class GameViewController: ShellViewController {
     private var timer: Timer?
     // Loading: the status lines at the top left. Once the engine draws, the one fps line
     // and any banner move to the bottom centre, in the home indicator's band, where the
-    // HUD has nothing (docs/touch-controls.md, Phone layout).
+    // HUD has nothing (docs/touch.md).
     private var loadingPlace: [NSLayoutConstraint] = []
     private var gamePlace: [NSLayoutConstraint] = []
     private var bannerHide: DispatchWorkItem?
     private let logReader = InfologReader(url: AppPaths.infolog)
-    // Lost connection (docs/ios-app.md): the BAR window over the game, and what to do
+    // Lost connection (docs/building.md): the BAR window over the game, and what to do
     // once the engine has returned.
     private var lost: LostReason?
     private var lostHost: UIHostingController<LostGameView>?

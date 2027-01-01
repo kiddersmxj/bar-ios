@@ -12,7 +12,7 @@
 -- them back on. As a BAR user widget (LuaUI/Widgets in the write dir, official rooms)
 -- there is no real handler and no widget switching, so DEFAULT_OFF and the effect widgets
 -- the quality governor would cut go into `replaces` and stay off while this one runs
--- (docs/touch-controls.md, Touch as BAR user widgets). TouchDirect 1 takes the user
+-- (docs/touch.md). TouchDirect 1 takes the user
 -- widget way from a game widget too, for tests.
 
 local widget = widget ---@type Widget

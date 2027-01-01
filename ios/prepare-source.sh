@@ -5,7 +5,7 @@
 #   prepare-source.sh PATCH_DIR
 # DST picks another tree (the graphical build uses $BAR_BUILD_ROOT/ios/recoil-gfx).
 # SYNCDBG=1 also applies syncdbg-*.patch (Mac replay builds only).
-# AI=1 also exports BARb (AI/Skirmish/BARb), for the offline skirmish build (docs/offline.md).
+# AI=1 also exports BARb (AI/Skirmish/BARb), for the offline skirmish build (docs/content.md).
 # SRC picks another checkout to export (default $BAR_BUILD_ROOT/recoil).
 set -eu
 PATCHES=$(cd "$1" && pwd)
@@ -46,5 +46,5 @@ for p in "$PATCHES"/perf-*.patch; do [ -e "$p" ] || continue; git apply "$p"; ec
 if [ "${SYNCDBG:-0}" = 1 ]; then
   for p in "$PATCHES"/syncdbg-*.patch; do [ -e "$p" ] || continue; git apply "$p"; echo "applied $(basename "$p")"; done
 fi
-# More than one game per process: infolog closed at the end, state reset between games (ios-app.md).
+# More than one game per process: infolog closed at the end, state reset between games (docs/building.md).
 for p in "$PATCHES"/restart-*.patch; do [ -e "$p" ] || continue; git apply "$p"; echo "applied $(basename "$p")"; done

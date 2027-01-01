@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One-screen verdict for a performance run (docs/ios-app.md, Performance runs).
+"""One-screen verdict for a performance run (docs/building.md).
 
   perf-report.py RUN_DIR [--min-fps 20]
 

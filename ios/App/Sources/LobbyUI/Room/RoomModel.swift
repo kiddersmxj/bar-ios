@@ -5,7 +5,7 @@ import Observation
 import UIKit
 
 /// What the room screens need from the app. The shell builds one; the harness builds its
-/// own (docs/lobby-design.md, Implementation notes).
+/// own (docs/lobby.md).
 struct RoomEnvironment {
     var service: LobbyService
     /// nil until loaded, or when the content host is out of reach.

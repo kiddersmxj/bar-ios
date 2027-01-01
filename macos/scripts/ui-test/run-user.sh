@@ -1,7 +1,6 @@
 #!/bin/bash
 # Runs one live test widget on plain BAR with the touch widgets as user widgets: no Touch
-# overlay, no BAR Mobile archive. The user widget path of docs/touch-controls.md, Touch as
-# BAR user widgets.
+# overlay, no BAR Mobile archive. The user widget path of docs/touch.md.
 #
 #   run-user.sh NAME TEST SCRIPT SECONDS
 #

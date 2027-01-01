@@ -1,7 +1,7 @@
 import BarContent
 import Foundation
 
-/// How the phone's touch controls reach a game (docs/mobile-game.md, Touch in BAR rooms).
+/// How the phone's touch controls reach a game (docs/touch.md).
 enum TouchPath: String {
     /// The Touch overlay: our widgets load as game widgets (Recoil astc-overlay,
     /// `ArchiveOverlays = ASTC Touch`). The own server game always, BAR rooms by default.
@@ -31,7 +31,7 @@ enum TouchWidgets {
     static var record: URL { AppPaths.writeDir.appendingPathComponent("LuaUI/bar-app-touch-widgets.txt") }
     /// BAR's widget handler config (barwidgets.lua: `LuaUI/Config/<gameShortName>.lua`).
     static var handlerConfig: URL { AppPaths.writeDir.appendingPathComponent("LuaUI/Config/BYAR.lua") }
-    /// Dev widgets that stay out of BAR's rooms (touch-controls.md, Perf Bench).
+    /// Dev widgets that stay out of BAR's rooms (docs/touch.md).
     static let skipped: Set<String> = ["perf_bench.lua"]
 
     /// The engine's `ArchiveOverlays` for a path: ASTC textures stay either way.

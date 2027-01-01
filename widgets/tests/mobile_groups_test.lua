@@ -8,7 +8,7 @@
 --
 -- Draws a gold circle where each finger is (the test's pointer and /touchsim fingers).
 -- With TouchTestFilm 1 in springsettings it also takes a JPEG every 0.2 s for a video.
--- Docs: docs/mobile-ui-design.md (Shortcuts v2), docs/touch-controls.md (Testing).
+-- Docs: docs/touch.md.
 
 function widget:GetInfo()
 	return { name = "Mobile Groups Test", desc = "", author = "test", layer = -2000001, enabled = true }

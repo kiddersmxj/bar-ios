@@ -50,7 +50,7 @@ targets:
       properties:
         CFBundleDisplayName: $(BAR_DISPLAY_NAME)
         CFBundleShortVersionString: "0.1"
-        # Set per build (the release build, or build.sh for the Simulator), so every run shows which build ran.
+        # Set per build by build.sh, so every run shows which build ran.
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         BarBuildStamp: $(BAR_BUILD_STAMP)
         # Servers from local.conf (scripts/conf.sh); empty means none (AppInfo.swift).
@@ -108,7 +108,7 @@ targets:
         script: |
           set -e
           "$SRCROOT/scripts/touch-overlay.sh" "$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/engine/games"
-      # Offline play (docs/offline.md): the AI interface and BARb as frameworks, when the
+      # Offline play (docs/content.md): the AI interface and BARb as frameworks, when the
       # engine was built with them (engine.sh AI=1). Signed here like any embedded
       # framework, before Xcode signs the app.
       - name: Embed AI frameworks

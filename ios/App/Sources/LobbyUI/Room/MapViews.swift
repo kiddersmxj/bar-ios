@@ -12,7 +12,7 @@ final class MapImages {
     func cached(_ url: URL) -> UIImage? { cache.object(forKey: url as NSURL) }
 
     /// A copy on disk, so the skirmish screen shows minimaps with no network
-    /// (docs/offline.md): lobby-cache/img/<the URL's path>.
+    /// (docs/content.md): lobby-cache/img/<the URL's path>.
     private static func file(_ url: URL) -> URL {
         AppPaths.writeDir.appendingPathComponent("lobby-cache/img", isDirectory: true)
             .appendingPathComponent(url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")))

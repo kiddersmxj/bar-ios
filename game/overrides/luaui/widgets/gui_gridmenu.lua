@@ -121,7 +121,7 @@ local startDefID
 local stickToBottom = false
 -- BAR Mobile: the phone's safe area, and a drawer: with Mobile HUD running the menu
 -- stays down until its Build touch button opens it (WG.mobileHud), then slides up
--- from the bottom edge (docs/touch-controls.md, Phone layout). Kept on the widget
+-- from the bottom edge (docs/touch.md). Kept on the widget
 -- table: this file is at Lua's limit of 200 locals in one function.
 widget.barMobile = {
 	safe = VFS.Include(LUAUI_DIRNAME .. "Include/mobile_safe.lua"),
@@ -1832,7 +1832,7 @@ function widget:ViewResize()
 		-- make pixel aligned
 		width = posXEnd - posX
 
-		-- BAR Mobile: category tabs a finger high, about 7 mm on the phone (docs/touch-controls.md)
+		-- BAR Mobile: category tabs a finger high, about 7 mm on the phone (docs/touch.md)
 		categoryButtonHeight = categoryButtonHeight * (Spring.GetConfigInt("TouchGridMenu", 1) == 1 and 2.0 or 1.4)
 
 		-- assemble rects, bottom to top

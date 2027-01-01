@@ -83,13 +83,13 @@ local height = orgHeight * (1 + (ui_scale - 1) / 1.7)
 local vsx, vsy = Spring.GetViewGeometry()
 local widgetScale = (0.80 + (vsx * vsy / 6000000))
 -- BAR Mobile: the strip hangs below the bar to a finger's height, about 7 mm on a 65 mm
--- tall phone screen at ui_scale 1.33 (docs/touch-controls.md). TouchTopButtons 0 turns it off.
+-- tall phone screen at ui_scale 1.33 (docs/touch.md). TouchTopButtons 0 turns it off.
 local touchLayout = Spring.GetConfigInt("TouchTopButtons", 1) == 1
 local touchHeight = 0
 -- BAR Mobile: on the phone the strip folds into one Menu button at the right, inside
 -- the safe area. A tap opens the game menu: a finger sized panel in the middle of the
 -- screen with Resume, Settings, Resign and Leave game; Resign and Leave ask once more
--- (docs/touch-controls.md, Game menu). TouchMenuFold 0 keeps BAR's full row.
+-- (docs/touch.md). TouchMenuFold 0 keeps BAR's full row.
 local mobileSafe = VFS.Include(LUAUI_DIRNAME .. "Include/mobile_safe.lua")
 local menuFold = touchLayout and Spring.GetConfigInt("TouchMenuFold", 1) == 1
 -- nil when shut, else { opened = timer, confirm = nil | "leave" | "resign", rects = {...} }

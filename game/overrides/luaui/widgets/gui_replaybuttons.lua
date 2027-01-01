@@ -142,7 +142,7 @@ function widget:Initialize()
 	end
 
 	-- BAR Mobile: in from the left edge by the phone's safe area inset, clear of the
-	-- Dynamic Island (docs/touch-controls.md, Phone layout)
+	-- Dynamic Island (docs/touch.md)
 	wPos.x = VFS.Include(LUAUI_DIRNAME .. "Include/mobile_safe.lua").get().left / vsx
 
 	local dy = 0

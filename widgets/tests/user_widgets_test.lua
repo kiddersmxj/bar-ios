@@ -4,7 +4,7 @@
 -- handler), which must behave as before.
 -- Run from the repo root with LuaJIT (Lua 5.1, as in Recoil):
 --   luajit widgets/tests/user_widgets_test.lua
--- Docs: docs/touch-controls.md, Touch as BAR user widgets.
+-- Docs: docs/touch.md.
 
 local failures, passes = 0, 0
 -- check(name, got) wants true; check(name, got, want) wants `want`, nil included

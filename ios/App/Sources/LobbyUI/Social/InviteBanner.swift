@@ -2,7 +2,7 @@ import BarLobby
 import SwiftUI
 
 /// The in-app invite banner: the newest waiting invite at the top of any lobby screen,
-/// with Join and Decline (docs/lobby-design.md, Invites). When the app is in the
+/// with Join and Decline (docs/lobby.md). When the app is in the
 /// background the same invite arrives as a notification instead (SocialPush).
 struct InviteBanner: View {
     var model: SocialModel

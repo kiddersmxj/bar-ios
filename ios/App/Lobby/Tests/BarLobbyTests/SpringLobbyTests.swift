@@ -4,7 +4,7 @@ import XCTest
 @testable import BarLobby
 
 /// A lobby on loopback that answers the way uberserver and bar-room did in a test
-/// run on 2026-11-30 (docs/lobby-protocol.md). Room 1 (founder barhost, pcfriend in it)
+/// run on 2026-11-30 (docs/lobby.md). Room 1 (founder barhost, pcfriend in it)
 /// and room 2 (founder barhost2, empty).
 final class FakeLobby: @unchecked Sendable {
     let listener: NWListener

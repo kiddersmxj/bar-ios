@@ -9,7 +9,7 @@
 --     button already gives (BAR's own per-command switch, kept in its config),
 --     and blueprints leave the order menu (BAR's ShowBlueprintUI setting).
 --
--- Sizes and the reasons are in docs/touch-controls.md.
+-- Sizes and the reasons are in docs/touch.md.
 
 local widget = widget ---@type Widget
 

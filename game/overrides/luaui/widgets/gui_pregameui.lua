@@ -241,8 +241,8 @@ end
 local ihavejoined = false
 -- BAR Mobile: the phone's touch layer asks whether a touch is on this widget's button
 -- (WG.barMobilePregameUI), so a tap there is a click even with a building armed; before,
--- an armed building took the tap and Ready never got it (docs/touch-controls.md,
--- Pregame Ready). Also logs a press on the button and the ready state the host sends
+-- an armed building took the tap and Ready never got it (docs/touch.md).
+-- Also logs a press on the button and the ready state the host sends
 -- back, so a ready that does not round-trip shows in the infolog.
 local barMobileLastReady = false
 local function barMobileWatchReady()

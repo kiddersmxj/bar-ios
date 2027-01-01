@@ -3,8 +3,8 @@ import Foundation
 import UserNotifications
 
 /// Invites as notifications, with Join and Decline on the notification itself
-/// (docs/lobby-design.md, Invites). The lobby backend will send these through APNs
-/// (`bar-push`, docs/ios-app.md, Push notifications) with the payload below; until it
+/// (docs/lobby.md). The lobby backend will send these through APNs
+/// (`bar-push`, docs/building.md) with the payload below; until it
 /// exists, SocialModel posts the same thing as a local notification when an invite
 /// arrives while the app is in the background or in a game, so the whole path (banner,
 /// actions, deep link) runs today.

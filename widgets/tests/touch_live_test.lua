@@ -1,4 +1,4 @@
--- Scripted test of the touch widgets in a running game (docs/touch-controls.md).
+-- Scripted test of the touch widgets in a running game (docs/touch.md).
 --
 -- A user widget: copy it to <write dir>/LuaUI/Widgets/ and start a skirmish of
 -- BAR Mobile with one human player and cheats allowed. It gives the player a
@@ -192,7 +192,7 @@ local function measure()
 	return h and mm(h) or 0
 end
 
--- v2 gestures (docs/mobile-ui-design.md, Map gestures): tilt, zoom tilt, an
+-- v2 gestures (docs/touch.md): tilt, zoom tilt, an
 -- order armed through WG.touchGestures drawing a line, a circle and a ghost,
 -- two fingers moving the camera while armed, panels keeping touches off the map
 -- BAR Mobile 0.24: no edge scrolling with the cursor parked at the top edge (the Ready

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Performance run: the app plays a fixed scene with a fixed camera path at real speed,
 # perf_bench.lua logs render figures once a second, and perf-report.py prints the
-# verdict. Runs on the build Mac (docs/ios-app.md, Performance runs).
+# verdict. Runs on the build Mac (docs/building.md).
 #   DEVICE=<udid> perf-run.sh NAME    on a phone (paired, unlocked)
 #   SIM=<device>  perf-run.sh NAME    in the iOS Simulator (plumbing only)
 # Needs, in $ASSETS (default $PERF_DIR/assets, put there by `make perf`):

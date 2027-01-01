@@ -1,7 +1,7 @@
 -- The bottom strip for BAR on a phone (mobile UI v2, shortcuts v2 from BAR Mobile 0.25):
 -- the idle tray, the selection and its queue.
 --
--- docs/mobile-ui-design.md, Shortcuts, idle builders and control groups. Segments, each
+-- docs/touch.md. Segments, each
 -- its own small panel, drawn with the BAR Mobile UI kit and laid from the left edge to
 -- the first phone panel on its right (the groups and shortcuts, the order row, a grid):
 --   * the idle tray, always first while a builder is idle: BAR's Idle Builders panel

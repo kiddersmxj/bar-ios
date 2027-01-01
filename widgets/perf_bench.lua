@@ -1,5 +1,5 @@
 -- Performance bench: plays a fixed camera path through set points of a game and logs
--- render figures once a second, for the go/no-go runs (docs/ios-app.md, Performance runs).
+-- render figures once a second, for the go/no-go runs (docs/building.md).
 --
 -- Not part of BAR Mobile. ios/App/scripts/perf-run.sh copies it into the write dir's
 -- LuaUI/Widgets/ and a plan file to LuaUI/Config/bar-perf-plan.txt, and turns it off

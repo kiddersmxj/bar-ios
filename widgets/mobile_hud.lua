@@ -1,4 +1,4 @@
--- BAR Mobile's HUD frame for a phone held in landscape (design v2, docs/mobile-ui-design.md).
+-- BAR Mobile's HUD frame for a phone held in landscape (design v2, docs/touch.md).
 --
 -- Draws with the BAR Mobile UI kit (Include/bar_mobile_ui.lua) and owns:
 --   * The top bar: BAR's slanted resource bar look, hanging from the top edge. Metal and
@@ -19,7 +19,7 @@
 -- `replaces`): this frame and the selection strip do their jobs. TouchHUD 0 turns all of
 -- it off.
 --
--- As a BAR user widget (official rooms; docs/touch-controls.md, Touch as BAR user widgets)
+-- As a BAR user widget (official rooms; docs/touch.md)
 -- there is no real handler and no widget switching: BAR's AdvPlayersList and its clock
 -- line are replaced at load by Mobile Players (mobile_players.lua), which folds and opens
 -- itself from playersOpen here, and BAR's Minimap is left to whatever runs it. As a game
@@ -149,7 +149,7 @@ end
 
 -- BAR Mobile 0.29: the open player list (and the clock line and music bar standing on
 -- it) is where a tap keeps it open; a tap anywhere else on the map closes it, as a map
--- tap closes the group panel (docs/mobile-ui-design.md, Small fixes)
+-- tap closes the group panel (docs/touch.md)
 local function onPlayerList(x, y)
 	local api = WG.advplayerlist_api
 	local p = api and api.GetPosition and api.GetPosition()
@@ -281,7 +281,7 @@ local function refreshIdle()
 	if idleCount > before then
 		idleAlertUntil = now() + 4
 		-- 0.25: no idle banner line; the idle tray's gold glow and haptic (Mobile
-		-- Selection) replace it (docs/mobile-ui-design.md, Small fixes)
+		-- Selection) replace it (docs/touch.md)
 	end
 end
 
@@ -1320,7 +1320,7 @@ local function clock()
 end
 
 -- Menu, Gestures: the four gestures, each drawn on a real cell (BAR's Pawn picture),
--- with what it does (docs/mobile-ui-design.md, Learning them)
+-- with what it does (docs/touch.md)
 local GESTURES = {
 	{ "Tap", "select it" },
 	{ "Tap again", "go to it" },

@@ -108,7 +108,7 @@ local function load(path)
 	return env
 end
 
--- nothing a user widget is refused (docs/cross-play.md, 3(a))
+-- nothing a user widget is refused (docs/lobby.md)
 local REFUSED = {
 	"debug%.emulate", "clearEmulatedInput", "EnableWidget", "DisableWidget", "FindWidget",
 	"knownWidgets", "RegisterGlobal", "loadstring", "setfenv", "getfenv", "dofile",

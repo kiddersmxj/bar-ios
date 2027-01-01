@@ -7,7 +7,7 @@
 # ETAG=-name uses a tree of one's own: recoil-gfx-name, build-gfx-name-$PLAT, engine-gfx-name-$PLAT
 # (prepare-source.sh with DST=$BAR_BUILD_ROOT/ios/recoil-gfx-name makes the source).
 # AI=1 also builds the C AI interface and BARb (the tree needs AI=1 prepare-source.sh)
-# and puts them into the install's AI/ dir, for offline skirmish (docs/offline.md).
+# and puts them into the install's AI/ dir, for offline skirmish (docs/content.md).
 # Configure and compile each run as one step under BAR_WRAP (env.sh).
 set -u
 . "$(dirname "$0")/env.sh"

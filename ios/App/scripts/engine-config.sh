@@ -40,7 +40,7 @@ gen=$SRC/Config/Engine.generated.xcconfig
     sdk=$([ $p = sim ] && echo iphonesimulator || echo iphoneos)
     echo "BAR_ENGINE_LDFLAGS[sdk=$sdk*] = $(tr '\n' ' ' < "$a/link.args")"
     echo "BAR_ENGINE_RES[sdk=$sdk*] = $a/res"
-    # AI frameworks from an engine built with AI=1 (engine.sh; docs/offline.md).
+    # AI frameworks from an engine built with AI=1 (engine.sh; docs/content.md).
     fw=$IOS/engine$SFX-$p-frameworks
     [ -d "$fw" ] && echo "BAR_AI_FRAMEWORKS_DIR[sdk=$sdk*] = $fw"
     if [ $G = 1 ]; then

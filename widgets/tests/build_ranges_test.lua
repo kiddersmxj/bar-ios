@@ -7,8 +7,7 @@
 -- on the spot, as a desktop player does. So the two runs give "ours" and "normal BAR" shots
 -- of the same scene. Then, in BAR Mobile only, with the turret's ghost parked again, a tap
 -- on the minimap and one on the top bar: neither may order the building, and the engine
--- has the build armed at the ghost again after each. Logs [rangetest] lines and quits. Docs: docs/touch-controls.md,
--- Ranges while placing.
+-- has the build armed at the ghost again after each. Logs [rangetest] lines and quits. Docs: docs/touch.md.
 
 function widget:GetInfo()
 	return { name = "Build Ranges Test", desc = "", author = "test", layer = 0, enabled = true }

@@ -1,5 +1,5 @@
 -- Touch camera for BAR on iPhone: one and two finger pan, pinch zoom, two finger
--- tilt (pitch), twist rotate (v2 gestures, docs/mobile-ui-design.md), and an overhead
+-- tilt (pitch), twist rotate (v2 gestures, docs/touch.md), and an overhead
 -- view while a building is being placed (BAR Mobile 0.24).
 --
 -- Driven by touch_input.lua through WG.touchCamera. Moves are collected as

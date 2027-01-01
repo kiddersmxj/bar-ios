@@ -1,5 +1,5 @@
 -- Integration test of the user widget path: plain BAR, no Touch overlay, our widgets as
--- user widgets, the touch engine (docs/touch-controls.md, Touch as BAR user widgets).
+-- user widgets, the touch engine (docs/touch.md).
 --
 -- A user widget like the rest: run it with macos/scripts/ui-test/run-user.sh on
 -- pregame.txt (StartPosType 2, so there is a pregame). It checks what the other live tests

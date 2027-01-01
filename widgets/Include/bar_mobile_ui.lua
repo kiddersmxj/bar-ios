@@ -2,7 +2,7 @@
 --
 -- Every phone panel (top bar, rail, menu, build grid, order column, selection strip)
 -- draws with this kit and registers its rectangle here, so panels avoid each other and
--- the gesture layer knows which touches belong to a panel. Design: docs/mobile-ui-design.md.
+-- the gesture layer knows which touches belong to a panel. Design: docs/touch.md.
 --
 --   local ui = VFS.Include(LUAUI_DIRNAME .. "Include/bar_mobile_ui.lua")
 --
@@ -506,7 +506,7 @@ end
 
 -- A button label's size and lines (BAR Mobile 0.29): shrunk to fit the width as BAR's
 -- order menu fits its cell text, but never under 9 pt, which still reads on a phone
--- (docs/mobile-ui-design.md, Small fixes). A label still too wide at 9 pt breaks onto
+-- (docs/touch.md). A label still too wide at 9 pt breaks onto
 -- two lines at the space nearest its middle; one word stays on one line at 9 pt and may
 -- use the button's padding.
 M.MIN_LABEL_PT = 9

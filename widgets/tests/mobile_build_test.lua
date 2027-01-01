@@ -6,7 +6,7 @@
 -- a two finger tap, Snap on BAR's building grid, Queue red (replace) against green (add),
 -- a drag parking the ghost, the overhead camera while placing, and folding the grid. Logs
 -- [buildtest] PASS or FAIL lines, takes screenshots and quits. Docs:
--- docs/touch-controls.md, Build grid.
+-- docs/touch.md.
 
 function widget:GetInfo()
 	return { name = "Mobile Build Test", desc = "", author = "test", layer = 0, enabled = true }
@@ -93,7 +93,7 @@ end
 
 -- a free place for a building near the commander, in the direction dx, dz. With
 -- `open`, also clear of trees and rocks within 160 elmos (a canopy is drawn over the
--- ghost model: it hid the Bot Lab's on Fallendell, touch-controls.md, Build grid v2)
+-- ghost model: it hid the Bot Lab's on Fallendell, docs/touch.md)
 -- and in the middle of the view, so the ghost and the tap on it stay on screen
 local function freeSpot(name, dx, dz, open)
 	local udid = UnitDefNames[name].id

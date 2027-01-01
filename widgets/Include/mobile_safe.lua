@@ -9,7 +9,7 @@
 -- which gives BAR's own layout back on a desktop.
 --
 -- Points become view pixels as in touch_input.lua: by the view height, so the
--- figures hold at any RenderScale. Docs: docs/touch-controls.md, Phone layout.
+-- figures hold at any RenderScale. Docs: docs/touch.md.
 --
 --   local safe = VFS.Include(LUAUI_DIRNAME .. "Include/mobile_safe.lua")
 --   local s = safe.get()   -- { left, right, top, bottom, ppp, edge, band } in view pixels

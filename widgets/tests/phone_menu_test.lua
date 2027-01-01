@@ -4,7 +4,7 @@
 -- with a quick double tap (the doubled tap an app build with SDL's touch mouse sends),
 -- goes through Leave, Back, Resign, Back, and at the end taps Leave and Leave, which must
 -- quit the engine. mobile_hud_test.lua covers the rest of the HUD. Logs [menutest] PASS
--- or FAIL lines and takes screenshots. Docs: docs/touch-controls.md, Game menu, Testing.
+-- or FAIL lines and takes screenshots. Docs: docs/touch.md.
 
 function widget:GetInfo()
 	return { name = "Phone Menu Test", desc = "", author = "test", layer = 0, enabled = true }

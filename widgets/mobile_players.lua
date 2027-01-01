@@ -5,8 +5,7 @@
 -- BAR's widgets during a game, so Mobile HUD cannot fold BAR's AdvPlayersList live as it
 -- does as a game widget; this one takes the place of AdvPlayersList and its clock line
 -- (GetInfo `replaces`) and folds itself. It reads Mobile HUD's playersOpen each frame;
--- without Mobile HUD (TouchHUD 0) it stays open. Docs: docs/touch-controls.md, Touch as
--- BAR user widgets.
+-- without Mobile HUD (TouchHUD 0) it stays open. Docs: docs/touch.md.
 --
 -- WG.advplayerlist_api is answered for the BAR widgets that stack on the list (the music
 -- bar, Clearmapmarks, Player-TV): GetPosition gives the open panel, or a rect at the top

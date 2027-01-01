@@ -1,6 +1,6 @@
 -- Orders, Queue and the factory panel for BAR on a phone (mobile UI v2).
 --
--- docs/mobile-ui-design.md is the design. This widget draws, with the BAR Mobile UI
+-- docs/touch.md is the design. This widget draws, with the BAR Mobile UI
 -- kit (Include/bar_mobile_ui.lua):
 --   * the command column on the right edge for any selection, bottom aligned so Stop
 --     and More never move, Queue always on top:
@@ -35,7 +35,7 @@
 -- As a BAR user widget, or with TouchDirect 1, shift is never emulated (the sandbox has
 -- no debug.emulateKeyPress): every order this widget gives carries shift in its options,
 -- and one the engine gives for an order armed there is reissued with shift, as the
--- context order is (docs/touch-controls.md, Touch as BAR user widgets).
+-- context order is (docs/touch.md).
 
 local widget = widget ---@type Widget
 

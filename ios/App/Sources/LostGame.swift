@@ -3,7 +3,7 @@ import UIKit
 
 /// Why the game screen can no longer play: shown over the game with a way out, so a
 /// player whose link to the host has gone is never left on a screen that ignores them.
-/// docs/ios-app.md, Lost connection.
+/// docs/building.md.
 enum LostReason: Equatable {
     /// The engine gave up on the host: its own timeout, or (iOS engines with Recoil
     /// `net-0002`) the host kept sending but stopped acknowledging anything we sent.

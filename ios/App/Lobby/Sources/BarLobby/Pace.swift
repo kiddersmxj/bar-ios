@@ -1,6 +1,6 @@
 import Foundation
 
-/// The slowest-player rule (lobby-design.md, Game speed), one rule for the rooms list's
+/// The slowest-player rule (docs/lobby.md), one rule for the rooms list's
 /// warning, its "Fits a phone" filter and the room screen. BAR runs no faster than its
 /// slowest player's machine; only this phone is known, so a room is judged against this
 /// phone's tier. Tier limits: low up to 4 players at 1000 units each, medium 6 at 1500,
@@ -74,8 +74,8 @@ public enum Pace {
 /// Watching a running game: the engine simulates every frame from the game's start before
 /// it shows the present, drawing little meanwhile, while the game goes on. Estimates for the
 /// iPhone 12 from public BAR replays at full speed on a Mac through the phone's drawing
-/// path, scaled by the phone's own measured sim speed (docs/lobby-client.md, Watching a
-/// running game). Team games slow down most as armies grow; late PvE games may never be
+/// path, scaled by the phone's own measured sim speed (docs/lobby.md).
+/// Team games slow down most as armies grow; late PvE games may never be
 /// caught.
 public enum CatchUp {
     public enum Kind: Sendable { case duel, team, pve }

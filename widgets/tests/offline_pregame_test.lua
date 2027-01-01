@@ -1,4 +1,4 @@
--- Offline skirmish pregame test (docs/offline.md, Pregame). Not part of BAR Mobile.
+-- Offline skirmish pregame test (docs/content.md). Not part of BAR Mobile.
 -- ios/App/scripts/offline-run.sh copies it into the write dir with PROBE=<this file>.
 -- In the pregame it points the camera at the middle of the player's start box, so a
 -- tap at the middle of the screen lands there, and waits for a start position from a

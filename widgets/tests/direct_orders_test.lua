@@ -1,5 +1,5 @@
 -- Off-engine test of Mobile Orders, Mobile Build and Mobile Groups on the direct path
--- (docs/touch-controls.md, Touch as BAR user widgets): loaded as BAR loads a user widget,
+-- (docs/touch.md): loaded as BAR loads a user widget,
 -- with the sandbox's debug table (traceback and getinfo only, no input emulation), they
 -- must give every order themselves. Also checks the game widget path (the own server's Touch
 -- overlay) still emulates shift and the cursor as before.

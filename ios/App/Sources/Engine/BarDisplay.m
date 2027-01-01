@@ -21,7 +21,7 @@
 // screen's native scale times that, and SDL_GL_GetDrawableSize reports the
 // pixels, which the engine uses for its viewport.
 //
-// More than one game per process (docs/ios-app.md, Playing again): the EGL display
+// More than one game per process (docs/building.md): the EGL display
 // stays initialised for the whole process, everything else is per game.
 // bar_display_attach resets the per game state before each start, and
 // bar_display_detach, on the engine thread once the engine has returned, drops the

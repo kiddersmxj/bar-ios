@@ -6,7 +6,7 @@
 -- in by the safe area (Dynamic Island, rounded corner), which game/overrides' copy of
 -- gui_minimap.lua did for the overlay. A tap on the map arrives as a mouse press from the
 -- engine (touch to mouse where LuaUI IsAbove) and moves the camera there.
--- Docs: docs/touch-controls.md, Touch as BAR user widgets.
+-- Docs: docs/touch.md.
 
 local widget = widget ---@type Widget
 

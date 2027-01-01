@@ -3,7 +3,7 @@
 -- Armada) at the phone's view. It gives units with cheats, plays touches through
 -- /touchsim (and the UI kit's pointer for a long hold), checks the result through
 -- the Lua API, takes screenshots, logs [orderstest] PASS or FAIL lines and quits.
--- Docs: docs/mobile-ui-design.md, docs/touch-controls.md (Testing).
+-- Docs: docs/touch.md.
 
 function widget:GetInfo()
 	return { name = "Mobile Orders Test", desc = "", author = "test", layer = 0, enabled = true }
@@ -446,7 +446,7 @@ local function run()
 
 	-- 11 (0.30) a /touchsim sent while the one before is still down waits for its lift.
 	-- Until 0.30 it replaced it: the held map finger never lifted, and the next map
-	-- touch's lift tapped where that one had landed (touch-controls.md, Orders flake)
+	-- touch's lift tapped where that one had landed (docs/touch.md)
 	local g = WG.touchGestures
 	local mx, my = orders().button("more")
 	if mx then

@@ -11,7 +11,7 @@
 -- (shadows or effect widgets already off, as on Low). The memory figures come from bar-memory.txt, which the
 -- app writes in the write dir each second; without it (the Mac) only FPS counts.
 --
--- As a BAR user widget (official rooms; docs/touch-controls.md, Touch as BAR user widgets)
+-- As a BAR user widget (official rooms; docs/touch.md)
 -- there is no real handler, so no BAR widget is switched during a game: levels 3 and 4
 -- (effect and costly Lua widgets) have nothing to cut and are passed over, and the widget
 -- set is fixed at load through Phone Widget Set's `replaces`. The engine knobs (shadows,

@@ -10,8 +10,8 @@
 --     presses then (its input, mode button, emoji picker) and a press elsewhere closes it
 --   * after the game ends: the whole view, for BAR's end screen (awards: Leave, graphs)
 -- Our own panels keep their fingers through Spring.SetTouchRegions, which the engine checks
--- first. The rest of BAR's interface is replaced on this path (docs/touch-controls.md,
--- Touch as BAR user widgets) or answers IsAbove itself (Mobile Minimap); the pregame needs
+-- first. The rest of BAR's interface is replaced on this path (docs/touch.md)
+-- or answers IsAbove itself (Mobile Minimap); the pregame needs
 -- nothing (the engine's pregame rule).
 
 local widget = widget ---@type Widget

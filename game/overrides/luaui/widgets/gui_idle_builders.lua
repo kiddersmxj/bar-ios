@@ -30,7 +30,7 @@ local usedIconSizeMult = 0.98
 local playSounds = true
 local soundVolume = 0.5
 -- BAR Mobile: an icon as tall as the order menu's cells, about 7 mm on the phone, and only
--- one, so the row stops short of the player list (docs/touch-controls.md)
+-- one, so the row stops short of the player list (docs/touch.md)
 local touchLayout = Spring.GetConfigInt("TouchIdleBuilders", 1) == 1
 local setHeight = touchLayout and 0.082 or 0.046
 local maxIcons = touchLayout and 1 or 9

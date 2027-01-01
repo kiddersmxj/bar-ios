@@ -1,7 +1,7 @@
 import BarLobby
 import SwiftUI
 
-/// The Rooms tab (lobby-design.md, Rooms list): every open room, filter chips, a search,
+/// The Rooms tab (docs/lobby.md): every open room, filter chips, a search,
 /// and the slowest-player warning on rooms this phone is not rated for.
 struct RoomsScreen: View {
     @Bindable var model: HomeModel
@@ -242,7 +242,7 @@ struct EmptyRooms: View {
 
 // MARK: Create room
 
-/// Create room (lobby-design.md, Flows): a name and who may join. It takes a free
+/// Create room (docs/lobby.md): a name and who may join. It takes a free
 /// autohost and claims it with !boss. On BAR's server only that: its rooms keep their
 /// titles and take no password from the phone.
 struct CreateRoomSheet: View {

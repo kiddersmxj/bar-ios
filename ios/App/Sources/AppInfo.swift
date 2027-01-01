@@ -161,13 +161,13 @@ enum Settings {
     /// Test hook: join with the remembered settings as soon as the join screen shows.
     static var autoJoin: Bool { d.bool(forKey: "BarAutoJoin") }
     /// Test hook: with autoJoin, games to play in one launch (`-BarRepeat 2`), each after
-    /// the last one's engine has returned (docs/ios-app.md, Playing again).
+    /// the last one's engine has returned (docs/building.md).
     static var repeatGames: Int { max(1, d.integer(forKey: "BarRepeat")) }
     static var repeatDelay: TimeInterval {
         let v = d.double(forKey: "BarRepeatDelay"); return v > 0 ? v : 20
     }
     /// Where this phone's push token goes (Push.swift): the build's push server, which
-    /// takes `POST v1/push-token` for the lobby's invites (docs/ios-app.md). None when
+    /// takes `POST v1/push-token` for the lobby's invites (docs/building.md). None when
     /// the build has no BAR_PUSH_URL; `-BarLobbyURL ""` turns it off.
     /// The Simulator sends no token to the live server, whatever lobby it uses,
     /// unless `-BarLobbyURL` names one or `-BarAllowLiveLobby YES` is given.
@@ -182,7 +182,7 @@ enum Settings {
     static var pushEnabled: Bool { BuildConfig.pushURL != nil }
     /// True when the build names an own lobby server to offer besides BAR's.
     static var ownLobby: Bool { !liveLobbyHost.isEmpty }
-    /// Which lobby the app signs in to (docs/lobby-client.md, In the app): BAR's official
+    /// Which lobby the app signs in to (docs/lobby.md): BAR's official
     /// one with a BAR account, or the build's own lobby. With an own lobby it is picked on
     /// the first launch and changed in Settings; `-BarLobbyServer official|own` for
     /// test runs. Without one, BAR's, unless a test names its lobby with `-BarLobbyHost`.
@@ -198,7 +198,7 @@ enum Settings {
     /// False until the first launch's server choice (or a launch argument) named one.
     /// With only BAR's lobby there is nothing to choose.
     static var serverChosen: Bool { !ownLobby || d.string(forKey: "BarLobbyServer") != nil }
-    /// The own lobby server (Spring protocol, docs/lobby-protocol.md), empty for none.
+    /// The own lobby server (Spring protocol, docs/lobby.md), empty for none.
     static let liveLobbyHost = BuildConfig.lobbyHost ?? ""
     /// BAR's own lobby (Teiserver), as `SpringLobby.Options.bar` names it.
     static let barLobbyHost = SpringLobby.Options.bar(userID: "").host

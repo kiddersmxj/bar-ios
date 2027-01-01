@@ -5,7 +5,7 @@ import UIKit
 // BAR lobby skin for SwiftUI: Chobby's Armada Blues, as docs/mockups/lobby_ui.py draws it
 // (approved mockups docs/img/lobby-*.png). Every lobby screen builds from these pieces and
 // nothing else: no system list styles, no grey translucent boxes. Detail and the rules:
-// docs/lobby-ui.md.
+// docs/lobby.md.
 //
 // API at a glance (all sizes in points; the mockups' numbers carry over one to one):
 //
@@ -36,7 +36,7 @@ enum Bar {
     static let margin: CGFloat = 14
     static let rowHeight: CGFloat = 34
     static let rowGap: CGFloat = 4
-    /// Smallest touch target, and the one for primary actions (docs/lobby-design.md).
+    /// Smallest touch target, and the one for primary actions (docs/lobby.md).
     static let touch: CGFloat = 30
     static let primaryTouch: CGFloat = 44
 
@@ -220,7 +220,7 @@ enum BarIconName: Hashable {
     static let factions = ["armada", "cortex", "random", "legion"]
 }
 
-/// Chobby's presence icons (docs/lobby-design.md, Friends).
+/// Chobby's presence icons (docs/lobby.md).
 enum BarPresence: Hashable {
     case online, inRoom, playing, away, offline, spectating
     var path: String {

@@ -499,7 +499,7 @@ do -- phase reports what the touch is
 end
 
 --------------------------------------------------------------------------------
--- Touch Input's direct path (docs/touch-controls.md, Touch as BAR user widgets): the
+-- Touch Input's direct path (docs/touch.md): the
 -- order maths in Include/touch_orders.lua, then the widget itself loaded with stubs for
 -- BAR's user widget sandbox (a debug table with no emulate functions, Spring.GetTouches
 -- in place of the call-ins), fingers fed through GetTouches and widget:Update.

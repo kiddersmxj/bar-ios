@@ -6,7 +6,7 @@ import UIKit
 /// The lobby app's state outside any one screen: launch phase, tabs, pages over the
 /// tabs, the player, deep links waiting for the launch to finish, and the hand-off to the
 /// game. One per process; the screens get it with `@Environment(LobbyApp.self)`.
-/// docs/lobby-ui.md, Shell.
+/// docs/lobby.md.
 @MainActor @Observable
 final class LobbyApp {
     static let shared = LobbyApp()
@@ -18,7 +18,7 @@ final class LobbyApp {
     let launch = LaunchFlow()
 
     /// `offline`: no server, the content on the phone: the skirmish screen is home
-    /// (docs/offline.md).
+    /// (docs/content.md).
     enum Phase: Equatable { case launching, lobby, offline }
     var phase: Phase = .launching
     var tab: LobbyTab = .play
@@ -203,7 +203,7 @@ final class LobbyApp {
         runTestSteps()
     }
 
-    /// No server, but the game is on the phone: the offline home (docs/offline.md).
+    /// No server, but the game is on the phone: the offline home (docs/content.md).
     func enterOffline() {
         pages.removeAll()
         phase = .offline
@@ -369,15 +369,14 @@ final class LobbyApp {
 
     /// The room's game is running: rotate and start the engine.
     func play(_ g: GameLaunch) {
-        // One game at a time; after it, the next start plays again (docs/ios-app.md,
-        // Playing again).
+        // One game at a time; after it, the next start plays again (docs/building.md).
         guard !launching, !EngineHost.shared.running else { return }
         AppLog.write("lobby: game starting on \(g.host):\(g.port) as \(g.playerName)\(g.spectator ? ", spectator" : "")")
         launching = true
         host?.startGame(EngineLaunch(g))
     }
 
-    /// A skirmish on this phone: the engine hosts it and runs BARb (docs/offline.md).
+    /// A skirmish on this phone: the engine hosts it and runs BARb (docs/content.md).
     func playOffline(_ s: Skirmish) {
         guard !launching, !EngineHost.shared.running else { return }
         launching = true

@@ -1,5 +1,5 @@
--- Order maths for Touch Input's direct path (docs/touch-controls.md, Touch as BAR user
--- widgets): the parameters a tap, a line or a circle turns into when the widget gives
+-- Order maths for Touch Input's direct path (docs/touch.md):
+-- the parameters a tap, a line or a circle turns into when the widget gives
 -- the order itself instead of emulating a click or a drag.
 --
 -- Pure Lua 5.1, no Spring calls, so it can be tested off the engine

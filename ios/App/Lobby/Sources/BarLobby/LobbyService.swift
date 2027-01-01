@@ -2,19 +2,19 @@ import Foundation
 
 // The lobby as the screens see it, shaped on BAR's own lobby model: the Spring lobby
 // protocol as Chobby speaks it to Teiserver (and uberserver), with Tachyon later
-// (docs/cross-play.md). Battles are opened by autohosts (bot accounts); players join them,
+// (docs/lobby.md). Battles are opened by autohosts (bot accounts); players join them,
 // set their battle status (team, ally team, side, ready, spectator), add bots, and ask the
 // autohost for map and option changes. When the autohost's game starts, every player
 // connects to it with the battle's address and their script password.
 //
 // A backend implements LobbyService. LocalLobby implements it in memory so screens can be
-// built and tested first (docs/lobby-client.md).
+// built and tested first (docs/lobby.md).
 
 public typealias UserID = String
 public typealias BattleID = Int
 
 /// The engine this app runs: Recoil 2026.09.03, rebased onto tomjn's
-/// macos/release-2026.09.03 (docs/ios-build.md). The one place its version is written;
+/// macos/release-2026.09.03 (docs/building.md). The one place its version is written;
 /// a game needs the same engine on every machine, so BAR rooms on another are hidden.
 public enum PhoneEngine {
     public static let version = "2026.09.03"
@@ -69,8 +69,8 @@ public struct User: Codable, Sendable, Hashable, Identifiable {
     }
 
     /// True when the lobby cannot say where this online user is: the server does not send
-    /// other rooms' members and statuses (BAR to an honest client, docs/cross-play.md,
-    /// Where a friend is) and they are not in `myRoom`, the room we are in.
+    /// other rooms' members and statuses (BAR to an honest client, docs/lobby.md)
+    /// and they are not in `myRoom`, the room we are in.
     public func whereUnknown(knowsWhereUsersAre: Bool, myRoom: BattleID?) -> Bool {
         guard online, !knowsWhereUsersAre else { return false }
         return battleID == nil || battleID != myRoom
@@ -239,7 +239,7 @@ public struct Battle: Codable, Sendable, Hashable, Identifiable {
 }
 
 /// What the battle list shows (Spring protocol: BATTLEOPENED and UPDATEBATTLEINFO; on
-/// our lobby the room's own list line for the rest, docs/lobby-protocol.md, Room list).
+/// our lobby the room's own list line for the rest, docs/lobby.md).
 public struct BattleSummary: Codable, Sendable, Hashable, Identifiable {
     public var id: BattleID
     public var title: String

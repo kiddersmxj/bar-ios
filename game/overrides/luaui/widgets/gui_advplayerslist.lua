@@ -349,7 +349,7 @@ local firstclick = 0
 local dblclickPeriod = 0.4
 local backgroundMargin = 8
 local widgetRelRight = 0
--- BAR Mobile: the phone's safe area (docs/touch-controls.md, Phone layout)
+-- BAR Mobile: the phone's safe area (docs/touch.md)
 local mobileSafe = VFS.Include(LUAUI_DIRNAME .. "Include/mobile_safe.lua")
 local lastUsedPipNum = 0
 
@@ -4987,7 +4987,7 @@ function updateWidgetScale()
 		forceMainListRefresh = true
 	end
 	-- BAR Mobile: in from the right and bottom by the phone's safe area insets
-	-- (docs/touch-controls.md, Phone layout)
+	-- (docs/touch.md)
 	local safe = mobileSafe.get()
 	widgetPosX = vsx - (widgetWidth * widgetScale) - bgpadding - safe.right
 	widgetRight = vsx - bgpadding - safe.right

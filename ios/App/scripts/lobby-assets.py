@@ -1,7 +1,7 @@
 """Make the lobby art the app ships, from BAR's own archives, in Resources/Lobby.
 
 The lobby screens draw with Chobby's Armada Blues skin, Chobby's icons, BAR's loading
-pictures and the Poppins and Exo 2 fonts (docs/lobby-ui.md, Assets). This script takes
+pictures and the Poppins and Exo 2 fonts (docs/lobby.md). This script takes
 them from a directory holding the archives' files at their archive paths and writes the
 app's copies, resized where the originals are far bigger than a phone shows them. Each
 output's archive path is in Resources/Lobby/sources.tsv.

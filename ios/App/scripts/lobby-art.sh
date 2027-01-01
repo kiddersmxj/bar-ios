@@ -1,5 +1,5 @@
 #!/bin/bash
-# BAR's lobby art for the app (docs/lobby-ui.md, Assets). The art is BAR's and Chobby's
+# BAR's lobby art for the app (docs/lobby.md). The art is BAR's and Chobby's
 # and is never committed. This fetches Chobby's package from BAR's public rapid
 # repository and BAR's icon from BAR's bar-lobby repository on GitHub, into BAR_CACHE,
 # and lobby-assets.py makes Resources/Lobby from them. It does nothing when every art

@@ -1,7 +1,7 @@
 import BarLobby
 import SwiftUI
 
-/// Settings, from the gear on Home (docs/lobby-design.md, Settings). Holds what exists
+/// Settings, from the gear on Home (docs/lobby.md). Holds what exists
 /// today: graphics tier, the server (BAR's official lobby or ours), how touch reaches
 /// BAR's rooms, name or BAR account,
 /// the account as the server sees it, build and content, and the hidden direct join.
@@ -46,7 +46,7 @@ struct SettingsScreen: View {
 
                     if server == .official {
                         // Interim switch until the user widget path is tried on a phone
-                        // (mobile-game.md, Touch in BAR rooms).
+                        // (docs/touch.md).
                         BarHeading("Touch in BAR rooms").padding(.top, 10)
                         VStack(alignment: .leading, spacing: 8) {
                             BarSegment(selection: $touch,

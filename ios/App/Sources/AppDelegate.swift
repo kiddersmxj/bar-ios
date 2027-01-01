@@ -3,7 +3,7 @@ import UIKit
 
 /// UIKit owns the main thread (UIApplicationMain through @main); the engine runs on a
 /// thread of its own (Engine.swift). A bundle whose main never starts UIKit may be
-/// killed by the launch watchdog (docs/ios-build.md).
+/// killed by the launch watchdog (docs/building.md).
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication,
@@ -59,7 +59,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         openLinks(connectionOptions.urlContexts)
     }
 
-    // bar:// links (docs/lobby-ui.md, Deep links). They wait for the launch steps.
+    // bar:// links (docs/lobby.md). They wait for the launch steps.
     func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) { openLinks(contexts) }
 
     private func openLinks(_ contexts: Set<UIOpenURLContext>) {
@@ -77,7 +77,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
 /// Every screen's base. The app is portrait outside a game and landscape (either side)
 /// while the engine runs: a screen says which with `orientations`, and `swap` asks the
-/// scene to turn when the next screen wants a different one (docs/ios-app.md, Orientation).
+/// scene to turn when the next screen wants a different one (docs/building.md).
 class ShellViewController: UIViewController {
     /// Lobby screens are portrait; GameViewController overrides this with `.landscape`.
     var orientations: UIInterfaceOrientationMask { .portrait }

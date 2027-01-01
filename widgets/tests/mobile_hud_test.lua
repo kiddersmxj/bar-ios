@@ -2,7 +2,7 @@
 -- against AI at the phone's view it taps the rail, the top bar and the game menu with
 -- /touchsim (through Touch Input and the panel kit, as a finger would), checks what each
 -- does, and takes screenshots. Logs [hudtest] PASS or FAIL lines, then quits.
--- Docs: docs/touch-controls.md, Testing.
+-- Docs: docs/touch.md.
 
 function widget:GetInfo()
 	return { name = "Mobile HUD Test", desc = "", author = "test", layer = 0, enabled = true }

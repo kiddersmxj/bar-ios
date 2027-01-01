@@ -1,5 +1,5 @@
--- Touch input for BAR on iPhone (v2 gestures: docs/mobile-ui-design.md, Map gestures;
--- docs/touch-controls.md).
+-- Touch input for BAR on iPhone (v2 gestures:
+-- docs/touch.md).
 --
 -- Takes finger events from the engine's touch call-ins (TouchDown, TouchMove,
 -- TouchUp: added by our engine patch patches/recoil/touch-callins.patch), and
@@ -80,7 +80,7 @@
 -- An app build whose profile lacks TouchMouseEmulation 0 also sends each first
 -- finger as a real left click (the "echo"). When the echo shows up, the widget
 -- stops clicking on interface itself (the echo does it) and writes
--- TouchMouseEmulation 0 to the settings (docs/touch-controls.md, Doubled taps).
+-- TouchMouseEmulation 0 to the settings (docs/touch.md).
 --
 -- A touch the system cancels (iOS touch cancel: a notification, the home gesture, a
 -- system alert) acts on nothing. The engine has no cancel call-in, so the app marks it:
@@ -92,7 +92,7 @@
 -- Two paths, picked at load:
 --   * emulated (the own server game, through the Touch overlay as a game widget): the above,
 --     with debug.emulateMouse* clicks and drags;
---   * direct (docs/touch-controls.md, Touch as BAR user widgets): as a user widget in
+--   * direct (docs/touch.md): as a user widget in
 --     the write dir's LuaUI/Widgets, whose sandboxed debug has no emulate functions, or
 --     with TouchDirect 1. No emulated input at all: a tap selects with SelectUnitArray, a
 --     double tap selects that def in view, a tap with a selection gives BAR's default
@@ -188,7 +188,7 @@ end
 -- TouchDebug 1 logs each gesture event and its mode, for the Mac tests
 local debugLog = Spring.GetConfigInt("TouchDebug", 0) == 1
 
--- iOS haptics need an app hook (docs/touch-controls.md, Haptics)
+-- iOS haptics need an app hook (docs/touch.md)
 local function haptic(kind)
 	local kit = UI()
 	if kit and kit.haptic then
@@ -509,7 +509,7 @@ local function activeCmd()
 end
 
 -- While a ghost is shown, Mobile Build arms the same build in the engine so BAR draws its
--- range rings (docs/touch-controls.md, Ranges while placing). A finger on BAR's interface
+-- range rings (docs/touch.md). A finger on BAR's interface
 -- (the minimap) is sent as a mouse click, and with a build armed the engine would order
 -- that building where the click lands. So such a finger drops the preview first, and
 -- Mobile Build arms it again once the finger is up (uiHeld below).
@@ -1600,7 +1600,7 @@ local sim -- {steps, i, nextT}
 -- before it to lift. Until 0.30 a new /touchsim replaced the script in progress, so on a
 -- frame stall longer than a test's wait the old finger never lifted: the recogniser kept
 -- it down, and the next map touch's lift tapped where the old one had landed
--- (docs/touch-controls.md, Orders flake)
+-- (docs/touch.md)
 local simQueue = {}
 
 local function startSim(s)

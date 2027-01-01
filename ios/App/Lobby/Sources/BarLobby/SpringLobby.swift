@@ -4,7 +4,7 @@ import CryptoKit
 #endif
 
 /// The Spring lobby protocol, as BAR's Chobby speaks it, against our lobby (uberserver
-/// plus the bar-room bot, docs/lobby-protocol.md). Who you are comes from the
+/// plus the bar-room bot, docs/lobby.md). Who you are comes from the
 /// network the lobby runs on: the name is bound to your login there, and the password is ignored.
 ///
 /// Room changes (map, options, start boxes, boss, kick, start, invites) are chat commands
@@ -15,7 +15,7 @@ import CryptoKit
 /// (backing off to 30 s) and rejoins the channels and the battle it was in.
 ///
 /// With `Options.server` set to `.bar` it speaks to BAR's own Teiserver instead, with a
-/// real BAR account (docs/lobby-client.md, BAR server mode).
+/// real BAR account (docs/lobby.md).
 public actor SpringLobby: LobbyService {
     /// Which lobby the line goes to. `.own` is an own uberserver and bar-room; `.bar` is
     /// BAR's Teiserver with its SPADS rooms.
@@ -82,7 +82,7 @@ public actor SpringLobby: LobbyService {
     /// BAR: a room's team layout, from `s.battle.teams` or SPADS's BarManager line.
     private struct Teams { var size: Int?; var count: Int? }
 
-    /// bar-room's "ROOM {json}" line in the rooms channel (docs/lobby-protocol.md, Room list).
+    /// bar-room's "ROOM {json}" line in the rooms channel (docs/lobby.md).
     struct RoomInfo: Decodable, Equatable {
         var id: Int
         var boss: [String]
@@ -1037,7 +1037,7 @@ public actor SpringLobby: LobbyService {
     /// The room bot's `invite` on an own server; BAR's rooms have none.
     public nonisolated var hasRoomInvites: Bool { options.server != .bar }
     /// BAR gives our honest client name `:full` data: no other room's members or statuses
-    /// (docs/cross-play.md, Where a friend is). An own server's lobby sends everything.
+    /// (docs/lobby.md). An own server's lobby sends everything.
     public nonisolated var knowsWhereUsersAre: Bool { options.server != .bar }
 
     public func createParty() async throws -> Party {
@@ -1047,7 +1047,7 @@ public actor SpringLobby: LobbyService {
     public func leaveParty() async throws {}
 
     /// Asks the room to invite a player: they get a line in the lobby if online and a push
-    /// on every phone their login registered (docs/lobby-protocol.md, Invites).
+    /// on every phone their login registered (docs/lobby.md).
     public func invite(_ user: UserID, to target: Invite.Target) async throws {
         _ = try signedIn()
         guard case .battle(let id) = target else { throw LobbyError.refused("This lobby has no parties") }
@@ -1680,7 +1680,7 @@ public actor SpringLobby: LobbyService {
         }
     }
 
-    /// BAR: a command to the room's SPADS autohost (docs/cross-play.md, SPADS replies).
+    /// BAR: a command to the room's SPADS autohost (docs/lobby.md).
     /// Sent privately, SPADS answers privately; `inBattle` says it in the room's chat, for
     /// what SPADS takes only there (`!boss`, `!unboss`, `!kick`), and it answers there.
     /// What changed is said in the room as `* <text>` either way. `ok` matches SPADS's
@@ -1913,7 +1913,7 @@ public actor SpringLobby: LobbyService {
         return nil
     }
 
-    /// Battle status bits (docs/lobby-protocol.md, Battle status).
+    /// Battle status bits (docs/lobby.md).
     static func encode(_ s: BattleStatus) -> Int {
         let sync = s.sync == .synced ? 1 : s.sync == .unsynced ? 2 : 0
         return (s.ready ? 2 : 0) | (s.team & 15) << 2 | (s.allyTeam & 15) << 6 | (s.isPlayer ? 1024 : 0)

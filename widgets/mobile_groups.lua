@@ -1,7 +1,7 @@
 -- The right side for BAR on a phone (shortcuts v2, BAR Mobile 0.25): control groups,
 -- the shortcuts, the group panel, card drags and the first time hints.
 --
--- docs/mobile-ui-design.md, Shortcuts, idle builders and control groups. Drawn with the
+-- docs/touch.md. Drawn with the
 -- BAR Mobile UI kit, bottom right, where the order row is with a selection:
 --   * nothing selected: the control groups (BAR's unit groups panel, gui_unitgroups.lua:
 --     the commonest types stacked, the group number in pale green, the size), then the

@@ -1,4 +1,4 @@
--- BAR Mobile build side: BAR's grid menu for a phone (docs/mobile-ui-design.md, v2).
+-- BAR Mobile build side: BAR's grid menu for a phone (docs/touch.md).
 --
 -- With a mobile builder selected, BAR's 3 x 4 build grid sits bottom right, left of the
 -- command column, over a row of BAR's four category tabs (Economy, Combat, Utility,
@@ -11,7 +11,7 @@
 --   tap the armed cell in the strip   stop placing, the grid comes back
 --   Queue / Direct, Snap, Rotate in the strip   see below
 --
--- With a building armed (BAR Mobile 0.24, docs/touch-controls.md, Placement 0.24). Only a
+-- With a building armed (BAR Mobile 0.24, docs/touch.md). Only a
 -- second, deliberate touch queues anything, so a stray touch never builds:
 --   drag               the ghost rides 44 pt above the finger (a line joins them) so the
 --                      finger does not hide it; lifting parks it there
@@ -38,7 +38,7 @@
 -- spec); otherwise from WG.mobileBuild.touch(phase, x, y), which tests call directly,
 -- and from mouse input.
 --
--- Two paths (docs/touch-controls.md, Touch as BAR user widgets). As a game widget (the
+-- Two paths (docs/touch.md). As a game widget (the
 -- Touch overlay on an own server) the cursor is moved with debug.emulateMouseMove. As a BAR
 -- user widget, or with TouchDirect 1, nothing is emulated: Spring.WarpMouse keeps the
 -- cursor on the ghost for BAR's previews, a mouse press (the engine's touch to mouse on
@@ -1717,7 +1717,7 @@ local function syncHud()
 	end
 end
 
--- BAR's previews while placing (docs/touch-controls.md, Ranges while placing). On the
+-- BAR's previews while placing (docs/touch.md). On the
 -- desktop the range rings under a building being placed come from the armed build command
 -- and the cursor: the engine draws the radar, sonar, jammer, shield, interceptor and
 -- build ranges there, Defense Range GL4 the weapon ring, Sensor Ranges Radar Preview and

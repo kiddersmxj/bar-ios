@@ -54,7 +54,7 @@ final class OfficialFiles: @unchecked Sendable {
         }
     }
 
-    // MARK: Offline skirmish with no content server (docs/offline.md)
+    // MARK: Offline skirmish with no content server (docs/content.md)
 
     /// Maps offered offline when there is no content server: a few of BAR's, fetched from
     /// its mirrors on first use (config/phone/starter-maps.json, the lobby data of each).
