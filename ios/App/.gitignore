@@ -2,7 +2,9 @@ Bar.xcodeproj/
 Config/Engine.generated.xcconfig
 Config/Local.generated.xcconfig
 Resources/Local.generated.xcassets/
-# BAR's and Chobby's lobby art: never committed, fetched by scripts/lobby-art.sh
+# BAR's app icon, and BAR's and Chobby's lobby art: never committed, fetched by
+# scripts/lobby-art.sh
+Resources/Assets.xcassets/AppIcon.appiconset/icon-1024.png
 Resources/Lobby/*
 !Resources/Lobby/fonts/
 !Resources/Lobby/text/

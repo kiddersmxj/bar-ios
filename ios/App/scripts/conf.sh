@@ -26,8 +26,8 @@ bar_wrap() {
 }
 
 # bar_app_icon APP_DIR: BAR_APP_ICON (a 1024 x 1024 PNG; a relative path is from the
-# local.conf it is set in) as a generated asset catalog, used in place of the committed
-# icon. Without it the catalog is removed and the committed icon is the app's.
+# local.conf it is set in) as a generated asset catalog, used in place of BAR's icon.
+# Without it the catalog is removed and BAR's icon (scripts/lobby-art.sh) is the app's.
 bar_app_icon() {
   local cat=$1/Resources/Local.generated.xcassets icon=${BAR_APP_ICON:-}
   rm -rf "$cat"

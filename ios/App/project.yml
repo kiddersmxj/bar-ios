@@ -88,9 +88,9 @@ targets:
         com.apple.developer.kernel.extended-virtual-addressing: true
         # aps-environment (game invites) is added after generation only when
         # BAR_PUSH_URL is set (scripts/conf.sh): a free Apple account cannot sign it.
-    # BAR's lobby art is never committed; scripts/lobby-art.sh fetches it.
+    # BAR's lobby art and app icon are never committed; scripts/lobby-art.sh fetches them.
     preBuildScripts:
-      - name: Lobby art
+      - name: Lobby art and icon
         basedOnDependencyAnalysis: false
         script: |
           "$SRCROOT/scripts/lobby-art.sh" --check
