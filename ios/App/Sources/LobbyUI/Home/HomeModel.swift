@@ -227,7 +227,7 @@ final class HomeModel {
                 try await self.env.service.setMyStatus(.spectator, colour: nil)
             }
             // Watch on BAR's lobby: into the running game after the download, as Chobby's
-            // watch list. Our own server keeps the room's own Rejoin.
+            // watch list. An own server keeps the room's own Rejoin.
             if b.inGame, self.env.mode == .official { self.env.watchRoom(b) } else { self.env.openRoom(b) }
         }
     }
@@ -235,7 +235,7 @@ final class HomeModel {
     enum RoomAccess: Hashable { case open, password(String) }
 
     /// Create room (lobby-design.md, Flows, Custom room): the lobby takes an empty
-    /// autohost room and makes us its boss (hostBattle); on our server it also sets the
+    /// autohost room and makes us its boss (hostBattle); on an own server it also sets the
     /// password. On BAR's official server the room keeps its title and has no password.
     func createRoom(title: String, access: RoomAccess) async {
         guard env.mode.canCreateRooms else { error = "Rooms are created by BAR's autohosts here. Join one."; return }

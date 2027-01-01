@@ -2,10 +2,16 @@ import BarLobby
 import Foundation
 
 /// Which lobby the app is on. Only changes what the screens allow (lobby-design.md,
-/// How it maps onto a backend): on both a player can claim an empty autohost room; on our
+/// How it maps onto a backend): on both a player can claim an empty autohost room; on your
 /// own server also with a password, and quick games.
 enum LobbyServerMode: String, Sendable {
     case own, official
+
+    /// Reads a stored or launch argument value. An unknown one reads as no choice, which
+    /// an app with an own lobby takes as `.own`.
+    init?(stored: String) {
+        self.init(rawValue: stored)
+    }
 
     var canCreateRooms: Bool { true }
     /// SPADS on BAR takes no room password from a client (hostSpadsRoom refuses one).
@@ -31,7 +37,7 @@ enum RoomPvE: String, Sendable, Hashable {
     }
 }
 
-/// What a room row shows beyond the counts, from BattleSummary's room fields (on our
+/// What a room row shows beyond the counts, from BattleSummary's room fields (on an own
 /// lobby the room bot's list line, docs/lobby-protocol.md, Room list).
 struct RoomExtras: Sendable, Hashable {
     var bossNames: [String] = []

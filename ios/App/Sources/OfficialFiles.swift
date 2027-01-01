@@ -4,8 +4,8 @@ import Foundation
 
 /// The exact game and map a BAR room uses, fetched from BAR's own mirrors into the
 /// engine's write dir (docs/content.md, Official rooms). Not the content dir: its syncer
-/// deletes what our server's manifest does not list. Pool files our server's content already
-/// has are hard linked, so a phone with our server's game fetches only what changed.
+/// deletes what the own server's manifest does not list. Pool files the own server content
+/// already has are hard linked, so a phone with its game fetches only what changed.
 final class OfficialFiles: @unchecked Sendable {
     static let shared = OfficialFiles()
     let content: OfficialContent = {
@@ -39,7 +39,7 @@ final class OfficialFiles: @unchecked Sendable {
     func download(map: String, game: String, progress: @escaping @Sendable (OfficialProgress) -> Void) async throws {
         AppLog.write("official content: fetching \(game) and \(map) from BAR's mirrors")
         do {
-            // A map our server's content holds is not fetched again; the game is looked up
+            // A map the own server content holds is not fetched again; the game is looked up
             // in both data dirs by ensure itself.
             let r = try await content.ensure(game: game, map: MapFiles.shared.hasKnown(mapNamed: map) ? nil : map,
                                              progress: progress)

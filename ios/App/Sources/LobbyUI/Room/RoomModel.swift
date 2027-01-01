@@ -22,7 +22,7 @@ struct RoomEnvironment {
     var hasMap: (GameMap) -> Bool = { _ in true }
     var downloadMap: (GameMap, @escaping @Sendable (Double) -> Void) async throws -> Void = { _, _ in }
     /// BAR's rooms: the room's exact game and map from BAR's mirrors in place of the
-    /// own server map download (BAR room download). nil on our server.
+    /// own server's map download (BAR room download). nil on an own server.
     var official: OfficialRoomFiles?
 }
 

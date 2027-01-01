@@ -669,7 +669,7 @@ final class SpringLobbyBarTests: XCTestCase {
         XCTAssertEqual(f.lines().count, 1)
     }
 
-    /// Bad names, no password or no email are refused before connecting; our own lobby
+    /// Bad names, no password or no email are refused before connecting; the own server's lobby
     /// has no REGISTER.
     func testRegisterChecks() async throws {
         let (f, l) = try fake()

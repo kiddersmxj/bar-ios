@@ -47,7 +47,7 @@ final class PaceTests: XCTestCase {
     }
 
     func testBarRankedRunningAndUnknownMapsFit() {
-        // Ranked, running, and a BAR map outside our server's game data: no warning, so it fits.
+        // Ranked, running, and a BAR map outside the own server's game data: no warning, so it fits.
         let s = bar(1, size: 2, teams: 2, map: "Not In Our Data", ranked: true, inGame: true)
         XCTAssertNil(barWarning(s, tier: "medium"))
         XCTAssertTrue(barFits(s, tier: "medium"))
@@ -92,7 +92,7 @@ final class PaceTests: XCTestCase {
         }
     }
 
-    func testOwnRuleUnchanged() {
+    func testOwnServerRuleUnchanged() {
         func own(players: Int, max: Int = 8, ranked: Bool = false, cap: Int? = nil, map: String = "Tiny") -> BattleSummary {
             BattleSummary(id: 1, title: "t", founderName: "f", map: map, game: "g", players: players, maxPlayers: max,
                           spectators: 0, passworded: true, locked: false, inGame: false, ranked: ranked, unitCap: cap)
@@ -107,7 +107,7 @@ final class PaceTests: XCTestCase {
         XCTAssertFalse(fits(own(players: 2, cap: 1500)))
         XCTAssertFalse(fits(own(players: 2, map: "Big")))
         XCTAssertTrue(fits(own(players: 2, map: "Big"), maps: nil))
-        // On our server counts are known, and an unset cap means BAR's default 2000.
+        // On an own server counts are known, and an unset cap means BAR's default 2000.
         XCTAssertEqual(Pace.warning(own(players: 4), pve: false, unitCap: nil, mapSize: nil, tier: "low"), "4 x 2000 units")
         XCTAssertFalse(Pace.fitsPhone(own(players: 4), pve: false, unitCap: nil, mapSize: nil, tier: "low",
                                       official: false, phoneMaps: ["Tiny"]))

@@ -4,7 +4,7 @@ import Foundation
 /// How the phone's touch controls reach a game (docs/mobile-game.md, Touch in BAR rooms).
 enum TouchPath: String {
     /// The Touch overlay: our widgets load as game widgets (Recoil astc-overlay,
-    /// `ArchiveOverlays = ASTC Touch`). Our server's game always, BAR rooms by default.
+    /// `ArchiveOverlays = ASTC Touch`). The own server game always, BAR rooms by default.
     case overlay
     /// Our widgets as user widgets in the write dir's `LuaUI/`, no Touch overlay
     /// (`ArchiveOverlays = ASTC`), BAR's user widget switch on. BAR rooms only, by

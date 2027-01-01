@@ -2,7 +2,7 @@ import XCTest
 @testable import BarLobby
 
 /// What the friends list shows and offers, per backend: BAR (none of the three
-/// abilities), our own server (room invites, knows where users are, no parties), LocalLobby (all).
+/// abilities), an own server (room invites, knows where users are, no parties), LocalLobby (all).
 final class FriendActionTests: XCTestCase {
     private struct Abilities { var knows: Bool, roomInvites: Bool, parties: Bool }
     private let bar = Abilities(knows: false, roomInvites: false, parties: false)
@@ -22,10 +22,10 @@ final class FriendActionTests: XCTestCase {
 
     func testSpringLobbyAbilitiesPerServer() {
         var o = SpringLobby.Options()
-        let ownServerLobby = SpringLobby(options: o)
-        XCTAssertTrue(ownServerLobby.knowsWhereUsersAre)
-        XCTAssertTrue(ownServerLobby.hasRoomInvites)
-        XCTAssertFalse(ownServerLobby.hasParties)
+        let ownLobby = SpringLobby(options: o)
+        XCTAssertTrue(ownLobby.knowsWhereUsersAre)
+        XCTAssertTrue(ownLobby.hasRoomInvites)
+        XCTAssertFalse(ownLobby.hasParties)
         o.server = .bar
         let barLobby = SpringLobby(options: o)
         XCTAssertFalse(barLobby.knowsWhereUsersAre)
@@ -67,12 +67,12 @@ final class FriendActionTests: XCTestCase {
         XCTAssertEqual(left.seen(knowsWhereUsersAre: false, myRoom: 9).presence, .lobby)
     }
 
-    func testOwnJoinsAndWatchesButInvitesOnlyToRooms() {
+    func testOwnServerJoinsAndWatchesButInvitesOnlyToRooms() {
         XCTAssertEqual(offer(inRoom, own), .join(7))
         XCTAssertEqual(offer(playing, own), .watch(8))
         XCTAssertEqual(offer(inRoom, own, myRoom: 7), .none)
         XCTAssertEqual(offer(offline, own), .none)
-        // Out of a room the invite would be to a party, which our own lobby has not.
+        // Out of a room the invite would be to a party, which the own server's lobby has not.
         XCTAssertEqual(offer(idle, own), .none)
         XCTAssertEqual(offer(away, own), .none)
         XCTAssertEqual(offer(idle, own, myRoom: 9), .invite)

@@ -17,7 +17,7 @@ import CryptoKit
 /// With `Options.server` set to `.bar` it speaks to BAR's own Teiserver instead, with a
 /// real BAR account (docs/lobby-client.md, BAR server mode).
 public actor SpringLobby: LobbyService {
-    /// Which lobby the line goes to. `.own` is our uberserver and bar-room; `.bar` is
+    /// Which lobby the line goes to. `.own` is an own uberserver and bar-room; `.bar` is
     /// BAR's Teiserver with its SPADS rooms.
     public enum Server: Sendable { case own, bar }
 
@@ -535,7 +535,7 @@ public actor SpringLobby: LobbyService {
         bar ? rooms.values.filter { !runsHere($0.battle) && $0.battle.id != myBattle }.count : 0
     }
 
-    /// The phone can play in this room: on our server always, on BAR only on our engine.
+    /// The phone can play in this room: on an own server always, on BAR only on our engine.
     private func runsHere(_ b: Battle) -> Bool {
         !bar || PhoneEngine.runs(b.engine, version: options.engineVersion)
     }
@@ -1034,10 +1034,10 @@ public actor SpringLobby: LobbyService {
     // MARK: Parties and invites
 
     public nonisolated var hasParties: Bool { false }
-    /// The room bot's `invite` on our server; BAR's rooms have none.
+    /// The room bot's `invite` on an own server; BAR's rooms have none.
     public nonisolated var hasRoomInvites: Bool { options.server != .bar }
     /// BAR gives our honest client name `:full` data: no other room's members or statuses
-    /// (docs/cross-play.md, Where a friend is). Our own lobby sends everything.
+    /// (docs/cross-play.md, Where a friend is). An own server's lobby sends everything.
     public nonisolated var knowsWhereUsersAre: Bool { options.server != .bar }
 
     public func createParty() async throws -> Party {

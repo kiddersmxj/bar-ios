@@ -189,7 +189,7 @@ enum Settings {
     static var lobbyServer: LobbyServerMode {
         get {
             let testLobby = !(d.string(forKey: "BarLobbyHost") ?? "").isEmpty
-            let picked = d.string(forKey: "BarLobbyServer").flatMap(LobbyServerMode.init(rawValue:))
+            let picked = d.string(forKey: "BarLobbyServer").flatMap(LobbyServerMode.init(stored:))
             guard ownLobby || (testLobby && picked == .own) else { return .official }
             return picked ?? .own
         }

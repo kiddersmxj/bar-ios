@@ -495,7 +495,7 @@ public protocol LobbyService: AnyObject, Sendable {
 
     // Friends
     func friends() async throws -> [Friend]
-    /// Everyone the server knows, online or not, bots left out. On our server that is
+    /// Everyone the server knows, online or not, bots left out. On an own server that is
     /// everyone who has ever connected; adding a friend picks from these.
     func people() async throws -> [User]
     func addFriend(name: String) async throws
@@ -503,7 +503,7 @@ public protocol LobbyService: AnyObject, Sendable {
     func removeFriend(_ id: UserID) async throws
 
     // Parties and invites
-    /// False where the server has no parties (our own lobby, BAR's): screens hide party actions.
+    /// False where the server has no parties (an own server's lobby, BAR's): screens hide party actions.
     var hasParties: Bool { get }
     /// False where the server has no room invites (BAR's): screens hide Invite in a room.
     var hasRoomInvites: Bool { get }

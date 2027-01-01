@@ -87,7 +87,7 @@ final class MapFiles: @unchecked Sendable {
     }
 
     /// Only a map the lobby data names and the content dir holds; BAR's rooms use maps
-    /// our server has never heard of.
+    /// the own server has never heard of.
     func hasKnown(mapNamed name: String) -> Bool {
         lock.lock()
         let archive = archives[name]

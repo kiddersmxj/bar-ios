@@ -85,7 +85,7 @@ final class FakeLobby: @unchecked Sendable {
             name = String(rest.split(separator: " ")[0])
             send(c, "ACCEPTED \(name)", "MOTD Welcome", "ADDUSER barhost ?? 1 bar-room 0.1", "ADDUSER \(name) ?? 2 BAR-iOS 1.0",
                  "ADDUSER pcfriend ?? 3 Chobby",
-                 "BATTLEOPENED 1 0 0 barhost game.example.invalid 8452 16 0 0 12345 spring\t2026.09.03\t\(map)\tBAR on our server\tBAR Mobile 0.18",
+                 "BATTLEOPENED 1 0 0 barhost game.example.invalid 8452 16 0 0 12345 spring\t2026.09.03\t\(map)\tBAR on an own server\tBAR Mobile 0.18",
                  "UPDATEBATTLEINFO 1 0 0 12345 \(map)", "JOINEDBATTLE 1 pcfriend", "CLIENTSTATUS barhost 64",
                  "ADDUSER barhost2 ?? 4 bar-room 0.1",
                  "BATTLEOPENED 2 0 0 barhost2 game.example.invalid 8452 16 0 0 12345 spring\t2026.09.03\t\(map)\tRoom two\tBAR Mobile 0.18",
@@ -181,7 +181,7 @@ final class FakeLobby: @unchecked Sendable {
         case "invite":
             send(c, "SAIDPRIVATE \(founder) Invited \(words[1]): a push to 1 phone")
             // As if someone else invited us back.
-            send(c, "SAIDPRIVATE \(founder) pcfriend invites you to room 1: BAR on our server")
+            send(c, "SAIDPRIVATE \(founder) pcfriend invites you to room 1: BAR on an own server")
         default:
             send(c, "SAIDPRIVATE \(founder) Unknown command")
         }

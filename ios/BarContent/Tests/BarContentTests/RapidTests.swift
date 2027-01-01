@@ -200,10 +200,10 @@ final class OfficialContentTests: XCTestCase {
     }
 
     var data: URL { dir.appendingPathComponent("write", isDirectory: true) }
-    var own: URL { dir.appendingPathComponent("content", isDirectory: true) }
+    var ownContent: URL { dir.appendingPathComponent("content", isDirectory: true) }
 
     func make(free: Int64? = nil) -> OfficialContent {
-        var c = OfficialConfiguration(dataDirectory: data, otherDataDirectories: [own])
+        var c = OfficialConfiguration(dataDirectory: data, otherDataDirectories: [ownContent])
         c.rapidRepo = URL(string: "https://bar.test/byar")!
         c.mapSearch = URL(string: "https://bar.test/find")!
         c.concurrency = 2
@@ -225,7 +225,7 @@ final class OfficialContentTests: XCTestCase {
     func testPlanThenFetchSharingPools() async throws {
         let a = files["units/a.lua"]!, b = files["units/b.lua"]!
         try put(data, Rapid.poolPath(md5(a)), gzipped(a))
-        try put(own, Rapid.poolPath(md5(b)), gzipped(b))
+        try put(ownContent, Rapid.poolPath(md5(b)), gzipped(b))
         let c = make()
         let plan = try await c.plan(game: game)
         XCTAssertEqual(plan.entries, 5)
@@ -264,11 +264,11 @@ final class OfficialContentTests: XCTestCase {
         XCTAssertTrue(MirrorServer.with { $0.requests.isEmpty })
     }
 
-    func testOwnPackageCountsAsPresent() throws {
-        try put(own, "rapid/repos-cdn.beyondallreason.dev/byar/versions.gz",
+    func testOwnContentPackageCountsAsPresent() throws {
+        try put(ownContent, "rapid/repos-cdn.beyondallreason.dev/byar/versions.gz",
                 gzipped(Data("byar:test,\(pkg),,\(game)\n".utf8)))
         XCTAssertFalse(make().has(game: game))
-        try put(own, "packages/\(pkg).sdp", Data([1]))
+        try put(ownContent, "packages/\(pkg).sdp", Data([1]))
         XCTAssertTrue(make().has(game: game))
         XCTAssertFalse(make().has(game: "Beyond All Reason test-2-def"))
     }

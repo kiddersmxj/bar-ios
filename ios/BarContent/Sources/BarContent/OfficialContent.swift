@@ -13,10 +13,10 @@ public struct OfficialConfiguration: @unchecked Sendable {
     /// for a fake mirror on loopback.
     public var mirrorSchemes: Set<String> = ["https"]
     /// A data dir the engine reads, where `packages/`, `pool/` and `maps/` are written:
-    /// the engine's write dir on the phone. Not our server's content dir, whose syncer
+    /// the engine's write dir on the phone. Not the own server content dir, whose syncer
     /// deletes what its manifest does not list.
     public var dataDirectory: URL
-    /// The engine's other data dirs (our server's content dir). A game package there counts
+    /// The engine's other data dirs (the own server content dir). A game package there counts
     /// as present, and their pool files are hard linked rather than fetched.
     public var otherDataDirectories: [URL] = []
     /// Index, partial downloads. Defaults to `<dataDirectory>/.bar-official`.
@@ -182,7 +182,7 @@ public final class OfficialContent: @unchecked Sendable {
     // MARK: Present
 
     /// Whether the game's package is in a data dir: one this downloader finished (its
-    /// `.sdp` is written only once every pool file is in), or one our server's content dir
+    /// `.sdp` is written only once every pool file is in), or one the own server content dir
     /// holds by the name in its `versions.gz`.
     public func has(game name: String) -> Bool {
         let fm = FileManager.default
@@ -196,8 +196,8 @@ public final class OfficialContent: @unchecked Sendable {
         }
     }
 
-    /// Whether a map this downloader fetched is still there. Maps in our server's content dir
-    /// are known by their name only to our own lobby data, so the caller asks that too.
+    /// Whether a map this downloader fetched is still there. Maps in the own server content dir
+    /// are known by their name only to the own server's lobby data, so the caller asks that too.
     public func has(map name: String) -> Bool {
         lock.lock()
         let file = index.maps[name]
@@ -347,7 +347,7 @@ public final class OfficialContent: @unchecked Sendable {
     }
 
     /// A pool file from another data dir: a hard link, else a copy, checked by name only
-    /// (our server's syncer verified it). False when neither worked.
+    /// (the own server's syncer verified it). False when neither worked.
     private func place(from: URL, md5: String) -> Bool {
         let to = data.appendingPathComponent(Rapid.poolPath(md5))
         try? FileManager.default.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)

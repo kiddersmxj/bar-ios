@@ -7,7 +7,7 @@ import Foundation
 /// high 8 at 2000, no map above 16x16. Units are judged as a total (players in the room,
 /// bots included, at least 2, times the per-player cap), so a 1v1 at BAR's default 2000 is
 /// fine on a Medium phone. BAR's official lobby does not send other rooms' unit caps, so
-/// there the rooms list judges units only when the cap is known; on our server an unset cap
+/// there the rooms list judges units only when the cap is known; on an own server an unset cap
 /// means BAR's default.
 public enum Pace {
     /// BAR's default maxunits when the room has not set it.
@@ -55,7 +55,7 @@ public enum Pace {
     /// The "Fits a phone" filter: exactly the rooms with no warning that the phone can go
     /// into. On BAR's lobby (`official`) that also means not locked and not passworded
     /// (the phone has no password for a stranger's room); ranked and maps outside the
-    /// own server's game data are fine, since BAR's maps download from its mirrors. On our server
+    /// own server's game data are fine, since BAR's maps download from its mirrors. On an own server
     /// also unranked, at most 4 v 4, unit cap 1000 or less and a map in `phoneMaps` (the
     /// BAR Mobile maps; nil when the game data is not loaded, which lets every map through).
     public static func fitsPhone(_ s: BattleSummary, pve: Bool, unitCap: Int?, mapSize: (x: Int, z: Int)?,

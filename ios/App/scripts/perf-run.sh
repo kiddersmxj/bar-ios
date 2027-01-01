@@ -40,7 +40,7 @@ DEMO=${DEMO:-redcomet-mobile-barb-mobile012.sdfz}
 [ -e "$OUT" ] && { echo "$OUT exists; pick another NAME" >&2; exit 2; }
 mkdir -p "$OUT"
 for f in perf_bench.lua $DEMO; do
-  [ -f "$ASSETS/$f" ] || { echo "missing $ASSETS/$f (run make perf from ios/App on the laptop)" >&2; exit 2; }
+  [ -f "$ASSETS/$f" ] || { echo "missing $ASSETS/$f (run make perf from ios/App in your checkout)" >&2; exit 2; }
 done
 
 # Scene. Demo frames: the 0.12 reference game (Red Comet Remake 1.8 Mobile) ends at
