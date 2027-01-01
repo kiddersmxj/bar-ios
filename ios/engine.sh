@@ -1,14 +1,14 @@
 #!/bin/bash
 # Configure and build the engine for iOS.
 #   PLAT=sim|dev [GFX=1 [NO_SOUND=1]] engine.sh configure|build|all
-# spring-headless from ~/build/bar/ios/recoil: build tree build-$PLAT, install engine-$PLAT
+# spring-headless from $BAR_BUILD_ROOT/ios/recoil: build tree build-$PLAT, install engine-$PLAT
 # (with ETAG=-name: recoil-name, build-name-$PLAT, engine-name-$PLAT).
-# GFX=1, the graphical engine from ~/build/bar/ios/recoil-gfx: build-gfx-$PLAT, engine-gfx-$PLAT.
+# GFX=1, the graphical engine from $BAR_BUILD_ROOT/ios/recoil-gfx: build-gfx-$PLAT, engine-gfx-$PLAT.
 # ETAG=-name uses a tree of one's own: recoil-gfx-name, build-gfx-name-$PLAT, engine-gfx-name-$PLAT
-# (prepare-source.sh with DST=~/build/bar/ios/recoil-gfx-name makes the source).
+# (prepare-source.sh with DST=$BAR_BUILD_ROOT/ios/recoil-gfx-name makes the source).
 # AI=1 also builds the C AI interface and BARb (the tree needs AI=1 prepare-source.sh)
 # and puts them into the install's AI/ dir, for offline skirmish (docs/offline.md).
-# Compiles in Mac build leases of at most 13 minutes each.
+# Configure and compile each run as one step under BAR_WRAP (env.sh).
 set -u
 . "$(dirname "$0")/env.sh"
 if [ "${GFX:-0}" = 1 ]; then
@@ -36,7 +36,7 @@ configure() {
   # Same float settings as the macOS ARM64 build that passes sync.md: the engine's
   # own CMake adds -ffp-contract=off for arm64. -O2 as RelWithDebInfo, minus -g to
   # keep the tree small (debug info does not change code).
-  lease cmake -S "$SRCT" -B "$B" "${IOS_CMAKE[@]}" \
+  wrap ios-build cmake -S "$SRCT" -B "$B" "${IOS_CMAKE[@]}" \
     -DCMAKE_BUILD_TYPE=RELWITHDEBINFO \
     -DCMAKE_C_FLAGS_RELWITHDEBINFO="-O2 -DNDEBUG" -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="-O2 -DNDEBUG" \
     -DCMAKE_INSTALL_PREFIX="$INST" -DINSTALL_PORTABLE=ON -DMACOSX_BUNDLE=OFF \
@@ -47,15 +47,11 @@ configure() {
   echo "[engine] configured"
 }
 build() {
-  while :; do
-    lease ~/build/bar/scripts/tlimit 780 ninja -k 0 -C "$B" $TARGET > "$B/build.log" 2>&1
-    rc=$?
-    [ $rc -eq 124 ] && { echo "[engine] batch hit the limit, next batch $(grep -c '^\[' "$B/build.log") lines"; continue; }
-    [ $rc -eq 75 ] && { echo "[engine] cancelled, retry in 10 min"; sleep 600; continue; }
-    echo "[engine] exit $rc"; [ $rc -eq 0 ] || grep -B2 -A12 "error:\|FAILED" "$B/build.log" | head -150
-    [ $rc -eq 0 ] && [ "${AI:-0}" = 1 ] && install_ai
-    return $rc
-  done
+  wrap ios-build ninja -k 0 -C "$B" $TARGET > "$B/build.log" 2>&1
+  rc=$?
+  echo "[engine] exit $rc"; [ $rc -eq 0 ] || grep -B2 -A12 "error:\|FAILED" "$B/build.log" | head -150
+  [ $rc -eq 0 ] && [ "${AI:-0}" = 1 ] && { install_ai || rc=1; }
+  return $rc
 }
 # The AI interface and BARb. Their data (AIInfo.lua, configs, scripts) go where the engine
 # looks for them, the install's AI/<kind>/<name>/<version>/. The code goes into two
@@ -86,7 +82,7 @@ ai_framework() {
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>$name</string>
-<key>CFBundleIdentifier</key><string>com.example.bar.ai.$(echo "$name" | tr 'A-Z' 'a-z')</string>
+<key>CFBundleIdentifier</key><string>$BAR_BUNDLE_ID.ai.$(echo "$name" | tr 'A-Z' 'a-z')</string>
 <key>CFBundleName</key><string>$name</string>
 <key>CFBundlePackageType</key><string>FMWK</string>
 <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
