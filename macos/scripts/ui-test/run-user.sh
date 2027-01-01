@@ -56,7 +56,9 @@ cp "$HERE"/widgets/*.lua "$DIR/LuaUI/Widgets/"
 rm -f "$DIR/LuaUI/Widgets/perf_bench.lua"
 cp "$HERE"/include/*.lua "$DIR/LuaUI/Include/"
 cp "$HERE/tests/$TEST.lua" "$DIR/LuaUI/Widgets/"
-sed "s/@GAME@/$GAME/" "$HERE/$SCRIPT" > "$DIR/script.txt"
+# draft.txt and draft-solo.txt also take MAP and DRAFT, as in run-one.sh
+sed -e "s/@GAME@/$GAME/" -e "s/@MAP@/${MAP:-Red Comet Remake 1.8}/" -e "s/@DRAFT@/${DRAFT:-random}/" \
+	"$HERE/$SCRIPT" > "$DIR/script.txt"
 
 {
 	cat "$HERE/phone.cfg"
@@ -83,7 +85,7 @@ cd "$DIR" && BAR_TOUCH_INJECT=1 wrap render-test "$B/scripts/tlimit" "$SECS" \
 CODE=$?
 TOOK=$(( $(date +%s) - START ))
 
-TAGS='\[(buildtest|touchtest|orderstest|hudtest|menutest|pretest|pgtest|groupstest|rangetest|paritytest|pathtest|qgovtest)\]'
+TAGS='\[(buildtest|touchtest|orderstest|hudtest|menutest|pretest|pgtest|groupstest|rangetest|paritytest|pathtest|qgovtest|drafttest)\]'
 grep -a -E "$TAGS" "$DIR/infolog.txt" 2>/dev/null | sed -E 's/^\[t=[^]]*\]//'
 # BAR's handler on a user widget it refused or that failed to load
 grep -a -E 'barwidgets\.lua|Blocked loading|Failed to load|Ignoring user copy|can only use their own|outside the (read|write) paths|not allowed|refus' \

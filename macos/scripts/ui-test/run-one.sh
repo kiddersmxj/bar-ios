@@ -54,8 +54,16 @@ rm -rf "$DIR"
 mkdir -p "$DIR/games" "$DIR/LuaUI/Widgets"
 cp "$GAMEFILE" "$DIR/games/"
 for d in maps packages pool rapid; do ln -s "$B/data/$d" "$DIR/$d"; done
+# the engine's archive cache kept across runs, as in run-user.sh: BAR is hashed once, not
+# at every fresh write dir (minutes on the external volume)
+mkdir -p "$B-uitest/cache"
+ln -s "$B-uitest/cache" "$DIR/cache"
 cp "$HERE/tests/$TEST.lua" "$DIR/LuaUI/Widgets/"
-sed "s/@GAME@/$GAME/" "$HERE/$SCRIPT" > "$DIR/script.txt"
+# draft.txt and draft-solo.txt also take MAP (default Red Comet Remake 1.8) and DRAFT
+# (BAR's draft_mode: random, the default, skill, captain, fair, or disabled for plain
+# start boxes) from the environment
+sed -e "s/@GAME@/$GAME/" -e "s/@MAP@/${MAP:-Red Comet Remake 1.8}/" -e "s/@DRAFT@/${DRAFT:-random}/" \
+	"$HERE/$SCRIPT" > "$DIR/script.txt"
 
 # The phone profile, then the Mac's window in place of full screen. Later lines win.
 {
@@ -80,7 +88,7 @@ CODE=$?
 TOOK=$(( $(date +%s) - START ))
 
 # The test's own lines, then the counts
-TAGS='\[(buildtest|touchtest|orderstest|hudtest|menutest|pretest|pgtest|groupstest|rangetest|paritytest)\]'
+TAGS='\[(buildtest|touchtest|orderstest|hudtest|menutest|pretest|pgtest|groupstest|rangetest|paritytest|drafttest)\]'
 grep -a -E "$TAGS" "$DIR/infolog.txt" 2>/dev/null | sed -E 's/^\[t=[^]]*\]//'
 PASS=$(grep -a -c -E "$TAGS PASS" "$DIR/infolog.txt" 2>/dev/null)
 FAIL=$(grep -a -c -E "$TAGS FAIL" "$DIR/infolog.txt" 2>/dev/null)
