@@ -25,6 +25,7 @@ IOS=$BAR_BUILD_ROOT/ios
 SRC=${APP_SRC:+$APP_SRC/ios/App}
 SRC=${SRC:-$(dirname "$HERE")}
 OUT=${APP_OUT:-$IOS/app-build}
+case $OUT in /*) ;; *) OUT=$PWD/$OUT ;; esac   # a relative APP_OUT is from here, not $SRC
 ENGINE=${ENGINE:-gfx}
 case $PLAT in
   sim) SDK=iphonesimulator DEST='generic/platform=iOS Simulator' SIM_ONLY=1
