@@ -8,11 +8,30 @@ let package = Package(
         .library(name: "BarContent", targets: ["BarContent"]),
         .executable(name: "bar-content-sync", targets: ["bar-content-sync"]),
         .executable(name: "bar-official-fetch", targets: ["bar-official-fetch"]),
+        .executable(name: "bar-astc", targets: ["bar-astc"]),
     ],
     targets: [
-        .target(name: "BarContent"),
+        // ddsastc (content/astc, linked in) with astcenc, bcdec and the LZMA SDK's 7z
+        // decoder, vendored under Sources/CAstc/vendor with their licences. astcenc picks
+        // its SIMD path from the target (NEON on arm64).
+        .target(
+            name: "CAstc",
+            exclude: ["vendor/astcenc/LICENSE.txt", "vendor/bcdec/LICENSE"],
+            cSettings: [.headerSearchPath("vendor/lzma")],
+            cxxSettings: [
+                .headerSearchPath("vendor/astcenc"),
+                .headerSearchPath("vendor/bcdec"),
+                .define("DDSASTC_NO_MAIN"),
+                // astcenc's invariance build, as its CMake sets it, so the phone's
+                // blocks match the ones made on an x86 server.
+                .unsafeFlags(["-ffp-contract=off", "-O3"]),
+            ]
+        ),
+        .target(name: "BarContent", dependencies: ["CAstc"]),
         .executableTarget(name: "bar-content-sync", dependencies: ["BarContent"]),
         .executableTarget(name: "bar-official-fetch", dependencies: ["BarContent"]),
+        .executableTarget(name: "bar-astc", dependencies: ["BarContent"]),
         .testTarget(name: "BarContentTests", dependencies: ["BarContent"]),
-    ]
+    ],
+    cxxLanguageStandard: .cxx17
 )

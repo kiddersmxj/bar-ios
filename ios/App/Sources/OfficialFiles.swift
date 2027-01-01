@@ -46,6 +46,8 @@ final class OfficialFiles: @unchecked Sendable {
             AppLog.write(String(format: "official content: done in %.0f s, game %@ (%d present, %d linked, %d fetched, %lld bytes), map %@ (%lld bytes)",
                                 r.seconds, r.gameHash ?? "already there", r.poolPresent, r.poolLinked, r.poolFetched,
                                 r.poolBytes, r.mapFile ?? "already there", r.mapBytes))
+            // The new game's or map's textures, converted for a phone without BC.
+            Task { @MainActor in PhoneTextures.shared.kick() }
         } catch {
             AppLog.write("official content: \(game) / \(map) failed: \(error)")
             throw error

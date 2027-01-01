@@ -28,7 +28,8 @@ push:
 ifneq ($(MAC),)
 	ssh $(MAC) 'mkdir -p $(REMOTE)/ios $(REMOTE)/config'
 	rsync -a --delete --exclude Bar.xcodeproj --exclude 'Config/*.generated.xcconfig' --exclude signing.env ./ $(MAC):$(REMOTE)/ios/App/
-	rsync -a --delete --exclude .build $(ROOT)/ios/BarContent/ $(MAC):$(REMOTE)/ios/BarContent/
+	@# --copy-unsafe-links: CAstc links ddsastc.cpp from content/astc.
+	rsync -a --delete --copy-unsafe-links --exclude .build $(ROOT)/ios/BarContent/ $(MAC):$(REMOTE)/ios/BarContent/
 	rsync -a --delete $(ROOT)/config/phone/ $(MAC):$(REMOTE)/config/phone/
 	@# The settings go with the copy; with no local.conf here, none there either.
 	if [ -f $(ROOT)/local.conf ]; then rsync -a $(ROOT)/local.conf $(MAC):$(REMOTE)/local.conf; else ssh $(MAC) 'rm -f $(REMOTE)/local.conf'; fi
