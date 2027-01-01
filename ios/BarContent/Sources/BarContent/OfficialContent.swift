@@ -205,6 +205,16 @@ public final class OfficialContent: @unchecked Sendable {
         return FileManager.default.fileExists(atPath: data.appendingPathComponent("maps/\(file)").path)
     }
 
+    /// The archive of a map this downloader fetched, when it is still there.
+    public func mapFile(named name: String) -> URL? {
+        lock.lock()
+        let file = index.maps[name]
+        lock.unlock()
+        guard let file else { return nil }
+        let url = data.appendingPathComponent("maps/\(file)")
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
     private func otherVersionHash(_ name: String) -> String? {
         lock.lock()
         if let v = otherVersions { lock.unlock(); return v[name] }

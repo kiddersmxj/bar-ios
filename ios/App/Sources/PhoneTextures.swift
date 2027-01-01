@@ -33,6 +33,8 @@ final class PhoneTextures {
     @ObservationIgnored private var started = false
     @ObservationIgnored private var paused = false
     @ObservationIgnored private var background: UIBackgroundTaskIdentifier = .invalid
+    /// Jobs that failed this launch, by description: a game no longer waits for them.
+    @ObservationIgnored private var failed: Set<String> = []
 
     private init() {
         let d = UserDefaults.standard
@@ -92,6 +94,8 @@ final class PhoneTextures {
                 } catch {
                     _ = sampler.finish()
                     AppLog.write("textures: \(job.description) failed: \(error)")
+                    let what = job.description
+                    await MainActor.run { _ = PhoneTextures.shared.failed.insert(what) }
                 }
             }
             await MainActor.run {
@@ -101,6 +105,59 @@ final class PhoneTextures {
                 s.endBackgroundTask()
             }
         }
+    }
+
+    // MARK: Before a game
+
+    /// Whether a game on this map would start on converted textures: BAR's and the map's
+    /// are done, or this phone needs none. A job that failed counts as done, so a bad
+    /// texture never holds a game for good. Reads package lists off the main thread.
+    func ready(map: String) async -> Bool {
+        await waitingJobs(map: map).isEmpty
+    }
+
+    /// Converts what a game on this map needs (the map's textures and BAR's), then
+    /// returns. Returns at once when nothing is left. The lobby shows the progress
+    /// panel meanwhile (TexturePanel). Cancelling the calling task stops the wait, not
+    /// the conversion.
+    func prepare(map: String) async {
+        guard needed else { return }
+        if !started { start() }
+        var logged = false
+        while !Task.isCancelled {
+            // A job is running: look again when it is done, not while it works.
+            if worker != nil {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                continue
+            }
+            let left = await waitingJobs(map: map)
+            if left.isEmpty { break }
+            if !logged {
+                logged = true
+                AppLog.write("textures: the game on \(map) waits for \(left.map(\.description).joined(separator: ", "))")
+            }
+            kick()
+            try? await Task.sleep(nanoseconds: 500_000_000)
+        }
+        if logged { AppLog.write("textures: \(map) ready, the game can start") }
+    }
+
+    /// The jobs a game on `map` waits for, less the ones that failed this launch.
+    private func waitingJobs(map: String) async -> [AstcJob] {
+        guard needed else { return [] }
+        let astc = astc, failed = failed
+        return await Task.detached(priority: .userInitiated) {
+            astc.pendingJobs(forMap: Self.archive(map: map, astc: astc)).filter { !failed.contains($0.description) }
+        }.value
+    }
+
+    /// A map's archive by its name: from BAR's mirrors, the content server, or by file
+    /// name (BAR's archives are the lowercased name with underscores).
+    private nonisolated static func archive(map: String, astc: AstcOverlays) -> URL? {
+        if let u = OfficialFiles.shared.content.mapFile(named: map) { return u }
+        if let u = MapFiles.shared.url(mapNamed: map) { return u }
+        let stem = map.lowercased().replacingOccurrences(of: " ", with: "_")
+        return astc.mapArchives().first { $0.deletingPathExtension().lastPathComponent.lowercased() == stem }
     }
 
     /// For callers outside the main actor (the game session).

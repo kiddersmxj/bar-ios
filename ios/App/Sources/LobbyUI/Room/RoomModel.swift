@@ -24,6 +24,17 @@ struct RoomEnvironment {
     /// BAR's rooms: the room's exact game and map from BAR's mirrors in place of the
     /// own server's map download (BAR room download). nil on an own server.
     var official: OfficialRoomFiles?
+    /// A phone without BC: the room's map and BAR converted to ASTC before Ready
+    /// (PhoneTextures). nil when the phone samples BC.
+    var textures: RoomTextures?
+}
+
+/// What the room needs of PhoneTextures, so the harness can fake it.
+struct RoomTextures {
+    /// Whether a game on this map would start on converted textures.
+    var ready: (_ map: String) async -> Bool
+    /// Converts what a game on this map needs, then returns.
+    var prepare: (_ map: String) async -> Void
 }
 
 /// What the room needs of OfficialFiles, so the harness can fake it.
@@ -42,6 +53,10 @@ enum ContentState: Equatable {
     case downloading(OfficialProgress)
     case failed(String)
 }
+
+/// The room's textures on a phone without BC: converted, being checked, or converting.
+/// Ready waits for them; watching does not.
+enum TextureState: Equatable { case ready, checking, preparing }
 
 /// The room's map on this phone: there, coming down (0 to 1), or the download failed.
 enum MapState: Equatable { case ready, downloading(Double), failed(String) }
@@ -78,6 +93,9 @@ final class RoomModel {
     /// A BAR room's game and map; Ready waits for them too.
     private(set) var content: ContentState = .ready
     private var contentTask: (id: UUID, key: String, task: Task<Void, Never>)?
+    /// The room's map and BAR converted for this phone; Ready waits for them too.
+    private(set) var textures: TextureState = .ready
+    private var textureTask: (map: String, task: Task<Void, Never>)?
     /// The player tapped Download in this room: a new map or game comes down by itself.
     private var wantsContent = false
     /// Watch was asked for (BAR's rooms list): the running game starts on the phone once
@@ -92,6 +110,7 @@ final class RoomModel {
     init(env: RoomEnvironment, battle: Battle) {
         self.env = env
         self.battle = battle
+        textures = env.textures == nil ? .ready : .checking
     }
 
     // MARK: Feed
@@ -111,6 +130,7 @@ final class RoomModel {
             gameData = await env.gameData()
             checkMap()
             checked = true
+            checkTextures()
             tryWatch()
             if let h = try? await env.service.history(.battle(battle.id)) { chat = h }
             founderName = (try? await env.service.battles())?.first { $0.id == battle.id }?.founderName
@@ -121,6 +141,7 @@ final class RoomModel {
         listening?.cancel(); listening = nil
         mapTask?.task.cancel(); mapTask = nil
         contentTask?.task.cancel(); contentTask = nil
+        textureTask?.task.cancel(); textureTask = nil
     }
 
     /// Fetches the room's map when the phone lacks it, as Chobby downloads before Ready,
@@ -146,6 +167,7 @@ final class RoomModel {
                 }
                 guard !Task.isCancelled else { return }
                 self.mapState = .ready
+                self.checkTextures()
                 if let s = self.mine?.status { try? await self.env.service.setMyStatus(s, colour: nil) }
             } catch {
                 guard !Task.isCancelled else { return }
@@ -169,7 +191,7 @@ final class RoomModel {
             contentTask = nil
         }
         let miss = o.missing(battle.map, battle.game)
-        if !miss.game && !miss.map { content = .ready; tryWatch(); return }
+        if !miss.game && !miss.map { content = .ready; checkTextures(); tryWatch(); return }
         content = .missing(game: miss.game, map: miss.map)
         if wantsContent { downloadContent() }
     }
@@ -240,6 +262,7 @@ final class RoomModel {
                 guard !Task.isCancelled, let self else { return }
                 self.contentTask = nil
                 self.content = .ready
+                self.checkTextures()
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
                 await self.env.service.refreshSync()
                 self.tryWatch()
@@ -250,6 +273,35 @@ final class RoomModel {
             }
         }
         contentTask = (id, game + "\n" + map, task)
+    }
+
+    /// A phone without BC: once the room's game and map are here, converts their textures
+    /// before Ready can be set (docs/graphics.md, Textures converted on the phone). The
+    /// progress is the lobby's texture panel; the Ready button says why it waits.
+    func checkTextures() {
+        guard let t = env.textures, checked, content == .ready, mapState == .ready else { return }
+        let map = battle.map
+        if let old = textureTask {
+            if old.map == map { return }
+            old.task.cancel()
+        }
+        textures = .checking
+        let task = Task { [weak self] in
+            if await t.ready(map) {
+                guard !Task.isCancelled, let self else { return }
+                self.textures = .ready
+                self.textureTask = nil
+                return
+            }
+            guard !Task.isCancelled, let self else { return }
+            self.textures = .preparing
+            if self.amReady { await self.setReady(false) }
+            await t.prepare(map)
+            guard !Task.isCancelled else { return }
+            self.textures = .ready
+            self.textureTask = nil
+        }
+        textureTask = (map, task)
     }
 
     /// Which panel the download shows, for its animation (not every progress step).
@@ -277,8 +329,14 @@ final class RoomModel {
         case .battle(let b) where b.id == battle.id:
             let newMap = b.map != battle.map, newGame = b.game != battle.game
             battle = b
+            // A new map waits for its textures again; the old one's wait ends.
+            if newMap || newGame {
+                textureTask?.task.cancel(); textureTask = nil
+                textures = env.textures == nil ? .ready : .checking
+            }
             if newMap || newGame { checkContent() }
             if newMap { checkMap() }
+            if newMap || newGame { checkTextures() }
             // The game ended before the phone could watch it.
             if !b.inGame { watchPending = false }
             // The boss turned touch off while we were ready: not ready any more.
@@ -410,7 +468,7 @@ final class RoomModel {
             await run { throw LobbyError.refused(why.reason) }
             return
         }
-        guard (mapState == .ready && content == .ready) || s.ready else { return }
+        guard (mapState == .ready && content == .ready && textures == .ready) || s.ready else { return }
         UIImpactFeedbackGenerator(style: s.ready ? .light : .heavy).impactOccurred()
         await setReady(!s.ready)
     }
@@ -448,6 +506,7 @@ final class RoomModel {
     func start(force: Bool = false) async {
         await run {
             if var s = self.mine?.status, s.isPlayer, !s.ready {
+                if self.textures != .ready { throw LobbyError.refused("Preparing textures: Ready once they are done") }
                 s.ready = true
                 try await self.env.service.setMyStatus(s, colour: nil)
             }
@@ -460,6 +519,7 @@ final class RoomModel {
     func callStartVote(force: Bool = false) async {
         await run {
             if var s = self.mine?.status, s.isPlayer, !s.ready {
+                if self.textures != .ready { throw LobbyError.refused("Preparing textures: Ready once they are done") }
                 s.ready = true
                 try await self.env.service.setMyStatus(s, colour: nil)
             }

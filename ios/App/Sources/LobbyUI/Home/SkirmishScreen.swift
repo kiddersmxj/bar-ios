@@ -55,6 +55,11 @@ final class SkirmishModel {
     /// Fetching the game or the map from BAR's mirrors before a start, 0 to 1.
     private(set) var downloading: Double?
     private(set) var downloadError: String?
+    /// Converting the game's and map's textures before the start, on a phone without BC
+    /// (PhoneTextures): a game never starts on DXT textures it could have had as ASTC.
+    private(set) var preparing = false
+    /// The map whose textures were checked last; Start runs once they are.
+    @ObservationIgnored private var preparedMap: String?
     /// Set by the app to start the engine.
     @ObservationIgnored var play: ((Skirmish) -> Void)?
 
@@ -97,6 +102,10 @@ final class SkirmishModel {
     var blocker: String? {
         if !loaded { return "Loading" }
         if let d = downloading { return "Downloading from BAR's mirrors, \(Int(d * 100))%" }
+        if preparing {
+            let p = PhoneTextures.shared.progress
+            return "Preparing textures" + (p.map { ", \(Int($0.fraction * 100))%" } ?? "")
+        }
         if let e = downloadError { return e }
         if OfflinePlay.game == nil && !OfflinePlay.fromMirrors { return "No game on the phone yet: start once online" }
         if maps.isEmpty { return gameData == nil ? "No map list yet: start once online" : "No maps on the phone" }
@@ -104,7 +113,7 @@ final class SkirmishModel {
     }
 
     func start() {
-        guard downloading == nil, loaded else { return }
+        guard downloading == nil, !preparing, loaded else { return }
         downloadError = nil
         if needsDownload {
             // The game and map from BAR's mirrors, then the start.
@@ -125,6 +134,20 @@ final class SkirmishModel {
             return
         }
         guard blocker == nil, let game = OfflinePlay.game else { return }
+        if PhoneTextures.shared.needed && preparedMap != map {
+            // The textures first, then the start (docs/graphics.md, Textures converted on
+            // the phone). Quick when they are done already.
+            preparing = true
+            let m = map
+            Task {
+                await PhoneTextures.shared.prepare(map: m)
+                preparing = false
+                preparedMap = m
+                start()
+            }
+            return
+        }
+        preparedMap = nil
         var s = Skirmish(game: game)
         s.map = map
         s.boxes = StartBoxes.forTeams(2, map: selected)
@@ -248,7 +271,7 @@ struct SkirmishScreen: View {
             }
             BarButton("\(model.needsDownload ? "Download and start" : "Start") \(model.selected?.titleParts.0 ?? "skirmish")",
                       kind: .link, size: 15, face: .heading, height: Bar.primaryTouch) { model.start() }
-                .disabled(model.downloading != nil || (model.blocker != nil && model.downloadError == nil))
+                .disabled(model.downloading != nil || model.preparing || (model.blocker != nil && model.downloadError == nil))
         }
         .padding(.vertical, 6)
     }
