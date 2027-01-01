@@ -73,7 +73,7 @@ public enum Pace {
 
 /// Watching a running game: the engine simulates every frame from the game's start before
 /// it shows the present, drawing little meanwhile, while the game goes on. Estimates for the
-/// iPhone 12 from public BAR replays at full speed on mac-host through the phone's drawing
+/// iPhone 12 from public BAR replays at full speed on a Mac through the phone's drawing
 /// path, scaled by the phone's own measured sim speed (docs/lobby-client.md, Watching a
 /// running game). Team games slow down most as armies grow; late PvE games may never be
 /// caught.

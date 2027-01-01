@@ -16,7 +16,7 @@ enum LobbyServerMode: String, Sendable {
     /// The rooms list starts on "fits a phone" where most rooms would not.
     var defaultFitsPhone: Bool { self == .official }
     /// As the server choice and the rooms header name it.
-    var serverName: String { self == .official ? "BAR official lobby" : "our server" }
+    var serverName: String { self == .official ? "BAR official lobby" : "Own server" }
 }
 
 /// PvE game mode of a room, from the Lua AI in it.

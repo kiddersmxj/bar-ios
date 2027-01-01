@@ -22,7 +22,7 @@ final class LineConnection: @unchecked Sendable {
         (lines, continuation) = AsyncStream.makeStream(of: String.self)
     }
 
-    /// Connects; throws when the lobby cannot be reached (no tailnet, host down).
+    /// Connects; throws when the lobby cannot be reached (no network, host down).
     func start(timeout: Double = 15) async throws {
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
             queue.async {

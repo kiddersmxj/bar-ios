@@ -40,7 +40,7 @@ public struct User: Codable, Sendable, Hashable, Identifiable {
     public var online: Bool
     /// When the current away or in-game state began; for an offline user, last seen.
     public var since: Date?
-    /// Who the server says this is: the Tailscale login on our server ("rowan@github").
+    /// Who the server says this is: the login on an own lobby ("rowan@github").
     public var login: String?
     /// The device the user connected from ("iphone-12"), or nil.
     public var device: String?
@@ -496,7 +496,7 @@ public protocol LobbyService: AnyObject, Sendable {
     // Friends
     func friends() async throws -> [Friend]
     /// Everyone the server knows, online or not, bots left out. On our server that is
-    /// everyone who has connected through the tailnet; adding a friend picks from these.
+    /// everyone who has ever connected; adding a friend picks from these.
     func people() async throws -> [User]
     func addFriend(name: String) async throws
     func answerFriend(_ id: UserID, accept: Bool) async throws

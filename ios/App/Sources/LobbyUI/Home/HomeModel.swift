@@ -250,7 +250,7 @@ final class HomeModel {
     /// One tap: a private room with BARb (or a PvE AI) at the chosen difficulty on a small
     /// map, started at once. `open` stops before starting and opens the room instead.
     func quickPlay(_ g: QuickGame, open: Bool = false) async {
-        guard env.mode.canQuickPlay else { error = "Quick games run on our server only"; return }
+        guard env.mode.canQuickPlay else { error = "Quick games run on the own server only"; return }
         let d = difficulty
         await run("Starting \(g.title)") {
             let svc = self.env.service

@@ -114,12 +114,30 @@ enum AppPaths {
     static var cachedManifest: URL { contentDir.appendingPathComponent(".bar-sync/manifest.json") }
 }
 
+/// Servers the build was made with (local.conf, through the Info.plist; project.yml).
+/// Empty means none: BAR's official lobby, BAR's mirrors, no push.
+enum BuildConfig {
+    private static func value(_ key: String) -> String? {
+        guard let v = Bundle.main.object(forInfoDictionaryKey: key) as? String else { return nil }
+        let t = v.trimmingCharacters(in: .whitespaces)
+        return t.isEmpty ? nil : t
+    }
+    /// An own lobby server offered besides BAR's (BAR_LOBBY_HOST).
+    static let lobbyHost: String? = value("BarLobbyHost")
+    static let lobbyPort: Int? = value("BarLobbyPort").flatMap(Int.init).flatMap { (1...65535).contains($0) ? $0 : nil }
+    /// An own content server's manifest (BAR_CONTENT_URL).
+    static let contentURL: URL? = value("BarContentURL").flatMap(URL.init(string:))
+    /// Where push tokens go (BAR_PUSH_URL); none means push is off.
+    static let pushURL: URL? = value("BarPushURL").flatMap(URL.init(string:))
+    /// The debug join screen's host (BAR_GAME_HOST).
+    static let gameHost: String? = value("BarGameHost")
+}
+
 /// Settings screen values, remembered between launches. Launch arguments override
-/// them (`-BarName armjoin`), which is how the simulator test drives the app.
+/// them (`-BarName tester`), which is how the simulator test drives the app.
 enum Settings {
-    static let defaultHost = "bar.example.invalid"
+    static let defaultHost = BuildConfig.gameHost ?? ""
     static let defaultPort = 8452
-    static let defaultContentURL = "https://bar.example.invalid/manifest.json"
 
     private static var d: UserDefaults { .standard }
     static var host: String {
@@ -134,8 +152,11 @@ enum Settings {
         get { d.string(forKey: "BarName") ?? "" }
         set { d.set(newValue, forKey: "BarName") }
     }
-    static var contentURL: URL {
-        d.string(forKey: "BarContentURL").flatMap(URL.init(string:)) ?? URL(string: defaultContentURL)!
+    /// The own content server's manifest, if there is one (`-BarContentURL ""` for none).
+    /// Without one the game and maps come from BAR's mirrors (OfficialFiles).
+    static var contentURL: URL? {
+        guard let v = d.string(forKey: "BarContentURL") else { return BuildConfig.contentURL }
+        return v.isEmpty ? nil : URL(string: v)
     }
     /// Test hook: join with the remembered settings as soon as the join screen shows.
     static var autoJoin: Bool { d.bool(forKey: "BarAutoJoin") }
@@ -145,30 +166,43 @@ enum Settings {
     static var repeatDelay: TimeInterval {
         let v = d.double(forKey: "BarRepeatDelay"); return v > 0 ? v : 20
     }
-    /// Where this phone's push token goes (Push.swift): the content server, which takes
-    /// `POST v1/push-token` for the lobby's invites (docs/ios-app.md). `-BarLobbyURL ""`
-    /// turns it off.
-    /// The Simulator sends no token to the live content server, whatever lobby it uses,
+    /// Where this phone's push token goes (Push.swift): the build's push server, which
+    /// takes `POST v1/push-token` for the lobby's invites (docs/ios-app.md). None when
+    /// the build has no BAR_PUSH_URL; `-BarLobbyURL ""` turns it off.
+    /// The Simulator sends no token to the live server, whatever lobby it uses,
     /// unless `-BarLobbyURL` names one or `-BarAllowLiveLobby YES` is given.
     static var lobbyURL: URL? {
         guard let v = d.string(forKey: "BarLobbyURL") else {
-            return isSimulator && !allowLiveLobby ? nil : contentURL.deletingLastPathComponent()
+            return isSimulator && !allowLiveLobby ? nil : BuildConfig.pushURL
         }
         return v.isEmpty ? nil : URL(string: v)
     }
+    /// Push is on: the build names a push server. Without one the app never registers
+    /// with APNs (and carries no aps-environment entitlement to do it with).
+    static var pushEnabled: Bool { BuildConfig.pushURL != nil }
+    /// True when the build names an own lobby server to offer besides BAR's.
+    static var ownLobby: Bool { !liveLobbyHost.isEmpty }
     /// Which lobby the app signs in to (docs/lobby-client.md, In the app): BAR's official
-    /// one with a BAR account, or our own lobby. Picked on the first launch, changed in
-    /// Settings; `-BarLobbyServer official|own` for test runs.
+    /// one with a BAR account, or the build's own lobby. With an own lobby it is picked on
+    /// the first launch and changed in Settings; `-BarLobbyServer official|own` for
+    /// test runs. Without one, BAR's, unless a test names its lobby with `-BarLobbyHost`.
     static var lobbyServer: LobbyServerMode {
-        get { d.string(forKey: "BarLobbyServer").flatMap(LobbyServerMode.init(rawValue:)) ?? .own }
+        get {
+            let testLobby = !(d.string(forKey: "BarLobbyHost") ?? "").isEmpty
+            let picked = d.string(forKey: "BarLobbyServer").flatMap(LobbyServerMode.init(rawValue:))
+            guard ownLobby || (testLobby && picked == .own) else { return .official }
+            return picked ?? .own
+        }
         set { d.set(newValue.rawValue, forKey: "BarLobbyServer") }
     }
     /// False until the first launch's server choice (or a launch argument) named one.
-    static var serverChosen: Bool { d.string(forKey: "BarLobbyServer") != nil }
-    /// The lobby server (Spring protocol, docs/lobby-protocol.md).
-    static let liveLobbyHost = "lobby.example.invalid"
+    /// With only BAR's lobby there is nothing to choose.
+    static var serverChosen: Bool { !ownLobby || d.string(forKey: "BarLobbyServer") != nil }
+    /// The own lobby server (Spring protocol, docs/lobby-protocol.md), empty for none.
+    static let liveLobbyHost = BuildConfig.lobbyHost ?? ""
     /// BAR's own lobby (Teiserver), as `SpringLobby.Options.bar` names it.
     static let barLobbyHost = SpringLobby.Options.bar(userID: "").host
+    static let barLobbyPort = SpringLobby.Options.bar(userID: "").port
     /// `-BarLobbyHost` points either server at a test lobby.
     static var lobbyHost: String {
         d.string(forKey: "BarLobbyHost").flatMap { $0.isEmpty ? nil : $0 }
@@ -185,8 +219,8 @@ enum Settings {
     }
     /// True in the Simulator when the lobby host is the live one (ours, or BAR's) and
     /// there is no opt-in. A test client that lost its launch arguments would otherwise
-    /// register test names on a real login in the live database (2026-11-30,
-    /// operations.md), or sign in to BAR's real server. Device builds never refuse.
+    /// register test names on the Mac owner's login in the live database, or sign in to
+    /// BAR's real server. Device builds never refuse.
     static var liveLobbyRefused: Bool {
         guard isSimulator, !allowLiveLobby else { return false }
         return lobbyServer == .official ? isBarLobby(lobbyHost) : isLiveLobby(lobbyHost)
@@ -202,15 +236,16 @@ enum Settings {
         return !addresses(barLobbyHost).isDisjoint(with: addresses(h))
     }
 
-    /// The live lobby by name (full or short) or, with `resolve`, by any address it
-    /// resolves to (a blocking lookup, so the device skips it).
+    /// The live lobby by name (full or its first label) or, with `resolve`, by any
+    /// address it resolves to (a blocking lookup, so the device skips it).
     static func isLiveLobby(_ host: String, resolve: Bool = true) -> Bool {
+        guard ownLobby else { return false }
         var h = host.lowercased()
         if h.hasSuffix(".") { h.removeLast() }
-        if h == liveLobbyHost || h == "bar-lobby" || h.hasPrefix("bar-lobby.") { return true }
+        let live = liveLobbyHost.lowercased()
+        if h == live || h == live.split(separator: ".").first.map(String.init) { return true }
         guard resolve else { return false }
-        let live = addresses(liveLobbyHost)
-        return !live.isDisjoint(with: addresses(h))
+        return !addresses(liveLobbyHost).isDisjoint(with: addresses(h))
     }
 
     private static func addresses(_ host: String) -> Set<String> {
@@ -241,10 +276,12 @@ enum Settings {
     /// never fetched from BAR's real mirrors by a test run that lost its launch arguments.
     static var barMirrorRefused: Bool { isSimulator && testMirror == nil && !allowLiveLobby }
     static var lobbyPort: Int {
-        let p = d.integer(forKey: "BarLobbyPort"); return (1...65535).contains(p) ? p : 8200
+        let p = d.integer(forKey: "BarLobbyPort")
+        if (1...65535).contains(p) { return p }
+        return lobbyServer == .official ? barLobbyPort : BuildConfig.lobbyPort ?? 8200
     }
     /// How touch reaches a game in BAR's rooms (TouchWidgets.swift): the Touch overlay
-    /// until the user widget path has been tried on a phone, then user widgets. Settings,
+    /// until the user widget path is tried on a phone, then user widgets. Settings,
     /// or `-BarRoomTouch overlay|userWidgets` for test runs.
     static var barRoomTouch: TouchPath {
         get { d.string(forKey: "BarRoomTouch").flatMap(TouchPath.init(rawValue:)) ?? .overlay }

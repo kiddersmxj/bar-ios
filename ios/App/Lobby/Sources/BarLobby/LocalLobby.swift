@@ -26,13 +26,13 @@ final class EventHub: @unchecked Sendable {
 /// Three autohosts, a few made-up players, two open battles. With `pace` above zero the
 /// players act: one joins your battle, says hello, gets ready, answers a direct message,
 /// accepts a friend request or an invite. Starting hands back a GameLaunch for
-/// `launchHost` (default the live host on game-host), which plays whatever that host
+/// `launchHost` (set by the app from its game host), which plays whatever that host
 /// runs, not the battle's settings.
 public actor LocalLobby: LobbyService {
     public struct Options: Sendable {
         /// Seconds between the made-up players' actions; 0 turns them off.
         public var pace: Double = 1.5
-        public var launchHost = "bar.example.invalid"
+        public var launchHost = "127.0.0.1"
         public var launchPort = 8452
         public var game = "BAR Mobile 0.18 (test-32096-66fbac2)"
         public var engine = "recoil_" + PhoneEngine.version

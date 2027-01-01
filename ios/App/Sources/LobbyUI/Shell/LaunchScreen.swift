@@ -56,7 +56,7 @@ struct LaunchScreen: View {
         }
         .onAppear { app.launch.start() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-            // Back from the Tailscale app or the background after a failure: try again.
+            // Back from another app or the background after a failure: try again.
             // Not after another device took the name: that waits for Sign in here.
             if app.launch.failure != nil, app.launch.elsewhere == nil { app.launch.retry() }
         }
@@ -71,13 +71,8 @@ struct LaunchScreen: View {
             if flow.chooseServer {
                 serverChoice(flow)
             } else {
-                if bar {
-                    step(flow.server, icon: nil)
-                    step(flow.account, icon: nil)
-                } else {
-                    step(flow.tailscale, icon: nil)
-                    step(flow.server, icon: nil)
-                }
+                step(flow.server, icon: nil)
+                step(flow.account, icon: nil)
                 step(flow.content, icon: .download)
             }
             if flow.chooseServer {
@@ -154,15 +149,6 @@ struct LaunchScreen: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(text).barText(12, .regular, Bar.red).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
-                if flow.offerTailscale {
-                    BarButton("Open Tailscale", kind: .link, size: 12.5, height: 40) {
-                        UIApplication.shared.open(URL(string: "tailscale://")!) { ok in
-                            if !ok, let u = URL(string: "https://apps.apple.com/app/tailscale/id1470499037") {
-                                UIApplication.shared.open(u)
-                            }
-                        }
-                    }
-                }
                 if flow.elsewhere != nil {
                     BarButton("Sign in here", kind: .link, focused: true, size: 12.5, height: 40) { flow.signInHere() }
                 } else if let n = flow.suggestedName {
@@ -182,7 +168,7 @@ struct LaunchScreen: View {
         @Bindable var flow = flow
         return VStack(alignment: .leading, spacing: 8) {
             Text("Your name").barText(14, .heading)
-            Text("What other players see, on phones and PCs. One name per Tailscale login; you can rename it in Settings.")
+            Text("What other players see, on phones and PCs. You can rename it in Settings.")
                 .barText(11, .regular, Bar.grey).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 BarEditBox("Name", text: $flow.name) { flow.confirmName() }
@@ -202,7 +188,7 @@ struct LaunchScreen: View {
             serverCard(.official, flow, picture: "backgrounds/loadingscreen_3.jpg", icon: .file("logo/bar-icon.png"),
                        lines: ("Everyone, PC and phone", "Needs a BAR account"))
             serverCard(.own, flow, picture: "backgrounds/loadingscreen_10.jpg", icon: .friend,
-                       lines: ("Friends on Tailscale", "No password"))
+                       lines: ("Friends on your own server", "No password"))
             BarButton("Continue", kind: .positive, focused: true, size: 17, face: .heading, height: 52) { flow.confirmServer() }
                 .padding(.top, 4)
             Text("You can switch later in Settings").barText(12, .regular, Bar.grey)

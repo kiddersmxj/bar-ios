@@ -59,6 +59,11 @@ final class Push: NSObject, UNUserNotificationCenterDelegate {
         UNUserNotificationCenter.current().delegate = self
         // Join and Decline on lobby invites (SocialPush), before any can arrive.
         SocialPush.registerCategories()
+        // No push server in this build: no APNs registration (and no entitlement for it).
+        guard Settings.pushEnabled else {
+            AppLog.write("push: off, no push server in this build")
+            return
+        }
         UIApplication.shared.registerForRemoteNotifications()
     }
 
@@ -82,7 +87,7 @@ final class Push: NSObject, UNUserNotificationCenterDelegate {
     func sendToLobby() {
         guard let token, let base = Settings.lobbyURL else { return }
         #if targetEnvironment(simulator)
-        // A Simulator is no phone: its token would get real invites.
+        // A Simulator signs in as its Mac's owner: its token would get their invites.
         // `-BarPushTest YES` sends it anyway (push tests).
         guard UserDefaults.standard.bool(forKey: "BarPushTest") else {
             AppLog.write("push: Simulator, token not sent to the lobby")

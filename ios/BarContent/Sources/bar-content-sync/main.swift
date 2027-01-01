@@ -2,18 +2,18 @@ import BarContent
 import Foundation
 
 let usage = """
-usage: bar-content-sync [--url URL] [--dest DIR] [--jobs N] [--quiet]
+usage: bar-content-sync --url URL [--dest DIR] [--jobs N] [--quiet]
 
 Syncs the BAR content server's manifest into DIR. A second run with nothing new is a
 no-op. Ctrl-C stops; the next run resumes partial files.
 
-  --url URL   manifest URL (default https://bar.example.invalid/manifest.json)
+  --url URL   manifest URL (required)
   --dest DIR  content directory (default ~/Library/Application Support/bar/content)
   --jobs N    files at once (default 12)
   --quiet     no progress lines, only the summary
 """
 
-var manifestURL = URL(string: "https://bar.example.invalid/manifest.json")!
+var manifestURL: URL?
 var dest: URL?
 var jobs = 12
 var quiet = false
@@ -50,6 +50,10 @@ do {
     exit(1)
 }
 
+guard let manifestURL else {
+    err("no manifest URL: give --url (your content server's manifest.json)")
+    exit(2)
+}
 var cfg = SyncConfiguration(manifestURL: manifestURL, contentDirectory: contentDir)
 cfg.concurrency = jobs
 let syncer = ContentSync(configuration: cfg)

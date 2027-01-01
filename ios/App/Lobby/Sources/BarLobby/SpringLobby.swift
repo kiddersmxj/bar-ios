@@ -4,8 +4,8 @@ import CryptoKit
 #endif
 
 /// The Spring lobby protocol, as BAR's Chobby speaks it, against our lobby (uberserver
-/// plus the bar-room bot, docs/lobby-protocol.md). Who you are comes from Tailscale: the
-/// name you sign in with is bound to your Tailscale login, and the password is ignored.
+/// plus the bar-room bot, docs/lobby-protocol.md). Who you are comes from the
+/// network the lobby runs on: the name is bound to your login there, and the password is ignored.
 ///
 /// Room changes (map, options, start boxes, boss, kick, start, invites) are chat commands
 /// to the room's founder, sent privately so the room's chat stays clean; the room answers
@@ -32,7 +32,7 @@ public actor SpringLobby: LobbyService {
 
     public struct Options: Sendable {
         public var server = Server.own
-        public var host = "lobby.example.invalid"
+        public var host = "localhost"
         public var port = 8200
         /// Shown to others (ADDUSER).
         public var agent = "BAR-iOS 1.0"
@@ -307,7 +307,7 @@ public actor SpringLobby: LobbyService {
         hub.send(.connection(.signedOut))
     }
 
-    /// RENAMEACCOUNT: the lobby renames the account (the Tailscale binding moves, the old
+    /// RENAMEACCOUNT: the lobby renames the account (the login binding moves, the old
     /// name is free), closes the line, and we sign in again as the new name.
     public func rename(to name: String) async throws -> User {
         // On BAR it would rename the real account: that is done on BAR's website.
@@ -1047,7 +1047,7 @@ public actor SpringLobby: LobbyService {
     public func leaveParty() async throws {}
 
     /// Asks the room to invite a player: they get a line in the lobby if online and a push
-    /// on every phone their Tailscale login registered (docs/lobby-protocol.md, Invites).
+    /// on every phone their login registered (docs/lobby-protocol.md, Invites).
     public func invite(_ user: UserID, to target: Invite.Target) async throws {
         _ = try signedIn()
         guard case .battle(let id) = target else { throw LobbyError.refused("This lobby has no parties") }
@@ -1405,7 +1405,7 @@ public actor SpringLobby: LobbyService {
             return true
         }
         if let id = myBattle, rooms[id]?.battle.founder == from, text.contains(" State: ") {
-            // The !status answer: "... Bots: BARb1 (hard, team 2), ... Boss: kestrel. State: lobby"
+            // The !status answer: "... Bots: BARb1 (hard, team 2), ... Boss: tester. State: lobby"
             if let m = text.firstMatch(of: #/Boss: (\S+?)\. State:/#) {
                 rooms[id]?.battle.bosses = m.1 == "none" ? [] : [String(m.1)]
             }

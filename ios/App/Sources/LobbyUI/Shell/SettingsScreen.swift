@@ -30,16 +30,19 @@ struct SettingsScreen: View {
                     }
                     .padding(12).frame(maxWidth: .infinity, alignment: .leading).barPanel()
 
-                    BarHeading("Server").padding(.top, 10)
-                    VStack(alignment: .leading, spacing: 8) {
-                        BarSegment(selection: $server,
-                                   items: [(LobbyServerMode.official, LobbyServerMode.official.serverName, 0),
-                                           (LobbyServerMode.own, LobbyServerMode.own.serverName, 0)],
-                                   scrolls: false)
-                        Text(server == .official ? "Everyone, PC and phone, with a BAR account." : "Friends on Tailscale, no password.")
-                            .barText(10.5, .regular, Bar.grey)
+                    // A choice only when the build has a lobby of its own (local.conf).
+                    if Settings.ownLobby {
+                        BarHeading("Server").padding(.top, 10)
+                        VStack(alignment: .leading, spacing: 8) {
+                            BarSegment(selection: $server,
+                                       items: [(LobbyServerMode.official, LobbyServerMode.official.serverName, 0),
+                                               (LobbyServerMode.own, LobbyServerMode.own.serverName, 0)],
+                                       scrolls: false)
+                            Text(server == .official ? "Everyone, PC and phone, with a BAR account." : "Friends on your own server, no password.")
+                                .barText(10.5, .regular, Bar.grey)
+                        }
+                        .padding(12).frame(maxWidth: .infinity, alignment: .leading).barPanel()
                     }
-                    .padding(12).frame(maxWidth: .infinity, alignment: .leading).barPanel()
 
                     if server == .official {
                         // Interim switch until the user widget path is tried on a phone
@@ -50,7 +53,7 @@ struct SettingsScreen: View {
                                        items: [(TouchPath.overlay, "Touch overlay", 0),
                                                (TouchPath.userWidgets, "User widgets", 0)],
                                        scrolls: false)
-                            Text(touch == .overlay ? "Touch controls load as part of the game, as on our server."
+                            Text(touch == .overlay ? "Touch controls load as part of the game, as on an own server."
                                  : "Touch controls load as your own widgets, as BAR allows; no overlay.")
                                 .barText(10.5, .regular, Bar.grey)
                         }
@@ -88,7 +91,7 @@ struct SettingsScreen: View {
         .task { contentSize = await Task.detached { SettingsScreen.size(AppPaths.contentDir) }.value }
     }
 
-    /// Our lobby: the display name, renamed on the lobby, and the Tailscale login.
+    /// An own lobby: the display name, renamed on the lobby, and the login it knows us by.
     private var ownServerAccount: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Display name").barText(11, .regular, Bar.grey)
@@ -100,8 +103,8 @@ struct SettingsScreen: View {
             Text("Your one name on this server, on phones and PCs. Renaming frees the old one.")
                 .barText(10.5, .regular, Bar.grey)
             BarLine()
-            row("Tailscale", app.me?.login.map { $0 + (app.me?.device.map { " on \($0)" } ?? "") } ?? "on the tailnet")
-            row("Server", Settings.contentURL.host ?? "")
+            row("Login", app.me?.login.map { $0 + (app.me?.device.map { " on \($0)" } ?? "") } ?? "")
+            row("Server", Settings.lobbyHost)
         }
         .padding(12).barPanel()
     }
@@ -128,7 +131,7 @@ struct SettingsScreen: View {
         }
     }
 
-    /// Renames the account on the lobby: the Tailscale login keeps one name, and the old
+    /// Renames the account on the lobby: the login keeps one name, and the old
     /// one is free for anyone afterwards.
     private func saveName() {
         let n = name.trimmingCharacters(in: .whitespaces)

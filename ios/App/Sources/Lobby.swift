@@ -3,13 +3,15 @@ import BarLobby
 import Foundation
 
 /// What the lobby screens share: the game data from the content server and the lobby
-/// service: BAR's official lobby or ours over the tailnet (SpringLobby, by
+/// service: BAR's official lobby or the build's own (SpringLobby, by
 /// `Settings.lobbyServer`), or with `-BarLocalLobby YES` the in-memory one with made-up
 /// players (docs/lobby-client.md).
 enum Lobby {
-    /// https://<content host>/lobby/, next to the manifest.
+    /// https://<content host>/lobby/, next to the manifest. With no content server, a
+    /// name that never resolves (RFC 6761): the cache, or nothing.
     static let gameData = GameDataClient(
-        base: Settings.contentURL.deletingLastPathComponent().appendingPathComponent("lobby", isDirectory: true),
+        base: (Settings.contentURL ?? URL(string: "https://no-content-server.invalid/manifest.json")!)
+            .deletingLastPathComponent().appendingPathComponent("lobby", isDirectory: true),
         cacheDir: AppPaths.writeDir.appendingPathComponent("lobby-cache", isDirectory: true))
 
     /// A new service for the chosen server; LobbyApp makes another when Settings changes it.
@@ -105,7 +107,8 @@ final class MapFiles: @unchecked Sendable {
     /// Downloads the map's archive from the content server; progress is 0 to 1.
     func download(_ m: GameMap, progress: @escaping @Sendable (Double) -> Void) async throws {
         AppLog.write("map download: \(m.archive) is not on the phone, fetching it")
-        let cfg = SyncConfiguration(manifestURL: Settings.contentURL, contentDirectory: AppPaths.contentDir)
+        guard let url = Settings.contentURL else { throw LobbyError.refused("No content server to fetch \(m.name) from") }
+        let cfg = SyncConfiguration(manifestURL: url, contentDirectory: AppPaths.contentDir)
         let r: (downloaded: Int, missing: [String])
         do {
             r = try await ContentSync(configuration: cfg).fetch(paths: [Self.path(m.archive)]) { p in

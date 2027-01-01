@@ -4,9 +4,9 @@ import Foundation
 import Observation
 import UIKit
 
-/// The launch steps under BAR's loading art (mockup 1): Tailscale, the lobby server, the
-/// game content; on BAR's official lobby the server, the BAR account (sign in, make an
-/// account, the email code) and the game content (mockups lobby-signin-*). Replaces the
+/// The launch steps under BAR's loading art (mockup 1): the server (reached), the account
+/// (signed in by name on an own lobby; on BAR's official lobby the BAR account: sign in,
+/// make an account, the email code) and the game content (mockups lobby-signin-*). Replaces the
 /// old content screen; the sync itself is BarContent's, as before (docs/ios-app.md,
 /// docs/content.md). docs/lobby-ui.md, Launch and BAR sign-in.
 @MainActor @Observable
@@ -19,9 +19,7 @@ final class LaunchFlow {
         var state: State = .waiting
     }
 
-    var tailscale = Step(title: "Tailscale")
     var server = Step(title: "Server")
-    /// BAR's official lobby only, in place of Tailscale.
     var account = Step(title: "Account")
     var content = Step(title: "Game content")
 
@@ -34,7 +32,6 @@ final class LaunchFlow {
 
     /// Set when a step failed: the line to show and what can be done.
     var failure: String?
-    var offerTailscale = false
     /// The lobby refused the name: offer the name prompt again.
     var offerChangeName = false
     /// The login already has this name (the lobby said so): offer to sign in as it.
@@ -103,14 +100,13 @@ final class LaunchFlow {
         guard !running, elsewhere == nil else { return }
         running = true
         failure = nil
-        offerTailscale = false
         task?.cancel()
         task = Task { await run() }
     }
 
     func retry() {
         running = false
-        for s in [\LaunchFlow.tailscale, \LaunchFlow.server, \LaunchFlow.account, \LaunchFlow.content] where self[keyPath: s].state == .failed {
+        for s in [\LaunchFlow.server, \LaunchFlow.account, \LaunchFlow.content] where self[keyPath: s].state == .failed {
             self[keyPath: s].state = .waiting
         }
         start()
@@ -121,7 +117,7 @@ final class LaunchFlow {
         task?.cancel()
         running = false
         failure = nil
-        for s in [\LaunchFlow.tailscale, \LaunchFlow.server, \LaunchFlow.account, \LaunchFlow.content] {
+        for s in [\LaunchFlow.server, \LaunchFlow.account, \LaunchFlow.content] {
             self[keyPath: s].state = .waiting
             self[keyPath: s].detail = ""
         }
@@ -140,14 +136,12 @@ final class LaunchFlow {
             account.detail = BarAccount.name ?? ""
             accountScreen = .none
             failure = nil
-            offerTailscale = false
             AppLog.write("launch: BAR account signed in on \(device)")
             return
         }
-        server.state = .failed
-        server.detail = "Signed in on \(device)"
+        account.state = .failed
+        account.detail = "Signed in on \(device)"
         failure = "Your name \(Settings.playerName) is signed in on \(device)."
-        offerTailscale = false
         offerChangeName = true
         suggestedName = nil
         AppLog.write("launch: signed in on \(device)")
@@ -182,8 +176,8 @@ final class LaunchFlow {
         failure = nil
         offerChangeName = false
         suggestedName = nil
-        server.state = .waiting
-        server.detail = ""
+        account.state = .waiting
+        account.detail = ""
         name = Settings.playerName
         nameError = nil
         askName = true
@@ -214,7 +208,7 @@ final class LaunchFlow {
 
     private func run() async {
         let app = LobbyApp.shared
-        // 0. First launch: which server. Test launches keep our server.
+        // 0. First launch: which server. Test launches keep the own lobby.
         if !Settings.serverChosen && !Settings.autoJoin && !Settings.useLocalLobby {
             if !chooseServer {
                 serverPick = UserDefaults.standard.bool(forKey: LaunchFlow.nameKey) ? .own : .official
@@ -227,29 +221,30 @@ final class LaunchFlow {
             await runOfficial()
             return
         }
-        // 1. Tailscale: the server answers only over the tailnet.
-        if tailscale.state != .done {
-            tailscale.state = .working
-            tailscale.detail = "Reaching \(Settings.contentURL.host ?? "the server")"
-            if let why = await LaunchFlow.probe(Settings.contentURL) {
-                tailscale.state = .failed
-                tailscale.detail = "Not reachable"
+        // 1. Server: reached through the content server when there is one; the sign-in
+        // below finds out otherwise.
+        if server.state != .done {
+            server.state = .working
+            server.detail = "Reaching \(Settings.lobbyHost)"
+            if let url = Settings.contentURL, let why = await LaunchFlow.probe(url) {
+                server.state = .failed
+                server.detail = "Not reachable"
                 // The whole game is on the phone: play offline (docs/offline.md).
                 if OfflinePlay.contentReady {
-                    tailscale.detail = "Offline"
+                    server.detail = "Offline"
                     content.state = .done
                     content.detail = GameInfo.load().summary
                     running = false
-                    AppLog.write("launch: can't reach \(Settings.contentURL.host ?? "the server") (\(why)), the game is on the phone: offline")
+                    AppLog.write("launch: can't reach \(url.host ?? "the server") (\(why)), the game is on the phone: offline")
                     LobbyApp.shared.enterOffline()
                     return
                 }
-                fail("Can't reach \(Settings.contentURL.host ?? "the server"): \(why). Is Tailscale on? "
-                     + "The first start needs the network to download the game; after that it plays offline too.", tailscale: true)
+                fail("Can't reach \(url.host ?? "the server"): \(why). "
+                     + "The first start needs the network to download the game; after that it plays offline too.")
                 return
             }
-            tailscale.state = .done
-            tailscale.detail = "On the tailnet"
+            server.state = .done
+            server.detail = Settings.lobbyHost
         }
         // First launch: the name PC players will see.
         if !UserDefaults.standard.bool(forKey: LaunchFlow.nameKey) && !Settings.autoJoin {
@@ -257,27 +252,25 @@ final class LaunchFlow {
             running = false
             return
         }
-        // 2. Server: sign in. On our server the lobby knows us by our Tailscale login.
+        // 2. Account: sign in by name. The server decides who may use which name.
         var me = app.me
-        if server.state != .done {
-            server.state = .working
-            server.detail = Settings.contentURL.host ?? ""
+        if account.state != .done {
+            account.state = .working
+            account.detail = Settings.playerName
             // The social model listens from before sign-in, so it sees the first friends list.
             app.social.start()
             do {
                 let name = Settings.playerName.isEmpty ? "player" : Settings.playerName
                 me = try await app.service.signIn(name: name, password: "")
-                server.state = .done
+                account.state = .done
                 if let u = me {
                     app.me = u
-                    if let login = u.login {
-                        tailscale.detail = login + (u.device.map { " on \($0)" } ?? "")
-                    }
+                    account.detail = u.name + (u.login.map { " (\($0))" } ?? "")
                 }
             } catch {
-                server.state = .failed
+                account.state = .failed
                 let said = (error as? LobbyError)?.description ?? error.localizedDescription
-                fail("The lobby said: \(said)", tailscale: false)
+                fail("The lobby said: \(said)")
                 // A refused name will not work by retrying: offer another one.
                 if error is LobbyError {
                     offerChangeName = true
@@ -333,7 +326,6 @@ final class LaunchFlow {
         task?.cancel()
         running = false
         failure = nil
-        offerTailscale = false
         offerChangeName = false
         suggestedName = nil
         elsewhere = nil
@@ -343,30 +335,30 @@ final class LaunchFlow {
         accountError = nil
         banned = false
         barName = BarAccount.name ?? barName
-        for s in [\LaunchFlow.tailscale, \LaunchFlow.server, \LaunchFlow.account] {
+        for s in [\LaunchFlow.server, \LaunchFlow.account] {
             self[keyPath: s].state = .waiting
             self[keyPath: s].detail = ""
         }
         start()
     }
 
-    /// Server, Account, Game content (mockup 2). The game content still comes from our
-    /// content server over the tailnet; with the game already on the phone, BAR needs
-    /// no tailnet.
+    /// Server, Account, Game content (mockup 2). The game content comes from the build's
+    /// content server when it has one; without one, each room's game and map come from
+    /// BAR's mirrors (OfficialFiles).
     private func runOfficial() async {
         server.state = .done
         server.detail = LobbyServerMode.official.serverName
         if content.state != .done, !UserDefaults.standard.bool(forKey: "BarSkipContent"),
-           let why = await LaunchFlow.probe(Settings.contentURL) {
+           let url = Settings.contentURL, let why = await LaunchFlow.probe(url) {
             if OfflinePlay.contentReady {
                 content.state = .done
                 content.detail = GameInfo.load().summary
-                AppLog.write("launch: can't reach \(Settings.contentURL.host ?? "the content server") (\(why)), the game is on the phone")
+                AppLog.write("launch: can't reach \(url.host ?? "the content server") (\(why)), the game is on the phone")
             } else {
                 content.state = .failed
                 content.detail = "Not reachable"
-                fail("Can't reach \(Settings.contentURL.host ?? "the content server"): \(why). Is Tailscale on? "
-                     + "The first start downloads the game from our server over Tailscale.", tailscale: true)
+                fail("Can't reach \(url.host ?? "the content server"): \(why). "
+                     + "The first start downloads the game from it.")
                 return
             }
         }
@@ -485,7 +477,7 @@ final class LaunchFlow {
                 accountScreen = .none
                 account.state = .failed
                 account.detail = "not signed in"
-                fail("BAR's lobby said: \((error as? LobbyError)?.description ?? error.localizedDescription)", tailscale: false)
+                fail("BAR's lobby said: \((error as? LobbyError)?.description ?? error.localizedDescription)")
             }
         }
     }
@@ -569,7 +561,7 @@ final class LaunchFlow {
             accountScreen = .none
             account.state = .waiting
             account.detail = ""
-            fail("Can't reach BAR's lobby: \(said)", tailscale: false)
+            fail("Can't reach BAR's lobby: \(said)")
             return nil
         }
     }
@@ -588,7 +580,7 @@ final class LaunchFlow {
         return r.contains("banned") || r.contains("suspended")
     }
 
-    /// "Your Tailscale login already has the name 'x'. ..." gives x.
+    /// "Your login already has the name 'x'. ..." (an own lobby's refusal) gives x.
     nonisolated static func existingName(in refusal: String) -> String? {
         guard let r = refusal.range(of: "already has the name '") else { return nil }
         let rest = refusal[r.upperBound...]
@@ -597,9 +589,8 @@ final class LaunchFlow {
         return LocalLobby.validName(n) ? n : nil
     }
 
-    private func fail(_ text: String, tailscale: Bool) {
+    private func fail(_ text: String) {
         failure = text
-        offerTailscale = tailscale
         offerChangeName = false
         suggestedName = nil
         running = false
@@ -609,13 +600,19 @@ final class LaunchFlow {
     // MARK: Content
 
     private func sync() async -> Bool {
+        guard let manifest = Settings.contentURL else {
+            // No content server: rooms fetch their game and map from BAR's mirrors.
+            content.state = .done
+            content.detail = OfflinePlay.contentReady ? GameInfo.load().summary : "From BAR's mirrors"
+            return true
+        }
         content.state = .working
         content.detail = "Checking"
         spaceChecked = false
         startedAt = Date()
         beginBackgroundTask()
         defer { endBackgroundTask() }
-        let cfg = SyncConfiguration(manifestURL: Settings.contentURL, contentDirectory: AppPaths.contentDir)
+        let cfg = SyncConfiguration(manifestURL: manifest, contentDirectory: AppPaths.contentDir)
         let syncer = ContentSync(configuration: cfg)
         do {
             let report = try await syncer.sync { p in
@@ -639,8 +636,7 @@ final class LaunchFlow {
                 noSpace(need: LaunchFlow.spareBytes, free: LaunchFlow.freeBytes())
             } else {
                 AppLog.write("content sync failed: \(error)")
-                fail("Could not get the game content: \(error.localizedDescription). Downloaded files are kept; Retry carries on.",
-                     tailscale: false)
+                fail("Could not get the game content: \(error.localizedDescription). Downloaded files are kept; Retry carries on.")
             }
             return false
         }
@@ -692,7 +688,7 @@ final class LaunchFlow {
         let freeText = free.map { String(format: "%.1f GB", Double($0) / 1e9) } ?? "too little"
         AppLog.write("content sync stopped: not enough space, need \(need) bytes, free \(free ?? -1)")
         fail(String(format: "Not enough space: the game needs %.1f GB more and %@ is free. ", Double(need) / 1e9, freeText)
-             + "Free some space (Settings, General, iPhone Storage), then Retry.", tailscale: false)
+             + "Free some space (Settings, General, iPhone Storage), then Retry.")
     }
 
     nonisolated private static func isOutOfSpace(_ error: Error) -> Bool {

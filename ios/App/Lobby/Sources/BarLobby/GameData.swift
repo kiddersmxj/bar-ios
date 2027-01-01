@@ -1,6 +1,6 @@
 import Foundation
 
-// The lobby data bar-lobby-data writes on game-host and bar-content serves under
+// The lobby data bar-lobby-data writes on the game host and bar-content serves under
 // /lobby/ (docs/content.md, Lobby data). Field names follow the JSON.
 
 /// A JSON scalar: modoption defaults are strings, numbers, bools or absent.
@@ -252,7 +252,7 @@ public final class GameDataClient: @unchecked Sendable {
     private let cacheDir: URL?
     private let session: URLSession
 
-    /// `base`: e.g. https://bar.example.invalid/lobby/. `cacheDir`: where the last
+    /// `base`: e.g. https://content.example.invalid/lobby/. `cacheDir`: where the last
     /// good copy is kept (nil for none).
     public init(base: URL, cacheDir: URL?, session: URLSession = .shared) {
         self.base = base
