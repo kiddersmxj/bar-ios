@@ -1,0 +1,89 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# pre-push: refuse a push whose outgoing commits match a pattern in
+# private/denylist.txt: added lines and file names of each commit, the commit message,
+# author and committer, the branch name, and an annotated tag's message. Outgoing means
+# not yet on the remote; for a new branch, not reachable from any remote ref.
+# No denylist, no check. Format of the list: see scripts/hooks/pre-commit.
+#
+# If private/review-required also exists, the pushed tip must carry a review marker,
+# a file named after its sha in <git dir>/leak-review/.
+
+top=$(git rev-parse --show-toplevel) || exit 0
+list="$top/private/denylist.txt"
+[ -f "$list" ] || exit 0
+gitdir=$(git rev-parse --git-common-dir) || exit 1
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/denycheck.XXXXXX") || exit 1
+trap 'rm -rf "$tmp"' EXIT INT TERM
+
+zero=0000000000000000000000000000000000000000
+: > "$tmp/text"
+: > "$tmp/tips"
+cat > "$tmp/refs"
+
+while read -r lref lsha rref rsha; do
+  case $lsha in *[!0]*) ;; *) continue ;; esac   # a delete sends nothing
+  for r in "$lref" "$rref"; do
+    case $r in
+      refs/heads/*) printf 'branch: %s\n' "${r#refs/heads/}" ;;
+      refs/tags/*) printf 'tag: %s\n' "${r#refs/tags/}" ;;
+    esac
+  done >> "$tmp/text"
+  if [ "$(git cat-file -t "$lsha")" = tag ]; then
+    git cat-file tag "$lsha" | awk '
+      body           { print "tag message: " $0; next }
+      /^$/           { body = 1; next }
+      /^tagger /     { sub(/^tagger /, ""); sub(/>.*/, ">"); print "tagger: " $0 }
+    ' >> "$tmp/text"
+    printf '%s\n' "$lsha" >> "$tmp/tips"
+  fi
+  if [ "$rsha" != "$zero" ] && git cat-file -e "$rsha^{commit}" 2>/dev/null; then
+    git rev-list "$lsha^{commit}" --not "$rsha" > "$tmp/commits"
+  else
+    git rev-list "$lsha^{commit}" --not --remotes > "$tmp/commits"
+  fi
+  [ -s "$tmp/commits" ] && printf '%s\n' "$lsha" >> "$tmp/tips"
+  while read -r c; do
+    s=$(git rev-parse --short "$c")
+    git log -1 --format='author: %an <%ae>%ncommitter: %cn <%ce>' "$c" | sed "s/^/$s /"
+    git log -1 --format=%B "$c" | sed "s/^/$s message: /"
+    git diff-tree -p -U0 --no-color --no-ext-diff --no-commit-id --root -m --first-parent \
+      --diff-filter=ACMR "$c" |
+      awk -v s="$s" '
+        /^\+\+\+ / { f = substr($0, 5); sub(/^b\//, "", f); print s " " f ": (file name)"; next }
+        /^\+/      { print s " " f ": " substr($0, 2) }
+      '
+  done < "$tmp/commits" >> "$tmp/text"
+done < "$tmp/refs"
+
+found=0
+mode=i
+while IFS= read -r pat || [ -n "$pat" ]; do
+  case $pat in
+    '# case-insensitive'*) mode=i; continue ;;
+    '# case-sensitive'*) mode=s; continue ;;
+    '#'*|'') continue ;;
+  esac
+  if [ "$mode" = i ]; then flags=-iE; else flags=-E; fi
+  if grep $flags -e "$pat" "$tmp/text" > "$tmp/hit" 2>/dev/null; then
+    found=1
+    while IFS= read -r line; do
+      printf 'denylist: %s\n  term: %s\n' "$line" "$pat" >&2
+    done < "$tmp/hit"
+  fi
+done < "$list"
+
+if [ "$found" = 1 ]; then
+  echo "pre-push: private terms in the outgoing commits (private/denylist.txt). Push refused." >&2
+  exit 1
+fi
+
+[ -f "$top/private/review-required" ] || exit 0
+while read -r t; do
+  if [ ! -f "$gitdir/leak-review/$t" ]; then
+    echo "pre-push: $(git rev-parse --short "$t") has no review marker; run the leak check on the outgoing range first. Push refused." >&2
+    exit 1
+  fi
+done < "$tmp/tips"
+exit 0
