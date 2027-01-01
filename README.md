@@ -35,9 +35,10 @@ Please do not report its bugs to BAR or Recoil.
 ## What you need
 
 - A Mac with Apple Silicon. The engine, Mesa and the app all build on it.
-- Xcode with the iOS SDK, and Homebrew for the build tools.
-- Plenty of free disk. The third-party trees and the build output for both the Simulator
-  and the iPhone live outside the repo, under `BAR_BUILD_ROOT`.
+- Xcode with the iOS SDK and an iOS Simulator runtime (Xcode 27.0 tested).
+- Homebrew: `brew install cmake ninja pkgconf bison flex llvm python xcodegen uv`.
+- About 10 GB of free disk: 3.7 GB under `BAR_BUILD_ROOT` (third-party trees, engines,
+  app builds), and 2 to 4 GB in the Simulator once BAR's game is downloaded.
 - An iPhone with 4 GB of RAM or more (iPhone 12 or newer), or the iOS Simulator.
 - An Apple developer account to install on a phone. The app needs the increased memory
   limit and extended virtual addressing entitlements. A paid account is known to work.
@@ -54,10 +55,17 @@ cp local.conf.example local.conf
 $EDITOR local.conf                 # every key is optional; BAR_BUNDLE_ID and BAR_TEAM_ID for a phone
 make -C ios engine                 # runs ios/build-engine.sh: pinned sources, patches, both engines
 ios/App/scripts/lobby-art.sh       # BAR's lobby art and icon from BAR's archives (the app build also runs it)
+xcrun simctl create bar-headless "iPhone 15"   # the Simulator device the scripts use, once
 make -C ios/App build sim run      # Simulator build, install, launch
+make -C ios/App run ARGS="-BarAllowLiveLobby YES"   # to play offline in the Simulator
 ```
 
-The first engine build takes a long time: it fetches every pinned source, then builds
+A plain `run` reaches BAR's sign-in. The Simulator build refuses BAR's lobby and
+mirrors unless launched with `-BarAllowLiveLobby YES`, and Play offline needs the mirrors
+for its first download.
+
+The first engine build takes about half an hour (times and disk use from a clean clone
+are in [docs/building.md](docs/building.md), Measured): it fetches every pinned source, then builds
 Mesa, the libraries and two engines for both the Simulator and the iPhone. A step that
 is done is skipped next time. For a phone, set `BAR_TEAM_ID` and run
 `make -C ios/App device`: it signs with Xcode's automatic signing for that team and

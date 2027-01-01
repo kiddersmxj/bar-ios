@@ -7,13 +7,15 @@ there over ssh instead.
 
 ## Tools
 
-- Xcode with the iOS SDK and a Simulator runtime. Deployment target iOS 17.0.
+- Xcode with the iOS SDK and a Simulator runtime. Deployment target iOS 17.0. Tested
+  with Xcode 27.0 on macOS 27.0.
 - Homebrew: `cmake ninja pkgconf bison flex llvm python` for the engine build (its
   first step checks for them and names what is missing), `xcodegen` for the app. Meson
   and Mesa's Python packages are installed into a venv under `BAR_BUILD_ROOT` at the
-  versions in `ios/pins.sh`.
+  versions in `ios/pins.sh`. All at once:
+  `brew install cmake ninja pkgconf bison flex llvm python xcodegen uv`.
 - For the lobby art: `python3` with Pillow, or `uv` (the script then runs Pillow
-  through it).
+  through it). Homebrew's Python has no Pillow, so `uv` is the easy way.
 - Optional: the Mac test engine takes its libraries from Homebrew (SDL2, OpenAL Soft,
   MoltenVK, the Vulkan loader and Recoil's other desktop dependencies), and
   `content/astc` needs `7z` for maps.
@@ -136,6 +138,22 @@ and without `ios-*`.
 To make a new iOS patch, edit the prepared tree and save `git diff -- <files>` there as
 `patches/recoil/<group>-NNNN-<name>.patch`.
 
+### Measured
+
+A clean clone built from nothing on an Apple Silicon Mac (Xcode 27.0), 2027-01-01,
+`local.conf` with only `BAR_BUILD_ROOT` and `BAR_WRAP` set (times without queueing):
+
+| Step | Time | Disk after |
+|---|---|---|
+| `make -C ios engine` | 33 min (fetch 37 s, recoil 49 s, deps 2 min, mesa 13 min, engines 17 min) | 3.0 GB in `BAR_BUILD_ROOT` |
+| `ios/App/scripts/lobby-art.sh` | 27 s | 33 MB in `BAR_CACHE` |
+| `make -C ios/App build` | 95 s | |
+| `make -C ios/App sim` | 34 s | |
+| First Play offline: BAR's game and Red Comet from BAR's mirrors, then textures | 3 min 20 s download (2.0 GB), 21 s conversion | 2.2 GB app data |
+| `make -C ios/App device UNSIGNED=1` | 14 min | 3.7 GB in `BAR_BUILD_ROOT` |
+
+The Simulator device held 4.0 GB at the end. Keep about 10 GB free.
+
 ### Engine gotchas
 
 - The engine takes its version from `git describe`. An untagged commit reports
@@ -171,6 +189,7 @@ iPhone. Either way it links the engine (`engine-config.sh`), fetches the lobby a
 `local.conf` into `Config/Local.generated.xcconfig`, generates `Bar.xcodeproj` and runs
 `xcodebuild`. The Simulator scripts use a Simulator device named `bar-headless`: make
 one (`xcrun simctl create bar-headless "iPhone 15"`) or pass `SIM_DEVICE=<name>`.
+Without it `make sim` stops with `Invalid device: bar-headless`.
 
 `make seed` copies a game content folder into the Simulator app's data container, so
 the app skips its first download: by default `content-test` under `BAR_BUILD_ROOT` on
@@ -234,17 +253,31 @@ logic; it is not a performance or memory figure. Useful launch arguments:
 |---|---|
 | `-BarLocalLobby YES` | In-memory lobby with made-up players, no network |
 | `-BarLobbyHost H -BarLobbyPort P` | Another lobby, for a scripted test lobby |
-| `-BarAllowLiveLobby YES` | Allow BAR's real lobby and mirrors from the Simulator |
+| `-BarAllowLiveLobby YES` | Allow BAR's real lobby and mirrors from the Simulator. Play offline needs it for its first download |
 | `-BarTestMirror URL` | Point BAR's rapid repo and map search at a test mirror |
 | `-BarQuality low\|medium\|high` | Force a quality tier |
 | `-BarFakeAvailableMB N` | Pretend the phone has N MB available (the Simulator reports 0) |
 | `-BarSkipContent YES` | Skip the launch downloads |
 | `-BarSkirmishWatch YES` | Offline BARb against BARb |
 | `-BarTestSteps "5:room-2,25:ready"` | Scripted actions, each that many seconds after launch |
+| `-BarTestOffline YES` | Go to the offline home at launch, as Play offline does |
 | `-BarTestSkirmishStart YES` | Press Start on the skirmish screen once it loads |
+| `-BarTestTaps "AT:X,Y ..."` | Tap at X,Y points AT seconds after the game screen appears, as a finger |
 | `-BarConvertTextures YES` | Convert textures on the phone even where the GPU samples BC (the Simulator does) |
 
 Pass each argument as its own word; zsh does not split a quoted string.
+
+An offline game from a fresh install, with no clicks before the game:
+
+```
+make -C ios/App run ARGS="-BarAllowLiveLobby YES -BarTestOffline YES -BarTestSteps 10:skirmish -BarTestSkirmishStart YES -BarConvertTextures YES -BarFakeAvailableMB 3000"
+```
+
+The game then waits in BAR's pregame: click in your start box to place the commander,
+then Ready. The Simulator often freezes the picture once the game draws, so
+`app.log` and `infolog.txt` in the app's data container (`ios/App/scripts/sim.sh
+container`) are the check. `widgets/tests/offline_pregame_test.lua`, copied into its
+`LuaUI/Widgets/`, places and readies by itself and logs `[offpre]` lines.
 
 ### Device runs and performance
 
