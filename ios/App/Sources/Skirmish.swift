@@ -60,8 +60,8 @@ struct Skirmish {
     static func fromLaunchArguments(playerName: String) -> Skirmish? {
         let d = UserDefaults.standard
         guard d.bool(forKey: "BarSkirmish") else { return nil }
-        guard let game = d.string(forKey: "BarSkirmishGame") ?? cachedGame() else {
-            AppLog.write("skirmish: no game named and none in the cached manifest")
+        guard let game = d.string(forKey: "BarSkirmishGame") ?? OfflinePlay.game else {
+            AppLog.write("skirmish: no game named and none on the phone")
             return nil
         }
         var s = Skirmish(game: game)

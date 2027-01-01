@@ -156,6 +156,9 @@ struct LaunchScreen: View {
                 } else {
                     BarButton("Retry", kind: .simple, size: 12.5, height: 40) { flow.retry() }
                 }
+                if flow.elsewhere == nil, OfflinePlay.available {
+                    BarButton("Play offline", kind: .simple, size: 12.5, height: 40) { flow.playOffline() }
+                }
                 if flow.offerChangeName {
                     BarButton("Change name", kind: .simple, size: 12.5, height: 40) { flow.changeName() }
                 }
@@ -265,7 +268,11 @@ struct LaunchScreen: View {
             } else {
                 HStack(spacing: 8) {
                     BarButton("Make an account", kind: .simple, size: 12.5, height: 42) { flow.openRegister() }
-                    BarButton("Change server", kind: .simple, size: 12.5, height: 42) { flow.changeServer() }
+                    if Settings.ownLobby {
+                        BarButton("Change server", kind: .simple, size: 12.5, height: 42) { flow.changeServer() }
+                    } else {
+                        BarButton("Play offline", kind: .simple, size: 12.5, height: 42) { flow.playOffline() }
+                    }
                 }
                 .padding(.top, 14)
             }

@@ -5,6 +5,17 @@ import SwiftUI
 /// Offline play (docs/offline.md): whether the phone has the whole game to play without
 /// the network, and the cache the skirmish screen draws its maps from.
 enum OfflinePlay {
+    /// No content server: the game and starter maps come from BAR's mirrors instead,
+    /// fetched on the first Start (OfficialFiles, Offline skirmish).
+    static var fromMirrors: Bool { Settings.contentURL == nil }
+    /// Offline play is possible or can be made so: content synced, or BAR's mirrors.
+    static var available: Bool { contentReady || fromMirrors }
+    /// The game an offline skirmish plays: the content server's, or BAR's fetched one.
+    static var game: String? {
+        if let g = Skirmish.cachedGame() { return g }
+        return fromMirrors && OfficialFiles.shared.hasOfflineGame ? OfficialFiles.offlineGame : nil
+    }
+
     /// The last full content sync finished for the manifest on the phone.
     static var contentReady: Bool {
         let state = SyncState.load(from: AppPaths.contentDir.appendingPathComponent(".bar-sync/state.json"))
@@ -41,6 +52,9 @@ final class SkirmishModel {
     var map: String { didSet { UserDefaults.standard.set(map, forKey: "BarOfflineMap") } }
     var difficulty: QuickDifficulty { didSet { UserDefaults.standard.set(difficulty.rawValue, forKey: "BarOfflineDifficulty") } }
     var side: Side { didSet { UserDefaults.standard.set(side.rawValue, forKey: "BarOfflineSide") } }
+    /// Fetching the game or the map from BAR's mirrors before a start, 0 to 1.
+    private(set) var downloading: Double?
+    private(set) var downloadError: String?
     /// Set by the app to start the engine.
     @ObservationIgnored var play: ((Skirmish) -> Void)?
 
@@ -53,7 +67,12 @@ final class SkirmishModel {
 
     func load() async {
         gameData = await Lobby.loadGameData()
-        maps = (gameData?.maps.maps ?? []).filter { MapFiles.shared.has($0) }.sorted { $0.name < $1.name }
+        maps = (gameData?.maps.maps ?? []).filter { MapFiles.shared.has($0) }
+        if OfflinePlay.fromMirrors {
+            // BAR's starter maps, on the phone or fetched on Start.
+            maps += OfficialFiles.starterMaps.filter { m in !maps.contains { $0.name == m.name } }
+        }
+        maps.sort { $0.name < $1.name }
         if !maps.isEmpty, !maps.contains(where: { $0.name == map }) {
             map = maps.first { $0.name == "Red Comet Remake 1.8" }?.name ?? maps[0].name
         }
@@ -62,16 +81,44 @@ final class SkirmishModel {
 
     var selected: GameMap? { maps.first { $0.name == map } }
 
+    /// Start fetches the game or the map from BAR's mirrors first.
+    var needsDownload: Bool {
+        guard OfflinePlay.fromMirrors else { return false }
+        return OfflinePlay.game == nil || !(MapFiles.shared.hasKnown(mapNamed: map) || OfficialFiles.shared.content.has(map: map))
+    }
+
     /// Why Start cannot run, or nil.
     var blocker: String? {
         if !loaded { return "Loading" }
-        if Skirmish.cachedGame() == nil { return "No game on the phone yet: start once online" }
+        if let d = downloading { return "Downloading from BAR's mirrors, \(Int(d * 100))%" }
+        if let e = downloadError { return e }
+        if OfflinePlay.game == nil && !OfflinePlay.fromMirrors { return "No game on the phone yet: start once online" }
         if maps.isEmpty { return gameData == nil ? "No map list yet: start once online" : "No maps on the phone" }
         return nil
     }
 
     func start() {
-        guard blocker == nil, let game = Skirmish.cachedGame() else { return }
+        guard downloading == nil, loaded else { return }
+        downloadError = nil
+        if needsDownload {
+            // The game and map from BAR's mirrors, then the start.
+            downloading = 0
+            let m = map
+            Task {
+                do {
+                    _ = try await OfficialFiles.shared.ensureOffline(map: m) { p in
+                        Task { @MainActor [weak self] in self?.downloading = p.fraction }
+                    }
+                    downloading = nil
+                    start()
+                } catch {
+                    downloading = nil
+                    downloadError = OfficialFiles.plainWords(error)
+                }
+            }
+            return
+        }
+        guard blocker == nil, let game = OfflinePlay.game else { return }
         var s = Skirmish(game: game)
         s.map = map
         s.boxes = StartBoxes.forTeams(2, map: selected)
@@ -106,7 +153,7 @@ struct SkirmishScreen: View {
             header
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
-                    BarHeading("Map", extra: model.maps.isEmpty ? nil : "\(model.maps.count) on the phone").padding(.top, 12)
+                    BarHeading("Map", extra: model.maps.isEmpty ? nil : OfflinePlay.fromMirrors ? "\(model.maps.count)" : "\(model.maps.count) on the phone").padding(.top, 12)
                     mapStrip.padding(.top, 8)
                     BarHeading("Opponent", extra: "BARb").padding(.top, 14)
                     DifficultyPicker(selection: $model.difficulty).padding(.top, 8)
@@ -192,9 +239,9 @@ struct SkirmishScreen: View {
             if let b = model.blocker, model.loaded {
                 Text(b).barText(11, .regular, Bar.orange)
             }
-            BarButton("Start \(model.selected?.titleParts.0 ?? "skirmish")", kind: .link, size: 15, face: .heading,
-                      height: Bar.primaryTouch) { model.start() }
-                .disabled(model.blocker != nil)
+            BarButton("\(model.needsDownload ? "Download and start" : "Start") \(model.selected?.titleParts.0 ?? "skirmish")",
+                      kind: .link, size: 15, face: .heading, height: Bar.primaryTouch) { model.start() }
+                .disabled(model.downloading != nil || (model.blocker != nil && model.downloadError == nil))
         }
         .padding(.vertical, 6)
     }

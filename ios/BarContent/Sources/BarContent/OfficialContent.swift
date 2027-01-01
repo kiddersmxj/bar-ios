@@ -253,6 +253,15 @@ public final class OfficialContent: @unchecked Sendable {
         return GamePlan(version: v, entries: entries.count, pool: pool, sdp: sdp)
     }
 
+    /// The game name a rapid tag points at now (`byar:test`: BAR's current build), from
+    /// BAR's `versions.gz`.
+    public func currentGame(tag: String = "byar:test") async throws -> String {
+        let gz = try await get(configuration.rapidRepo.appendingPathComponent("versions.gz"), what: "versions.gz")
+        let versions = Rapid.parseVersions(String(decoding: try Gzip.decompress(gz), as: UTF8.self))
+        guard let v = versions.first(where: { $0.tag == tag }) else { throw OfficialError.gameNotFound(tag) }
+        return v.name
+    }
+
     /// The map's entry in BAR's file search.
     public func find(map name: String) async throws -> MirrorFile {
         var c = URLComponents(url: configuration.mapSearch, resolvingAgainstBaseURL: false)!

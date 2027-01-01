@@ -1,4 +1,5 @@
 import BarContent
+import BarLobby
 import Foundation
 
 /// The exact game and map a BAR room uses, fetched from BAR's own mirrors into the
@@ -49,6 +50,48 @@ final class OfficialFiles: @unchecked Sendable {
             AppLog.write("official content: \(game) / \(map) failed: \(error)")
             throw error
         }
+    }
+
+    // MARK: Offline skirmish with no content server (docs/offline.md)
+
+    /// Maps offered offline when there is no content server: a few of BAR's, fetched from
+    /// its mirrors on first use (config/phone/starter-maps.json, the lobby data of each).
+    static let starterMaps: [GameMap] = {
+        guard let url = Bundle.main.url(forResource: "starter-maps", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let list = try? JSONDecoder().decode(MapList.self, from: data) else { return [] }
+        return list.maps
+    }()
+
+    /// The game offline skirmish plays with no content server: BAR's build fetched last.
+    static var offlineGame: String? {
+        get { UserDefaults.standard.string(forKey: "BarOfflineGame") }
+        set { UserDefaults.standard.set(newValue, forKey: "BarOfflineGame") }
+    }
+
+    /// The offline game is on the phone.
+    var hasOfflineGame: Bool { Self.offlineGame.map { content.has(game: $0) } ?? false }
+
+    /// What offline skirmish needs before it starts: the game (BAR's current build, once)
+    /// and the map. Returns the game to play.
+    func ensureOffline(map: String, progress: @escaping @Sendable (OfficialProgress) -> Void) async throws -> String {
+        var game = Self.offlineGame
+        if game == nil || !content.has(game: game!) {
+            game = try await content.currentGame()
+        }
+        let g = game!
+        AppLog.write("offline content: \(g) and \(map) from BAR's mirrors")
+        do {
+            let r = try await content.ensure(game: g, map: content.has(map: map) ? nil : map, progress: progress)
+            AppLog.write(String(format: "offline content: done in %.0f s, game %@ (%d fetched, %lld bytes), map %@ (%lld bytes)",
+                                r.seconds, r.gameHash ?? "already there", r.poolFetched, r.poolBytes,
+                                r.mapFile ?? "already there", r.mapBytes))
+        } catch {
+            AppLog.write("offline content: \(g) / \(map) failed: \(error)")
+            throw error
+        }
+        Self.offlineGame = g
+        return g
     }
 
     /// A failed download in plain words for the room screen.

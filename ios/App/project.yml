@@ -39,6 +39,9 @@ targets:
       # Game options for an offline game's start script (Skirmish.swift).
       - path: ../../config/phone/modoptions.conf
         buildPhase: resources
+      # Offline skirmish maps with no content server (OfficialFiles).
+      - path: ../../config/phone/starter-maps.json
+        buildPhase: resources
     dependencies:
       - package: BarContent
       - package: BarLobby

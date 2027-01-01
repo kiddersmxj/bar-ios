@@ -147,6 +147,16 @@ final class LaunchFlow {
         AppLog.write("launch: signed in on \(device)")
     }
 
+    /// Skirmish on the phone instead of signing in: the offline home (docs/offline.md).
+    func playOffline() {
+        task?.cancel()
+        running = false
+        failure = nil
+        accountScreen = .none
+        AppLog.write("launch: play offline")
+        LobbyApp.shared.enterOffline()
+    }
+
     /// Sign in here: take the name back from the other device.
     func signInHere() {
         elsewhere = nil
@@ -157,7 +167,7 @@ final class LaunchFlow {
     /// else the sign-in form, so nothing signs in until the player asks.
     func notNow() {
         elsewhere = nil
-        if OfflinePlay.contentReady {
+        if OfflinePlay.available {
             LobbyApp.shared.enterOffline()
         } else {
             barName = BarAccount.name ?? barName
@@ -215,6 +225,11 @@ final class LaunchFlow {
             }
             chooseServer = true
             running = false
+            return
+        }
+        // Test hook: `-BarTestOffline YES` goes to the offline home, as Play offline.
+        if UserDefaults.standard.bool(forKey: "BarTestOffline") && OfflinePlay.available {
+            playOffline()
             return
         }
         if official {

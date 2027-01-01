@@ -129,7 +129,10 @@ final class JoinViewController: ShellViewController, UITextFieldDelegate {
     @objc private func join() {
         view.endEditing(true)
         guard !EngineHost.shared.running else { return }
-        let host = hostField.text?.trimmingCharacters(in: .whitespaces) ?? ""
+        // An offline game (-BarSkirmish YES) joins no host: loopback stands in for it.
+        let skirmish = UserDefaults.standard.bool(forKey: "BarSkirmish")
+        var host = hostField.text?.trimmingCharacters(in: .whitespaces) ?? ""
+        if skirmish && host.isEmpty { host = "127.0.0.1" }
         let name = nameField.text?.trimmingCharacters(in: .whitespaces) ?? ""
         guard !host.isEmpty, host.allSatisfy({ $0.isLetter || $0.isNumber || ".-:".contains($0) }) else {
             errorLabel.text = "Host must be a name or an address"; return
@@ -142,7 +145,7 @@ final class JoinViewController: ShellViewController, UITextFieldDelegate {
               name.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "_-[]".contains($0)) }) else {
             errorLabel.text = "Name: letters, digits, _ - [ ], up to 32"; return
         }
-        Settings.host = host
+        if !skirmish { Settings.host = host }
         Settings.port = port
         Settings.playerName = name
         Push.shared.sendToLobby()

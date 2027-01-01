@@ -1,0 +1,293 @@
+{
+ "hostMap": "Red Comet Remake 1.8",
+ "maps": [
+  {
+   "archive": "maps/fallendell_v4.sd7",
+   "author": "Aquanim, [teh]Beherith (mysterme@gmail.com)",
+   "description": "4 player map by Aquanim, Remade by [teh]Beherith",
+   "elmos": {
+    "x": 6144,
+    "z": 5120
+   },
+   "extractorRadius": 90,
+   "height": {
+    "max": 895,
+    "min": -105
+   },
+   "hostMap": false,
+   "images": {
+    "height": 853,
+    "minimap": "",
+    "thumb": "",
+    "thumbHeight": 213,
+    "thumbWidth": 256,
+    "width": 1024
+   },
+   "maxMetal": 0.66,
+   "maxPlayers": 4,
+   "mobile": false,
+   "name": "Fallendell_V4",
+   "size": {
+    "x": 12,
+    "z": 10
+   },
+   "startBoxes": [
+    {
+     "allyTeam": 0,
+     "bottom": 1.0,
+     "left": 0.0,
+     "right": 0.2,
+     "top": 0.0
+    },
+    {
+     "allyTeam": 1,
+     "bottom": 1.0,
+     "left": 0.8,
+     "right": 1.0,
+     "top": 0.0
+    }
+   ],
+   "startPositions": [
+    {
+     "fx": 0.1872,
+     "fz": 0.1562,
+     "team": 0,
+     "x": 1150,
+     "z": 800
+    },
+    {
+     "fx": 0.8138,
+     "fz": 0.8203,
+     "team": 1,
+     "x": 5000,
+     "z": 4200
+    },
+    {
+     "fx": 0.8138,
+     "fz": 0.293,
+     "team": 2,
+     "x": 5000,
+     "z": 1500
+    },
+    {
+     "fx": 0.179,
+     "fz": 0.7031,
+     "team": 3,
+     "x": 1100,
+     "z": 3600
+    }
+   ],
+   "tidal": 15,
+   "wind": {
+    "max": 19,
+    "min": 1
+   }
+  },
+  {
+   "archive": "maps/quicksilver_remake_1.24.sd7",
+   "author": "IceXuick, original from Cheesecan",
+   "description": "Quicksilver V1 Remake | BAR Certified",
+   "elmos": {
+    "x": 7168,
+    "z": 7168
+   },
+   "extractorRadius": 120,
+   "height": {
+    "max": 325,
+    "min": -80
+   },
+   "hostMap": false,
+   "images": {
+    "height": 1024,
+    "minimap": "",
+    "thumb": "",
+    "thumbHeight": 256,
+    "thumbWidth": 256,
+    "width": 1024
+   },
+   "maxMetal": 1.3,
+   "maxPlayers": 4,
+   "mobile": false,
+   "name": "Quicksilver Remake 1.24",
+   "size": {
+    "x": 14,
+    "z": 14
+   },
+   "startBoxes": [
+    {
+     "allyTeam": 0,
+     "bottom": 0.315,
+     "left": 0.0,
+     "right": 1.0,
+     "top": 0.0
+    },
+    {
+     "allyTeam": 1,
+     "bottom": 1.0,
+     "left": 0.0,
+     "right": 1.0,
+     "top": 0.75
+    }
+   ],
+   "startPositions": [
+    {
+     "fx": 0.314,
+     "fz": 0.7939,
+     "team": 0,
+     "x": 2251,
+     "z": 5691
+    },
+    {
+     "fx": 0.6461,
+     "fz": 0.2061,
+     "team": 1,
+     "x": 4631,
+     "z": 1477
+    },
+    {
+     "fx": 0.2939,
+     "fz": 0.344,
+     "team": 2,
+     "x": 2107,
+     "z": 2466
+    },
+    {
+     "fx": 0.7879,
+     "fz": 0.722,
+     "team": 3,
+     "x": 5648,
+     "z": 5175
+    }
+   ],
+   "tidal": 10,
+   "wind": {
+    "max": 17,
+    "min": 3
+   }
+  },
+  {
+   "archive": "maps/red_comet_remake_1.8.sd7",
+   "author": "IceXuick, original from NoiZe",
+   "description": "Red Comet Remake | BAR Certified",
+   "elmos": {
+    "x": 6144,
+    "z": 4096
+   },
+   "extractorRadius": 120,
+   "height": {
+    "max": 400,
+    "min": 100
+   },
+   "hostMap": false,
+   "images": {
+    "height": 683,
+    "minimap": "",
+    "thumb": "",
+    "thumbHeight": 170,
+    "thumbWidth": 256,
+    "width": 1024
+   },
+   "maxMetal": 0.75,
+   "maxPlayers": 10,
+   "mobile": false,
+   "name": "Red Comet Remake 1.8",
+   "size": {
+    "x": 12,
+    "z": 8
+   },
+   "startBoxes": [
+    {
+     "allyTeam": 0,
+     "bottom": 1.0,
+     "left": 0.0,
+     "right": 0.2,
+     "top": 0.0
+    },
+    {
+     "allyTeam": 1,
+     "bottom": 1.0,
+     "left": 0.8,
+     "right": 1.0,
+     "top": 0.0
+    }
+   ],
+   "startPositions": [
+    {
+     "fx": 0.1706,
+     "fz": 0.8633,
+     "team": 0,
+     "x": 1048,
+     "z": 3536
+    },
+    {
+     "fx": 0.8242,
+     "fz": 0.1169,
+     "team": 1,
+     "x": 5064,
+     "z": 479
+    },
+    {
+     "fx": 0.1061,
+     "fz": 0.4766,
+     "team": 2,
+     "x": 652,
+     "z": 1952
+    },
+    {
+     "fx": 0.904,
+     "fz": 0.5085,
+     "team": 3,
+     "x": 5554,
+     "z": 2083
+    },
+    {
+     "fx": 0.3805,
+     "fz": 0.7908,
+     "team": 4,
+     "x": 2338,
+     "z": 3239
+    },
+    {
+     "fx": 0.6136,
+     "fz": 0.2095,
+     "team": 5,
+     "x": 3770,
+     "z": 858
+    },
+    {
+     "fx": 0.3184,
+     "fz": 0.0457,
+     "team": 6,
+     "x": 1956,
+     "z": 187
+    },
+    {
+     "fx": 0.6855,
+     "fz": 0.9529,
+     "team": 7,
+     "x": 4212,
+     "z": 3903
+    },
+    {
+     "fx": 0.4792,
+     "fz": 0.3181,
+     "team": 8,
+     "x": 2944,
+     "z": 1303
+    },
+    {
+     "fx": 0.5275,
+     "fz": 0.6389,
+     "team": 9,
+     "x": 3241,
+     "z": 2617
+    }
+   ],
+   "tidal": 0,
+   "wind": {
+    "max": 4,
+    "min": 1
+   }
+  }
+ ]
+}
