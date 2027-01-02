@@ -147,6 +147,19 @@ haptics lines. `touch-v2-0002` follows `touch-v2-0001`, next to whose
 To make a new iOS patch, edit the prepared tree and save `git diff -- <files>` there as
 `patches/recoil/<group>-NNNN-<name>.patch`.
 
+### Upstream
+
+Patches that open Recoil pull requests cover, and what to do when the Recoil pin moves
+past them:
+
+| Ours | Upstream | When it merges |
+|---|---|---|
+| `net-0001` | [#4067](https://github.com/beyond-all-reason/RecoilEngine/pull/4067) | Drop ours. `net-0004` uses only `StartHeartbeat` and `StopHeartbeat` and checks `HeartbeatRunning`, so it keeps working |
+| `syncdbg-0001` | [#4070](https://github.com/beyond-all-reason/RecoilEngine/pull/4070) | Drop ours |
+| `cache-0001` | Part of [#4068](https://github.com/beyond-all-reason/RecoilEngine/pull/4068) | Keep ours: it saves the cache after every archive hash, and iOS ends apps without an exit |
+| `perf-0003` | Part of [#4069](https://github.com/beyond-all-reason/RecoilEngine/pull/4069) | Rebase; ours could shrink to the VBO `glGetError` part |
+| `base/upstream-3880` | Merged [#4035](https://github.com/beyond-all-reason/RecoilEngine/pull/4035), open [#4042](https://github.com/beyond-all-reason/RecoilEngine/pull/4042) | Port 3880 again when the base moves. #4042 changes the float to int helpers: take it only as the x86 players' engine has it, or phones desync |
+
 ### Measured
 
 A clean clone built from nothing on an Apple Silicon Mac (Xcode 27.0), 2027-01-01,
