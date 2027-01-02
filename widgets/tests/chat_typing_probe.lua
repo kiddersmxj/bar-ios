@@ -9,7 +9,7 @@ function widget:GetInfo()
 	return {
 		name = "Chat Typing Probe",
 		desc = "Taps Chat twice and logs BAR's chat line and the console (Simulator test)",
-		author = "kiddersmxj",
+		author = "test",
 		date = "2027-01-02",
 		license = "GPL v2 or later",
 		layer = 0,
