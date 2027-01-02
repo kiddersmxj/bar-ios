@@ -28,6 +28,15 @@
 // window surface on the old layer (the engine has deleted its context by then).
 // The next game's first context makes a new surface on the new layer.
 //
+// Background GPU gate: iOS ends an app that submits GPU work from the background.
+// The engine's waits while hidden (Recoil ios-0005, net-0004) cover drawing and
+// loading, but a thread can be inside a GL call when the app leaves. So every
+// Vulkan queue submit and present Zink makes goes through a gate here, which holds
+// the calling thread from the moment the app enters the background until it is
+// active again (bar_display_gpu_allowed). scripts/engine-lib.sh renames MoltenVK's
+// vkGetInstanceProcAddr and vkGetDeviceProcAddr to BARVK_*; the ones below wrap
+// them and hand Zink gated queue functions.
+//
 // Touches: GameView calls bar_display_touch on the main thread. They go to the
 // engine as SDL finger events with SDL_PushEvent (thread safe), and the first
 // finger also as mouse events unless SDL_HINT_TOUCH_MOUSE_EVENTS is "0", which
@@ -45,6 +54,7 @@
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
 #include <string.h>
 #include "BarDisplay.h"
 
@@ -417,6 +427,122 @@ void bar_display_visible(int visible)
 	SDL_PushEvent(&e);
 }
 
+// ---- background GPU gate (see the top of the file)
+
+typedef void (*BarVkVoidFunction)(void);
+typedef int32_t BarVkResult;
+extern BarVkVoidFunction BARVK_vkGetInstanceProcAddr(void *instance, const char *name);
+extern BarVkVoidFunction BARVK_vkGetDeviceProcAddr(void *device, const char *name);
+typedef BarVkResult (*BarQueueSubmit)(void *queue, uint32_t count, const void *submits, void *fence);
+typedef BarVkResult (*BarQueuePresent)(void *queue, const void *info);
+
+// Set from didEnterBackground until the app is active again.
+static atomic_int gpuBlocked;
+// Submits inside the driver now, so closing the gate can wait for them.
+static atomic_int gpuInSubmit;
+static atomic_int gpuHeld;
+static _Atomic(BarQueueSubmit) realQueueSubmit, realQueueSubmit2, realQueueSubmit2KHR, realQueueBindSparse;
+static _Atomic(BarQueuePresent) realQueuePresent;
+
+static void gateEnter(const char *what)
+{
+	for (;;) {
+		atomic_fetch_add(&gpuInSubmit, 1);
+		if (!atomic_load(&gpuBlocked))
+			return;
+		atomic_fetch_sub(&gpuInSubmit, 1);
+		if (atomic_fetch_add(&gpuHeld, 1) == 0)
+			NSLog(@"bar: gpu gate: %s held, the app is in the background", what);
+		while (atomic_load(&gpuBlocked))
+			usleep(20000);
+	}
+}
+
+static void gateLeave(void) { atomic_fetch_sub(&gpuInSubmit, 1); }
+
+static BarVkResult gatedQueueSubmit(void *q, uint32_t n, const void *s, void *f)
+{
+	gateEnter("vkQueueSubmit");
+	BarVkResult r = atomic_load(&realQueueSubmit)(q, n, s, f);
+	gateLeave();
+	return r;
+}
+static BarVkResult gatedQueueSubmit2(void *q, uint32_t n, const void *s, void *f)
+{
+	gateEnter("vkQueueSubmit2");
+	BarVkResult r = atomic_load(&realQueueSubmit2)(q, n, s, f);
+	gateLeave();
+	return r;
+}
+static BarVkResult gatedQueueSubmit2KHR(void *q, uint32_t n, const void *s, void *f)
+{
+	gateEnter("vkQueueSubmit2KHR");
+	BarVkResult r = atomic_load(&realQueueSubmit2KHR)(q, n, s, f);
+	gateLeave();
+	return r;
+}
+static BarVkResult gatedQueueBindSparse(void *q, uint32_t n, const void *s, void *f)
+{
+	gateEnter("vkQueueBindSparse");
+	BarVkResult r = atomic_load(&realQueueBindSparse)(q, n, s, f);
+	gateLeave();
+	return r;
+}
+static BarVkResult gatedQueuePresent(void *q, const void *info)
+{
+	gateEnter("vkQueuePresentKHR");
+	BarVkResult r = atomic_load(&realQueuePresent)(q, info);
+	gateLeave();
+	return r;
+}
+
+BarVkVoidFunction vkGetDeviceProcAddr(void *device, const char *name);
+
+// The gated stand-in for a queue function, after keeping the real one; else f.
+static BarVkVoidFunction gated(const char *name, BarVkVoidFunction f)
+{
+	if (!f || !name) return f;
+#define GATE(N, REAL, T, FN) if (strcmp(name, N) == 0) { \
+		if (atomic_exchange(&REAL, (T)f) == NULL) NSLog(@"bar: gpu gate on %s", N); \
+		return (BarVkVoidFunction)FN; }
+	GATE("vkQueueSubmit", realQueueSubmit, BarQueueSubmit, gatedQueueSubmit)
+	GATE("vkQueueSubmit2", realQueueSubmit2, BarQueueSubmit, gatedQueueSubmit2)
+	GATE("vkQueueSubmit2KHR", realQueueSubmit2KHR, BarQueueSubmit, gatedQueueSubmit2KHR)
+	GATE("vkQueueBindSparse", realQueueBindSparse, BarQueueSubmit, gatedQueueBindSparse)
+	GATE("vkQueuePresentKHR", realQueuePresent, BarQueuePresent, gatedQueuePresent)
+#undef GATE
+	if (strcmp(name, "vkGetDeviceProcAddr") == 0)
+		return (BarVkVoidFunction)vkGetDeviceProcAddr;
+	return f;
+}
+
+// Zink's entries into Vulkan (Mesa ios-0004 and ios-gfx-0001), in place of MoltenVK's.
+BarVkVoidFunction vkGetDeviceProcAddr(void *device, const char *name)
+{
+	return gated(name, BARVK_vkGetDeviceProcAddr(device, name));
+}
+
+BarVkVoidFunction vkGetInstanceProcAddr(void *instance, const char *name)
+{
+	return gated(name, BARVK_vkGetInstanceProcAddr(instance, name));
+}
+
+void bar_display_gpu_allowed(int allowed)
+{
+	if (allowed) {
+		if (atomic_exchange(&gpuBlocked, 0))
+			NSLog(@"bar: gpu gate open, %d submits held while in the background", atomic_exchange(&gpuHeld, 0));
+		return;
+	}
+	if (atomic_exchange(&gpuBlocked, 1))
+		return;
+	// Let a submit already inside the driver finish, as iOS allows GPU work until
+	// didEnterBackground returns. 1 s at most.
+	int waited = 0;
+	while (atomic_load(&gpuInSubmit) > 0 && waited < 100) { usleep(10000); waited++; }
+	NSLog(@"bar: gpu gate closed%s", atomic_load(&gpuInSubmit) > 0 ? ", a submit still in the driver after 1 s" : "");
+}
+
 // ---- touches, from the main thread
 
 static const SDL_TouchID touchDevice = 1;
@@ -513,6 +639,7 @@ void bar_display_detach(void) {}
 void bar_display_touch(int p, const void *k, double x, double y, double f) { (void)p; (void)k; (void)x; (void)y; (void)f; }
 int bar_display_frames(void) { return 0; }
 void bar_display_visible(int v) { (void)v; }
+void bar_display_gpu_allowed(int a) { (void)a; }
 void bar_display_quit(void) {}
 
 #endif

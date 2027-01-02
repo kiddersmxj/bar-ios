@@ -18,9 +18,14 @@ void bar_display_detach(void);
 void bar_display_touch(int phase, const void *key, double x, double y, double pressure);
 /// Frames presented so far.
 int bar_display_frames(void);
-/// The app left (0) or came back to (1) the foreground: stops and restarts the
-/// engine's drawing (Recoil ios-0005), as iOS ends an app that draws in the background.
+/// The app left (0) or came back to (1) the foreground: the engine waits, drawing
+/// nothing and loading nothing, until it is back (Recoil ios-0005 and net-0004), as
+/// iOS ends an app that draws in the background.
 void bar_display_visible(int visible);
+/// 0 from didEnterBackground, 1 once the app is active again: while 0, every Vulkan
+/// queue submit and present waits (the background GPU gate, BarDisplay.m). Closing
+/// waits up to 1 s for a submit already in the driver.
+void bar_display_gpu_allowed(int allowed);
 /// Asks the engine to quit, as closing its window would (SDL_QUIT). Test runs only.
 void bar_display_quit(void);
 

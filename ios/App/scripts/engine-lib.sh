@@ -8,7 +8,8 @@
 #   link.args             linker arguments, one per line
 # The static libraries stay in the build tree; link.args names them in place.
 # GFX=1 also writes libSDL2-bar.a (SDL with the calls BarDisplay.m replaces renamed
-# to BARSDL_*) and adds Mesa (ios/mesa/static.sh) and the static MoltenVK.
+# to BARSDL_*) and adds Mesa (ios/mesa/static.sh) and the static MoltenVK, in a copy
+# with its two proc address calls renamed to BARVK_* (the GPU gate in BarDisplay.m).
 set -eu
 PLAT=${PLAT:-sim}
 case $PLAT in sim|dev) ;; *) echo "PLAT must be sim or dev" >&2; exit 2 ;; esac
@@ -64,6 +65,14 @@ if [ "${GFX:-0}" = 1 ]; then
   # MESA_LIB links a Mesa archive of one's own (a patched Mesa under test).
   MESA=${MESA_LIB:-$BAR_BUILD_ROOT/ios-mesa-$PLAT/lib/libbar-mesa.a}
   [ -f "$MVK" ] && [ -f "$MESA" ] || { echo "need $MVK and $MESA (ios/mesa/static.sh)" >&2; exit 1; }
+  # Zink's two ways into Vulkan, renamed BARVK_* in a copy of MoltenVK: BarDisplay.m
+  # wraps them, so every queue submit and present passes its background GPU gate.
+  /opt/homebrew/opt/llvm/bin/llvm-objcopy --redefine-sym _vkGetInstanceProcAddr=_BARVK_vkGetInstanceProcAddr \
+    --redefine-sym _vkGetDeviceProcAddr=_BARVK_vkGetDeviceProcAddr "$MVK" "$OUT/libMoltenVK-bar.a"
+  for f in vkGetInstanceProcAddr vkGetDeviceProcAddr; do
+    nm "$OUT/libMoltenVK-bar.a" 2>/dev/null | grep -q " T _BARVK_$f\$" || { echo "MoltenVK rename of $f failed" >&2; exit 1; }
+  done
+  MVK=$OUT/libMoltenVK-bar.a
 fi
 
 # Linker arguments: force-load the objects (static initialisers register config vars
@@ -84,7 +93,7 @@ fi
   if [ "${GFX:-0}" = 1 ]; then
     echo "$MESA"
     echo "$MVK"
-    # Zink takes vkGetInstanceProcAddr from MoltenVK directly (Mesa ios-gfx-0001).
+    # Zink takes vkGetInstanceProcAddr directly (Mesa ios-gfx-0001): BarDisplay.m's.
     echo "-Wl,-u,_vkGetInstanceProcAddr"
     for fw in Metal IOSurface QuartzCore UIKit Foundation CoreGraphics; do echo "-framework"; echo "$fw"; done
     echo "-lz"
