@@ -6,7 +6,7 @@
 -- writes `LuaUI/bar-app-away` in the write dir before it stops the engine's drawing,
 -- and removes it when the player is back. BAR lets user widgets read files only under
 -- LuaUI/, so the file lives there. The engine runs this Update in the same loop
--- turn in which it stops (Recoil ios-0005 waits in Draw, after the Lua updates), so
+-- turn in which it stops (Recoil net-0004 waits in Draw, after the Lua updates), so
 -- the pause goes out before the engine thread stops. The pause is BAR's own, the one
 -- the HUD's pause sends, and the phone is the host, so the server stops making frames
 -- and BARb stops with the simulation. The game stays paused on return until the
