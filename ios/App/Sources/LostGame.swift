@@ -10,6 +10,9 @@ enum LostReason: Equatable {
     case disconnected
     /// As above, after iOS had suspended the app for longer than the host waits.
     case awayTooLong(seconds: Int)
+    /// Back from the background without a suspension, the host had sent nothing for
+    /// this long: it has dropped us, or the link is gone.
+    case hostSilent(seconds: Int)
     /// The host ended our part in the game (kick, timeout on its side, shut down).
     case removed(String)
     /// The lobby says this room's game is over while we still sit in it: the game on
@@ -18,7 +21,7 @@ enum LostReason: Equatable {
 
     var title: String {
         switch self {
-        case .disconnected, .removed: return "Disconnected from the game"
+        case .disconnected, .removed, .hostSilent: return "Disconnected from the game"
         case .awayTooLong: return "You were away too long"
         case .gameOver: return "This game has ended"
         }
@@ -30,6 +33,8 @@ enum LostReason: Equatable {
             return "The connection to the host was lost."
         case .awayTooLong(let s):
             return "BAR was paused for \(s / 60 > 0 ? "\(s / 60) min \(s % 60) s" : "\(s) s"), and the host stopped hearing from you."
+        case .hostSilent(let s):
+            return "The host has sent nothing for \(s) s. It has dropped you, or the connection is gone."
         case .removed(let why):
             return why.isEmpty ? "The host removed you from the game." : "The host said: \(why)"
         case .gameOver:
