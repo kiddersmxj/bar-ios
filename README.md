@@ -84,7 +84,8 @@ uses them ([docs/content.md](docs/content.md)).
 
 Experimental. `make -C ios/App ipa` makes an unsigned `Bar.ipa` with no BAR art in it,
 for a tool that re-signs it with your own Apple ID, such as SideStore or AltStore. The
-app fetches BAR's lobby art from BAR's public sources on first launch. Whether a free
+app fetches BAR's lobby art from BAR's public sources on first launch. It has not yet
+been installed on a phone through one of those tools. Whether a free
 Apple ID can sign the increased memory limit and extended virtual addressing
 entitlements is not confirmed; without them, phones with less memory may run out of
 memory in a game. Its icon is original art made for this project by an image model from

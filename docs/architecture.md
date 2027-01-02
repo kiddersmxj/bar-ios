@@ -129,6 +129,8 @@ leaves the foreground.
   the host kept us and how far behind we are, or, when the host has sent nothing for
   10 s, the lost notice with the way back to the room and its Rejoin. Rejoining
   replays the game from the start, so a client that is only behind catches up instead.
+- Known gap: leaving in about the first second of loading gives no return line and no
+  banner. The GPU gate holds a GL step there, so no wait runs.
 - Measured on an iPhone 12: 20 s and 45 s away both caught up with 0 sync errors. After
   the host's network timeout (about 2 minutes in game) the host drops the player.
 - Recoil `net-0002`: a client whose host keeps sending but acknowledges nothing for 20 s

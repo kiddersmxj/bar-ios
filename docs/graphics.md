@@ -156,7 +156,7 @@ peaked at 1446 MB.
 | `mem-0011`, `ProjectileAtlasReloadable = 0` | No CPU copy of the projectile atlases | 24 MB |
 | `mem-0012`, `PreloadBuildableModelsOnly` | Preload only models the teams can build | 0.1 to 0.2 GB at the load peak |
 | `mem-0013`, `ROAMInitialPoolSize` | Terrain mesh pools start at 256K nodes and grow | Most of 192 MB |
-| `mem-0014`, `mem-0015` | Font buffers start at 16K vertices; model piece pools grow on demand | Small; measured together with `mem-0011` to `mem-0013` |
+| `mem-0014`, `mem-0015` | Font buffers start at 16K vertices; model piece pools (3DO, S3O, Assimp, glTF) grow on demand | Small; measured together with `mem-0011` to `mem-0013` |
 | `mem-0016`, `ModelsToGPUOnFirstDraw` | Models reach the GPU buffers when first drawn | 0.2 GB in game, 0.44 GB at the load peak |
 | `mem-0017` | Lua model previews work before the model's first draw | Needed by `mem-0016` |
 | `mem-snd-0001`, `SoundBufferMemoryMB` | Cap on decoded sound; least recently played sounds are dropped | 73 MB uncapped in a late 2v2 |
