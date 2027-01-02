@@ -1,0 +1,119 @@
+diff --git a/rts/Lua/LuaUnsyncedCtrl.cpp b/rts/Lua/LuaUnsyncedCtrl.cpp
+index da5a397b..7119e3a5 100644
+--- a/rts/Lua/LuaUnsyncedCtrl.cpp
++++ b/rts/Lua/LuaUnsyncedCtrl.cpp
+@@ -110,6 +110,7 @@
+ #include <SDL_keyboard.h>
+ #include <SDL_clipboard.h>
+ #include <SDL_mouse.h>
++#include <SDL_events.h>
+ 
+ // MinGW defines this for a WINAPI function
+ #undef SendMessage
+@@ -268,6 +269,8 @@ bool LuaUnsyncedCtrl::PushEntries(lua_State* L)
+ 	REGISTER_LUA_CFUNC(SetMouseCursor);
+ 	REGISTER_LUA_CFUNC(TouchHaptic);
+ 	REGISTER_LUA_CFUNC(SetTouchRegions);
++	REGISTER_LUA_CFUNC(TouchKey);
++	REGISTER_LUA_CFUNC(TouchKeyboard);
+ 	REGISTER_LUA_CFUNC(WarpMouse);
+ 
+ 	REGISTER_LUA_CFUNC(SetClipboard);
+@@ -3280,6 +3283,84 @@ int LuaUnsyncedCtrl::SetTouchRegions(lua_State* L)
+ }
+ 
+ 
++/*** Presses and releases Return or Escape, as a keyboard would: a touch control for
++ * the two keys a phone lacks while its keyboard is hidden. In a game's chat,
++ * Return opens the line (and sends it) and Escape closes it. The key goes through the
++ * normal SDL event queue, so widgets and the engine see it as a real key. Only LuaUI
++ * may press them, and only these two keys.
++ *
++ * @function Spring.TouchKey
++ * @param key "return"|"escape"
++ * @return boolean pressed
++ */
++int LuaUnsyncedCtrl::TouchKey(lua_State* L)
++{
++	if (CLuaHandle::GetHandle(L) != luaUI) {
++		lua_pushboolean(L, false);
++		return 1;
++	}
++
++	const std::string name = luaL_checkstring(L, 1);
++	SDL_Keycode sym = SDLK_UNKNOWN;
++	SDL_Scancode scan = SDL_SCANCODE_UNKNOWN;
++
++	if (name == "return") {
++		sym = SDLK_RETURN;
++		scan = SDL_SCANCODE_RETURN;
++	} else if (name == "escape") {
++		sym = SDLK_ESCAPE;
++		scan = SDL_SCANCODE_ESCAPE;
++	} else {
++		lua_pushboolean(L, false);
++		return 1;
++	}
++
++	SDL_Event e;
++	memset(&e, 0, sizeof(e));
++	e.key.keysym.sym = sym;
++	e.key.keysym.scancode = scan;
++	e.key.keysym.mod = KMOD_NONE;
++
++	e.type = SDL_KEYDOWN;
++	e.key.state = SDL_PRESSED;
++	const bool down = SDL_PushEvent(&e) == 1;
++
++	e.type = SDL_KEYUP;
++	e.key.state = SDL_RELEASED;
++	const bool up = SDL_PushEvent(&e) == 1;
++
++	lua_pushboolean(L, down && up);
++	return 1;
++}
++
++
++// The BAR iOS app defines bar_keyboard and shows or hides the iOS keyboard. This
++// empty weak default lets every other build link.
++#if defined(__GNUC__) || defined(__clang__)
++extern "C" __attribute__((weak)) void bar_keyboard(int show) {}
++#else
++extern "C" void bar_keyboard(int show) {}
++#endif
++
++/*** Shows or hides a touch device's on-screen keyboard, for a text line a widget has
++ * open (a game's chat). Games call SDLStartTextInput freely on the desktop, where it
++ * shows nothing, so it cannot be what brings up a phone's keyboard. Only LuaUI may
++ * call it; builds without an on-screen keyboard ignore it.
++ *
++ * @function Spring.TouchKeyboard
++ * @param show boolean
++ * @return nil
++ */
++int LuaUnsyncedCtrl::TouchKeyboard(lua_State* L)
++{
++	if (CLuaHandle::GetHandle(L) != luaUI)
++		return 0;
++
++	bar_keyboard(luaL_checkboolean(L, 1)? 1: 0);
++	return 0;
++}
++
++
+ /******************************************************************************
+  * LOS Colors
+  * @section loscolors
+diff --git a/rts/Lua/LuaUnsyncedCtrl.h b/rts/Lua/LuaUnsyncedCtrl.h
+index fbc079dd..cc9b44af 100644
+--- a/rts/Lua/LuaUnsyncedCtrl.h
++++ b/rts/Lua/LuaUnsyncedCtrl.h
+@@ -161,6 +161,8 @@ class LuaUnsyncedCtrl {
+ 		static int SetMouseCursor(lua_State* L);
+ 		static int TouchHaptic(lua_State* L);
+ 		static int SetTouchRegions(lua_State* L);
++		static int TouchKey(lua_State* L);
++		static int TouchKeyboard(lua_State* L);
+ 		static int SetClipboard(lua_State* L);
+ 
+ 		static int SetCameraOffset(lua_State* L);

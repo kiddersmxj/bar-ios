@@ -21,7 +21,7 @@ with a builder selected.
 
 | Panel | Where | Shown |
 |---|---|---|
-| Top bar | Top centre to right, hanging from the edge | Always: metal and energy (stored, storage, income, spend), wind, speed (against AI), Menu. A tap on a resource opens BAR's tooltip figures, with share and conversion sliders |
+| Top bar | Top centre to right, hanging from the edge | Always: metal and energy (stored, storage, income, spend), wind, speed (against AI), Chat, Menu. A tap on a resource opens BAR's tooltip figures, with share and conversion sliders |
 | Minimap | Top left | Always. A tap moves the camera, or gives the armed order there |
 | Banner | Under the top bar, one line | While something is armed, or a builder goes idle |
 | Bottom strip | Bottom left | Control groups with nothing selected; unit type cards and the queue with a selection; BAR's pregame queue before the start |
@@ -57,6 +57,37 @@ to green (placements and orders queue after the current ones); army and factorie
 to red (orders replace). Hold it with one thumb for a one-off, tap to latch. The default
 comes back with every new selection. A factory cell: tap +1, hold +5, hold longer +20, as
 click, shift+click and ctrl+click.
+
+### Chat
+
+Chat is BAR's own chat line, typed on the iOS keyboard. The top bar's Chat block (BAR's
+chat bubble from its player list, with the unread count) opens the line as Return does on
+a PC and unfolds the chat log, and the keyboard shows while the line is open. From there
+it is BAR's chat as on a PC: the Allies, All or Spectators button in front of the
+line (a tap cycles it), BAR's slash commands, history and completion. Return on the
+keyboard sends the line and hides the keyboard. While the line is open the block reads
+Cancel and closes it unsent, as Escape does. The menu's Chat still folds and unfolds the
+log.
+
+The keyboard covers the lower half of the screen in landscape. BAR draws its chat log and
+line in the upper part of the screen, under the top bar, so both stay above the keyboard;
+nothing moves the game view. Still to be seen on a phone (the Simulator does not draw the
+game).
+
+How typing reaches the engine: the app runs SDL with its dummy video driver
+([graphics.md](graphics.md)), which has no screen keyboard and takes no keys from UIKit,
+so until this nothing typed reached a game. SDL's own text input start is no signal for
+the keyboard: BAR calls `Spring.SDLStartTextInput` at load and in many widgets, where a
+desktop shows nothing (a first build that followed it had the keyboard up on the loading
+screen). So Mobile HUD asks for the keyboard while BAR's line is open
+(`WG.chat.isInputActive()`, `Spring.TouchKeyboard`), and the app's
+`ios/App/Sources/Engine/BarKeyboard.m` makes a key view on the game view first
+responder, which shows the keyboard, or resigns it. Typed text goes to the engine as `SDL_TEXTINPUT`, delete as
+Backspace, Return and Tab as their keys; a hardware keyboard adds Escape and the arrows.
+Letters arrive as text only, never as key presses, so they do not reach BAR's key
+bindings. No autocorrection or automatic capitals. Not yet supported: languages typed
+through composition (Chinese, Japanese), which need marked text. Chat is a network
+message, not simulation: no sync impact.
 
 ### Copied from BAR, not invented
 
@@ -118,6 +149,18 @@ behaviour sits behind a setting that is off by default, except the cursor on iOS
 - `/touchinject down|move|up|tap|hold|drag ...` plays fingers for the Mac test harness,
   only when the engine was started with `BAR_TOUCH_INJECT=1` in its environment.
 
+### Keys and keyboard (`touch-v2-0002`)
+
+`Spring.TouchKey(key)` presses and releases `return` or `escape` through SDL's event
+queue, so widgets and the engine see a real key. LuaUI only, and only those two keys:
+they open and close BAR's chat line, which BAR opens only on Return. A game widget on an
+engine without it emulates the two keys instead.
+
+`Spring.TouchKeyboard(show)` shows or hides the on-screen keyboard: the engine calls a
+weak `bar_keyboard(int show)` that does nothing in other builds, and the app defines the
+strong one. LuaUI only. BAR's sandbox hands both functions to user widgets like the
+other touch functions.
+
 ### Haptics (`touch-haptic-0001`)
 
 `Spring.TouchHaptic(kind)` plays haptic feedback: `light`, `medium`, `heavy`, `success`,
@@ -137,7 +180,7 @@ and context orders, medium for a hold, success for a placed building.
 | `Include/mobile_safe.lua` | Safe area from the app |
 | `touch_camera.lua` | Pan, zoom, tilt and rotate through `SetCameraState` |
 | `touch_layout.lua` | BAR's own switches for a phone (tooltips off, UI scale) |
-| `mobile_hud.lua` | Top bar, menu, speed, player list fold |
+| `mobile_hud.lua` | Top bar, Chat, menu, speed, player list fold |
 | `mobile_orders.lua` | Command row and the More sheet |
 | `mobile_build.lua` | Build grid, placing strip, ghost, rows, blocks, Snap |
 | `mobile_selection.lua` | Bottom strip: type cards and queues |
@@ -211,7 +254,13 @@ Off engine, from the repo root, each with stubs for the engine and BAR's sandbox
 |---|---|
 | `luajit widgets/tests/touch_gestures_test.lua` | The recogniser and order maths, both paths |
 | `luajit widgets/tests/direct_orders_test.lua` | Orders, Build and Groups on the direct path |
-| `luajit widgets/tests/user_widgets_test.lua` | Each widget under BAR's sandboxed `debug` and proxy handler |
+| `luajit widgets/tests/user_widgets_test.lua` | Each widget under BAR's sandboxed `debug` and proxy handler; the Chat block's keys on both paths |
+
+In the Simulator, `widgets/tests/chat_typing_probe.lua` (a user widget in the write dir)
+taps Chat twice with `/touchsim` while the app runs with
+`-BarTestKeyboardText 'hello from ios\n|/echo slash works\n'`, which types each piece
+through the keyboard's key view once the keyboard shows. It logs `[chatprobe]` lines:
+the line opening and closing, and the console lines the text made.
 | `luajit widgets/tests/user_minimap_cache_test.lua` | Mobile Minimap and Mobile Cache Icons |
 | `luajit widgets/tests/user_panels_test.lua` | Mobile Panels |
 | `luajit widgets/tests/quality_governor_test.lua` | The governor |

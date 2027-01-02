@@ -3,7 +3,8 @@
 -- Draws with the BAR Mobile UI kit (Include/bar_mobile_ui.lua) and owns:
 --   * The top bar: BAR's slanted resource bar look, hanging from the top edge. Metal and
 --     energy (stored over a bar, storage, income green, spend red), wind, game speed
---     (games against AI only) and Menu, with an unread chat count on Menu.
+--     (games against AI only), Chat (BAR's chat line and the keyboard, with the unread
+--     count) and Menu.
 --   * The minimap, top left in the safe area (BAR's Minimap widget, given a frame).
 --   * The rail under the minimap: Commander, Idle builders (count, gold alert), Army,
 --     Factories. Tap and hold as in the design's rail table.
@@ -11,6 +12,10 @@
 --   * The game menu: speed row (against AI), Resume, Players, Chat, Settings, Resign,
 --     Leave. Resign and Leave ask once more. No explanation lines (decided 2026-11-30).
 --   * Chat and the player list folded; the menu's Chat and Players open them.
+--   * Typing: the top bar's Chat opens BAR's own chat line as the Return key does on a PC
+--     (Spring.TouchKey, or an emulated key on the game widget path). While the line is
+--     open the iOS keyboard shows (Spring.TouchKeyboard) and the block reads Cancel,
+--     which closes the line as Escape does. Return on the keyboard sends.
 --   * The cursor hidden, the engine's clock, speed and fps readouts off.
 --   * TouchNotchMask 1 (island left) or 2 (right) draws the iPhone 15's island, rounded
 --     corners and home indicator over everything, for desktop tests.
@@ -77,6 +82,7 @@ local IMG = {
 	wind = "LuaUI/Images/wind-blades.png",
 	pause = "LuaUI/Images/music/pause.png",
 	play = "LuaUI/Images/music/play.png",
+	chat = "LuaUI/Images/advplayerslist/chat.dds",
 }
 
 local DEFAULTS_VERSION = 2
@@ -168,6 +174,58 @@ local function setChat(open)
 	if WG.chat and WG.chat.setHide then
 		WG.chat.setHide(not open)
 	end
+end
+
+-- Typing in chat (docs/touch.md, Chat). BAR's chat line opens on the Return key and
+-- closes on Escape. Spring.TouchKey (Recoil touch-v2-0002) presses them on either path;
+-- a game widget without it emulates them. No way to press them: no Chat block.
+-- Spring.TouchKeyboard shows the phone's keyboard while BAR's line is open.
+local spTouchKey = Spring.TouchKey
+local spTouchKeyboard = Spring.TouchKeyboard
+local keyboardShown = false
+local emulateKeyPress = rawget(debug, "emulateKeyPress")
+local emulateKeyRelease = rawget(debug, "emulateKeyRelease")
+local SDL12_KEYS = { ["return"] = 13, escape = 27 }
+
+local function canType()
+	return (spTouchKey or (emulateKeyPress and emulateKeyRelease)) and WG.chat and WG.chat.isInputActive
+		and true or false
+end
+
+local function pressKey(name)
+	if spTouchKey then
+		return spTouchKey(name) and true or false
+	elseif emulateKeyPress and emulateKeyRelease then
+		emulateKeyPress(SDL12_KEYS[name])
+		emulateKeyRelease(SDL12_KEYS[name])
+		return true
+	end
+	return false
+end
+
+local function chatInputActive()
+	return WG.chat ~= nil and WG.chat.isInputActive ~= nil and WG.chat.isInputActive() and true or false
+end
+
+-- Opens BAR's chat line (and the log with it), or closes the open line unsent.
+local function toggleChatInput()
+	if not canType() then
+		return false
+	end
+	if chatInputActive() then
+		return pressKey("escape")
+	end
+	setChat(true)
+	return pressKey("return")
+end
+
+-- The keyboard follows BAR's chat line, however it was opened or closed.
+local function syncKeyboard(shutdown)
+	local want = not shutdown and chatInputActive()
+	if want ~= keyboardShown and spTouchKeyboard then
+		spTouchKeyboard(want)
+	end
+	keyboardShown = want
 end
 
 local COUNTED = { [1] = true, [2] = true, [3] = true }
@@ -426,11 +484,11 @@ local function layout()
 	local h = pt(27)
 	local gap = pt(3)
 	local right = vsx - s.right
-	local widths = { { "menu", 62 }, { "speed", 62 }, { "wind", 55 }, { "energy", 155 }, { "metal", 155 } }
+	local widths = { { "menu", 62 }, { "chat", 62 }, { "speed", 62 }, { "wind", 55 }, { "energy", 155 }, { "metal", 155 } }
 	local x1 = right
 	L.blocks = {}
 	for _, b in ipairs(widths) do
-		if b[1] ~= "speed" or vsAI then
+		if (b[1] ~= "speed" or vsAI) and (b[1] ~= "chat" or canType()) then
 			local w = pt(b[2])
 			L.blocks[b[1]] = { x1 - w, vsy - h, x1, vsy }
 			x1 = x1 - w - gap
@@ -733,6 +791,10 @@ local function registerPanels()
 			if hit == "menu" then
 				info = nil
 				openMenu()
+			elseif hit == "chat" then
+				info = nil
+				ui.sound("click")
+				toggleChatInput()
 			elseif hit == "metal" or hit == "energy" or hit == "wind" then
 				ui.sound("click")
 				if info and info.block == hit then
@@ -920,6 +982,7 @@ local function topBarState()
 		st.speed = paused and "II" or (sp == floor(sp) and string.format("%dx", sp) or string.format("%.1fx", sp))
 	end
 	st.badge = (unread > 0 and not chatOpen) and (unread > 9 and "9+" or tostring(unread)) or nil
+	st.typing = b.chat ~= nil and chatInputActive()
 	return st
 end
 
@@ -946,6 +1009,30 @@ local function drawTopBarContents(st)
 		icon(st.paused and IMG.play or IMG.pause, r[1] + pt(21), cy, pt(6), 0.9)
 		ui.text(st.speed, r[1] + pt(32), cy, 11, { font = 1, color = st.paused and ui.color.gold or ui.color.text })
 	end
+	local function badge(r)
+		local bx, by = r[3] - pt(14), r[4] - pt(8)
+		gl.Color(0.85, 0.15, 0.12, 1)
+		gl.Rect(bx - pt(6), by - pt(6), bx + pt(6), by + pt(6))
+		ui.text(st.badge, bx, by, 8, { font = 1, align = "c" })
+	end
+	if b.chat then
+		-- BAR's chat bubble from its player list; Cancel while the line is open
+		local r = b.chat
+		slantPanel(r)
+		if topPressed == "chat" or st.typing then
+			gl.Color(1, 1, 1, 0.12)
+			gl.Rect(r[1] + pt(8), r[2] + pt(2), r[3] - pt(8), r[4])
+		end
+		local cx, cy = (r[1] + r[3]) / 2, (r[2] + r[4]) / 2
+		if st.typing then
+			ui.text("Cancel", cx, cy, 12, { font = 2, align = "c", color = ui.color.gold })
+		else
+			icon(IMG.chat, cx, cy, pt(8), 0.95)
+			if st.badge then
+				badge(r)
+			end
+		end
+	end
 	do
 		local r = b.menu
 		slantPanel(r)
@@ -955,11 +1042,8 @@ local function drawTopBarContents(st)
 		end
 		local cy = (r[2] + r[4]) / 2
 		ui.text("Menu", (r[1] + r[3]) / 2, cy, 12, { font = 2, align = "c", color = menu and ui.color.dimText or ui.color.text })
-		if st.badge then
-			local bx, by = r[3] - pt(14), r[4] - pt(8)
-			gl.Color(0.85, 0.15, 0.12, 1)
-			gl.Rect(bx - pt(6), by - pt(6), bx + pt(6), by + pt(6))
-			ui.text(st.badge, bx, by, 8, { font = 1, align = "c" })
+		if st.badge and not b.chat then
+			badge(r)
 		end
 	end
 	gl.Color(1, 1, 1, 1)
@@ -976,7 +1060,7 @@ local topBar = { sig = nil, urgent = nil, at = -1 }
 local function drawTopBar()
 	local st = topBarState()
 	local urgent = table.concat({ tostring(topPressed), tostring(menu ~= nil), st.badge or "", st.speed or "",
-		table.concat(L.topbar, ",") }, "|")
+		tostring(st.typing), table.concat(L.topbar, ",") }, "|")
 	local m, e = st.metal, st.energy
 	local sig = table.concat({ urgent, st.wind, m.exp, m.inc, m.cur, m.stor, m.fill, e.exp, e.inc, e.cur, e.stor, e.fill }, "|")
 	local t = now()
@@ -1576,6 +1660,11 @@ function widget:Initialize()
 			return chatOpen
 		end,
 		setChat = setChat,
+		-- typing: whether the Chat block shows, whether BAR's chat line is open, and the
+		-- Chat block's tap (opens the line, or closes it unsent)
+		canType = canType,
+		chatInputActive = chatInputActive,
+		toggleChatInput = toggleChatInput,
 		playersOpen = function()
 			return playersOpen
 		end,
@@ -1607,7 +1696,7 @@ function widget:Initialize()
 			local g = info and infoLayout()
 			return g and g.cells or {}
 		end,
-		-- for scripted tests: a control's centre in pixels ("menu", "speed", "com",
+		-- for scripted tests: a control's centre in pixels ("menu", "chat", "speed", "com",
 		-- "idle", "army", "factory", or a menu entry id while the menu is open)
 		button = function(name)
 			local r
@@ -1677,6 +1766,7 @@ function widget:Initialize()
 end
 
 function widget:Shutdown()
+	syncKeyboard(true)
 	for _, n in ipairs({ "hud.topbar", "hud.rail", "hud.info", "hud.menu" }) do
 		ui.unregisterPanel(n)
 	end
@@ -1739,6 +1829,11 @@ function widget:Update()
 		cursorCheckAt = t + (t - cursorSince < 20 and 0.5 or 10)
 		blankCursors()
 	end
+	-- BAR's chat may load after this widget: the Chat block comes with it
+	if L.blocks and (L.blocks.chat ~= nil) ~= canType() then
+		layout()
+	end
+	syncKeyboard()
 	if WG.chat and WG.chat.getHide and WG.chat.getHide() == chatOpen then
 		WG.chat.setHide(not chatOpen)
 		if WG.chat.addChatProcessor then

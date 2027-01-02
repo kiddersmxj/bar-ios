@@ -397,6 +397,9 @@ void SDL_GL_SwapWindow(SDL_Window *w)
 
 int bar_display_frames(void) { return frames; }
 
+// The layer the engine draws into; BarKeyboard.m puts its key view on the layer's view.
+CAMetalLayer *bar_display_layer(void) { return layer; }
+
 void bar_display_quit(void)
 {
 	SDL_Event e;

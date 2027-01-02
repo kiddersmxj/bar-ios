@@ -1,5 +1,5 @@
 -- Off-engine test of the user widget path (roadmap step 4, chunk 4): Phone Widget Set,
--- Mobile Players and Mobile HUD loaded as BAR user widgets (BAR's sandboxed `debug`, the
+-- Mobile Players and Mobile HUD (with its Chat block) loaded as BAR user widgets (BAR's sandboxed `debug`, the
 -- proxy handler with no widget switching) and as game widgets (the full `debug`, the real
 -- handler), which must behave as before.
 -- Run from the repo root with LuaJIT (Lua 5.1, as in Recoil):
@@ -200,6 +200,12 @@ local function load(file, mode, opts)
 	}, { __index = _G })
 	env.widgetHandler = mode == "user" and proxyHandler(calls) or realHandler(calls, opts.known or {})
 	env.widget = env
+	if opts.debug then
+		env.debug = opts.debug
+	end
+	if opts.spring then
+		opts.spring(env.Spring)
+	end
 	local chunk = assert(loadfile(file))
 	setfenv(chunk, env)
 	chunk()
@@ -413,6 +419,136 @@ do
 	check("together: a map press folds it", WG.mobileHud.playersOpen() == false and WG.mobilePlayers.rect() == nil)
 	list.widget:Shutdown()
 	hud.widget:Shutdown()
+end
+
+--------------------------------------------------------------------------------
+-- Mobile HUD: typing in chat (docs/touch.md, Chat)
+
+-- BAR's chat as far as the HUD sees it: the line opens on Return and closes on Escape
+local function fakeChat()
+	local chat = { open = false, hidden = true }
+	chat.api = {
+		isInputActive = function() return chat.open end,
+		setHide = function(v) chat.hidden = v end,
+		getHide = function() return chat.hidden end,
+	}
+	chat.key = function(name)
+		if name == "return" then
+			chat.open = true
+		elseif name == "escape" then
+			chat.open = false
+		end
+	end
+	return chat
+end
+
+local function tapAt(env, x, y)
+	env.widget:MousePress(x, y, 1)
+	env.widget:MouseRelease(x, y, 1)
+end
+
+do
+	-- user path: Spring.TouchKey presses the keys
+	local chat = fakeChat()
+	local keys, keyboard = {}, {}
+	local WG = { chat = chat.api }
+	local env = load("widgets/mobile_hud.lua", "user", { WG = WG, spring = function(S)
+		S.TouchKey = function(name)
+			keys[#keys + 1] = name
+			chat.key(name)
+			return true
+		end
+		S.TouchKeyboard = function(show)
+			keyboard[#keyboard + 1] = show
+		end
+	end })
+	env.widget:Initialize()
+	env.widget:Update()
+	local x, y = WG.mobileHud.button("chat")
+	check("chat, user: a Chat block in the top bar", x ~= nil)
+	local mx = WG.mobileHud.button("menu")
+	check("chat, user: left of Menu", x ~= nil and mx ~= nil and x < mx)
+	check("chat, user: can type", WG.mobileHud.canType(), true)
+	tapAt(env, x, y)
+	check("chat, user: a tap presses Return", keys[1], "return")
+	check("chat, user: BAR's line is open", WG.mobileHud.chatInputActive(), true)
+	check("chat, user: the log unfolds with it", WG.mobileHud.chatOpen() == true and chat.hidden == false)
+	check("chat, user: no keyboard before the line opened", #keyboard, 0)
+	env.widget:Update()
+	check("chat, user: the keyboard shows with the open line", keyboard[1], true)
+	env.widget:Update()
+	check("chat, user: asked once", #keyboard, 1)
+	env.widget:DrawScreen()
+	tapAt(env, x + 2, y)
+	check("chat, user: a second tap presses Escape", keys[2], "escape")
+	check("chat, user: the line is closed", WG.mobileHud.chatInputActive(), false)
+	check("chat, user: nothing else pressed", #keys, 2)
+	env.widget:Update()
+	check("chat, user: the keyboard hides with it", keyboard[2], false)
+	-- BAR closes the line itself (Return sent it): the keyboard follows
+	chat.open = true
+	env.widget:Update()
+	chat.open = false
+	env.widget:Update()
+	check("chat, user: follows BAR's line however it changes", keyboard[3] == true and keyboard[4] == false)
+	chat.open = true
+	env.widget:Update()
+	env.widget:Shutdown()
+	check("chat, user: shutdown hides the keyboard", keyboard[#keyboard], false)
+end
+
+do
+	-- BAR's chat loads after the HUD: the block comes when it does
+	local WG = {}
+	local env = load("widgets/mobile_hud.lua", "user", { WG = WG, spring = function(S)
+		S.TouchKey = function() return true end
+	end })
+	env.widget:Initialize()
+	check("chat, late: no block without BAR's chat", WG.mobileHud.button("chat"), nil)
+	WG.chat = fakeChat().api
+	env.widget:Update()
+	check("chat, late: the block once BAR's chat runs", WG.mobileHud.button("chat") ~= nil)
+	env.widget:Shutdown()
+end
+
+do
+	-- user path on an engine without Spring.TouchKey: no way to press Return, no block
+	local WG = { chat = fakeChat().api }
+	local env = load("widgets/mobile_hud.lua", "user", { WG = WG, spring = function(S)
+		rawset(S, "TouchKey", false)
+	end })
+	env.widget:Initialize()
+	env.widget:Update()
+	check("chat, no TouchKey, user: no Chat block", WG.mobileHud.button("chat"), nil)
+	check("chat, no TouchKey, user: cannot type", WG.mobileHud.canType(), false)
+	env.widget:Shutdown()
+end
+
+do
+	-- game widget on an engine without Spring.TouchKey: emulated Return and Escape
+	local chat = fakeChat()
+	local emulated = {}
+	local dbg = setmetatable({
+		emulateKeyPress = function(k) emulated[#emulated + 1] = "down " .. k end,
+		emulateKeyRelease = function(k)
+			emulated[#emulated + 1] = "up " .. k
+			chat.key(k == 13 and "return" or k == 27 and "escape" or nil)
+		end,
+	}, { __index = debug })
+	local WG = { chat = chat.api }
+	local env = load("widgets/mobile_hud.lua", "game", { WG = WG, debug = dbg, spring = function(S)
+		rawset(S, "TouchKey", false)
+	end })
+	env.widget:Initialize()
+	env.widget:Update()
+	local x, y = WG.mobileHud.button("chat")
+	check("chat, game: a Chat block", x ~= nil)
+	tapAt(env, x, y)
+	check("chat, game: Return emulated, pressed then released", table.concat(emulated, ","), "down 13,up 13")
+	check("chat, game: BAR's line is open", WG.mobileHud.chatInputActive(), true)
+	tapAt(env, x + 2, y)
+	check("chat, game: Escape emulated", emulated[3] == "down 27" and emulated[4] == "up 27")
+	env.widget:Shutdown()
 end
 
 print(string.format("%d passed, %d failed", passes, failures))

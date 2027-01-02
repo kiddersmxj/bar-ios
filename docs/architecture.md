@@ -74,7 +74,8 @@ controller. Portrait outside a game, landscape (either side) in it.
 - **Game.** `GameViewController` turns the scene to landscape, writes the start script
   and the engine settings, and starts the engine on its own thread with a 64 MB stack.
   The view's layer is a `CAMetalLayer`; `BarDisplay.m` replaces SDL's window and GL calls
-  with an EGL context on that layer and turns touches into SDL finger events.
+  with an EGL context on that layer and turns touches into SDL finger events;
+  `BarKeyboard.m` shows the iOS keyboard while the engine asks for text input.
 - **Playing again.** When the engine returns the app goes back to the room, and the next
   game runs in the same process (Recoil `restart-0001`). About 600 to 700 MB stays
   resident between games on an iPhone 12.
