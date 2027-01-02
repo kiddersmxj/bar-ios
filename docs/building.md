@@ -129,7 +129,7 @@ What the steps run, each a script you can run alone (they read `local.conf` thro
 | 0 | `base/` | Upstream fixes, committed into the checkout before the rest: [#3818](https://github.com/beyond-all-reason/RecoilEngine/pull/3818), [#3529](https://github.com/beyond-all-reason/RecoilEngine/pull/3529), [#3724](https://github.com/beyond-all-reason/RecoilEngine/pull/3724) (without its base content change), [#3880](https://github.com/beyond-all-reason/RecoilEngine/pull/3880) |
 | 1 | `0*` | macOS GL through SDL, build fixes |
 | 2 | `ios-*` | iOS only: no OpenGL or legacy target at configure, no child processes, no `wordexp`, `libproc`, IOKit or AppKit, no compiled-in data dir, no drawing while hidden, AI from frameworks, render scale in pixels, OpenAL names |
-| 3 | `touch-*` | Touch call-ins, haptics, touch v2 (`Spring.GetTouches`, touch to mouse, no cursor, config caps) |
+| 3 | `touch-*` | Touch call-ins, haptics, touch v2 (`Spring.GetTouches`, touch to mouse, no cursor, config caps, `Spring.TouchKey` and `Spring.TouchKeyboard` for chat) |
 | 4 | `mem-*` | Memory cuts ([graphics.md](graphics.md), Memory) |
 | 5 | `astc-*` | ASTC DDS textures, ETC2 tiles, overlays |
 | 6 | `cache-*` | Archive cache written after hashing |
@@ -139,8 +139,9 @@ What the steps run, each a script you can run alone (they read `local.conf` thro
 | Mac only | `syncdbg-*` | `SPRING_DUMP_STATE_RANGE` for desync hunts. Never in a phone build |
 
 `touch-v2-0001` comes after `touch-callins` and `touch-haptic-0001`: it moves the finger
-handling into `TouchInput.cpp` and extends the haptics lines. Every group applies with
-and without `ios-*`.
+handling into `TouchInput.cpp` and extends the haptics lines. `touch-v2-0002` follows
+`touch-v2-0001`, next to whose `Spring.SetTouchRegions` it registers. Every group applies
+with and without `ios-*`.
 
 To make a new iOS patch, edit the prepared tree and save `git diff -- <files>` there as
 `patches/recoil/<group>-NNNN-<name>.patch`.
