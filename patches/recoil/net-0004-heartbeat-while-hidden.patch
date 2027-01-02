@@ -77,7 +77,7 @@ new file mode 100644
 index 00000000..476d8e23
 --- /dev/null
 +++ b/rts/Game/HiddenWait.h
-@@ -0,0 +1,121 @@
+@@ -0,0 +1,126 @@
 +/* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
 +
 +#ifndef HIDDEN_WAIT_H
@@ -93,6 +93,9 @@ index 00000000..476d8e23
 +#include "Net/Protocol/NetProtocol.h"
 +#include "System/Platform/Watchdog.h"
 +#include "System/Misc/SpringTime.h"
++
++class CGameServer;
++extern CGameServer* gameServer;
 +
 +/**
 + * iOS: the app has left the foreground (the window is hidden), and iOS ends an
@@ -143,6 +146,8 @@ index 00000000..476d8e23
 +	// keep alive, and CPreGame's own connection checks resume after the wait.
 +	const bool connected = (clientNet != nullptr && clientNet->Connected());
 +	const bool heartbeat = (connected && !clientNet->HeartbeatRunning());
++	// hosting ourselves (an offline game): no network between us and the host
++	const bool remote = (connected && gameServer == nullptr);
 +	if (heartbeat)
 +		clientNet->StartHeartbeat();
 +
@@ -177,9 +182,9 @@ index 00000000..476d8e23
 +			continue;
 +		}
 +
-+		// Shown. After a suspension the heartbeat needs a moment to hear from the
-+		// host again: wait up to a second for a packet before calling it silent.
-+		if (!connected || (now - lastPacket) < spring_secs(2) || (now - shownAt) > spring_secs(1))
++		// Shown. After a suspension the heartbeat needs a moment to hear from a
++		// remote host again: wait up to a second for a packet before calling it silent.
++		if (!remote || (now - lastPacket) < spring_secs(2) || (now - shownAt) > spring_secs(1))
 +			break;
 +	}
 +
