@@ -1,4 +1,4 @@
-Subject: iOS: wait while hidden with the network heartbeat running, loading too
+Subject: iOS: wait while hidden with the network heartbeat running, in every drawing loop
 
 While the app is away (the window hidden) the engine thread waits in CGame::Draw,
 sim and all, as iOS ends an app that sends GPU work from the background. That
@@ -8,19 +8,32 @@ back. Now the wait (Game/HiddenWait.h) runs the heartbeat, so the host keeps
 hearing from us for as long as iOS lets the app run. Keepalive and acks only:
 what the host sends is queued and read after the wait, nothing is simulated.
 
-Loading waits too, between loading steps (CLoadScreen::SetLoadMessage): loading
-is GPU work, and the Draw wait never covered it.
+Every other loop that draws waits too. With the window hidden SwapBuffers returns
+early (ios-0005): no present, and the render buffers are never reset, so a loop
+that keeps drawing runs unthrottled and piles up vertices and GL commands. Before
+the game (CPreGame: archive checks, connecting) that took an iPhone 12 from 500 MB
+to 1.9 GB in 1.6 s, and iOS ended the app. The waits:
+- CGame::Draw (in game);
+- CLoadScreen::SetLoadMessage, between loading steps, and CLoadScreen::Draw with
+  LoadingMT;
+- CPreGame::Draw (the pregame thread's archive checks go on);
+- the splash screen loop, which drops window events, so it watches for the hidden
+  event itself.
+The heartbeat runs only once the host has answered; before that there is nothing
+to keep alive.
 
 Each wait logs on return how long it lasted, how many packets from the host wait
-to be read and how long ago the last one came. The app reads that line to say
-what happened while it was away.
+to be read and how long ago the last one came, and calls bar_engine_shown with
+the same numbers. The infolog reaches its file in blocks, minutes late; the iOS
+app defines bar_engine_shown to report the return at once. An empty weak default
+lets every other build link.
 
 Uses StartHeartbeat and StopHeartbeat from net-0001, as upstream Recoil PR #4067
 does. HeartbeatRunning keeps that PR's assert in StartHeartbeat quiet once it
 replaces net-0001. Applies with and without the ios-* group.
 
 diff --git a/rts/Game/Game.cpp b/rts/Game/Game.cpp
-index 5fa82c1..d783f70 100644
+index 5fa82c18..b1a33ccf 100644
 --- a/rts/Game/Game.cpp
 +++ b/rts/Game/Game.cpp
 @@ -1,6 +1,12 @@
@@ -50,7 +63,7 @@ index 5fa82c1..d783f70 100644
 +	// as long as iOS lets the app run; the client then catches up, as after a load.
 +	if (!globalRendering->active) {
 +		LOG("[Game::%s] window hidden: engine paused at frame %d", __func__, gs->frameNum);
-+		const HiddenWait w = WaitWhileHidden();
++		const HiddenWait w = WaitWhileHidden(HIDDEN_WAIT_GAME);
 +		LOG("[Game::%s] window shown after %d s: engine resumed, %u packets from the host waiting, last one %d s ago",
 +			__func__, w.awaySecs, w.packets, w.hostSilentSecs);
 +		return false;
@@ -61,10 +74,10 @@ index 5fa82c1..d783f70 100644
  	SetDrawMode(gameNormalDraw);
 diff --git a/rts/Game/HiddenWait.h b/rts/Game/HiddenWait.h
 new file mode 100644
-index 0000000..cf795c6
+index 00000000..476d8e23
 --- /dev/null
 +++ b/rts/Game/HiddenWait.h
-@@ -0,0 +1,96 @@
+@@ -0,0 +1,121 @@
 +/* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
 +
 +#ifndef HIDDEN_WAIT_H
@@ -93,6 +106,11 @@ index 0000000..cf795c6
 + *
 + * The SDL_WINDOWEVENT_SHOWN event is only peeked; the caller's event loop
 + * handles it afterwards and sets globalRendering->active again.
++ *
++ * Every loop that draws must wait here while hidden: with the window hidden
++ * SwapBuffers returns early (ios-0005), so it neither presents nor resets the
++ * render buffers, and a loop that keeps drawing runs unthrottled, piling up
++ * vertices and GL commands (about 1.7 GB in 1.5 s before the game starts).
 + */
 +struct HiddenWait {
 +	int awaySecs = 0;
@@ -102,11 +120,29 @@ index 0000000..cf795c6
 +	int hostSilentSecs = 0;
 +};
 +
-+static inline HiddenWait WaitWhileHidden()
++/// where a wait ran, as the app is told
++enum HiddenWaitPlace {
++	HIDDEN_WAIT_GAME = 0,
++	HIDDEN_WAIT_LOADING = 1,
++	/// before loading: the splash screen, archive checks, connecting (CPreGame)
++	HIDDEN_WAIT_START = 2,
++	/// a second thread waiting for the same return: not reported
++	HIDDEN_WAIT_QUIET = -1,
++};
++
++// The BAR iOS app defines bar_engine_shown and reports the return at once; the
++// infolog reaches its file in blocks, up to minutes late. This empty weak default
++// lets every other build link.
++extern "C" __attribute__((weak)) void bar_engine_shown(int place, int awaySecs, unsigned int packets, int hostSilentSecs) {}
++
++static inline HiddenWait WaitWhileHidden(HiddenWaitPlace place)
 +{
 +	HiddenWait w;
-+	// during loading and the first Draw the loading heartbeat is already running
-+	const bool heartbeat = (clientNet != nullptr && !clientNet->HeartbeatRunning());
++	// During loading and the first Draw the loading heartbeat is already running.
++	// Before the first packet from the host (still connecting) there is nothing to
++	// keep alive, and CPreGame's own connection checks resume after the wait.
++	const bool connected = (clientNet != nullptr && clientNet->Connected());
++	const bool heartbeat = (connected && !clientNet->HeartbeatRunning());
 +	if (heartbeat)
 +		clientNet->StartHeartbeat();
 +
@@ -143,7 +179,7 @@ index 0000000..cf795c6
 +
 +		// Shown. After a suspension the heartbeat needs a moment to hear from the
 +		// host again: wait up to a second for a packet before calling it silent.
-+		if ((now - lastPacket) < spring_secs(2) || (now - shownAt) > spring_secs(1))
++		if (!connected || (now - lastPacket) < spring_secs(2) || (now - shownAt) > spring_secs(1))
 +			break;
 +	}
 +
@@ -156,13 +192,15 @@ index 0000000..cf795c6
 +	w.awaySecs = int((end - start).toSecsf() + 0.5f);
 +	w.packets = packets;
 +	w.hostSilentSecs = int((end - lastPacket).toSecsf());
++	if (place != HIDDEN_WAIT_QUIET)
++		bar_engine_shown(place, w.awaySecs, w.packets, w.hostSilentSecs);
 +	return w;
 +}
 +#endif
 +
 +#endif
 diff --git a/rts/Game/LoadScreen.cpp b/rts/Game/LoadScreen.cpp
-index 52e8cbb..7adb336 100644
+index 52e8cbb1..f0e624d3 100644
 --- a/rts/Game/LoadScreen.cpp
 +++ b/rts/Game/LoadScreen.cpp
 @@ -1,6 +1,9 @@
@@ -183,7 +221,22 @@ index 52e8cbb..7adb336 100644
  #include "System/Matrix44f.h"
  #include "System/SafeUtil.h"
  #include "System/FileSystem/FileHandler.h"
-@@ -349,6 +353,22 @@ void CLoadScreen::SetLoadMessage(const std::string& text, bool replaceLast)
+@@ -292,6 +296,14 @@ bool CLoadScreen::Update()
+ bool CLoadScreen::Draw()
+ {
+ 	RECOIL_DETAILED_TRACY_ZONE;
++#if defined(__APPLE__) && TARGET_OS_IPHONE
++	// With LoadingMT this thread draws the load screen while the loading thread
++	// waits in SetLoadMessage: wait here too, reporting nothing (that wait does).
++	if (mtLoading && !globalRendering->active) {
++		WaitWhileHidden(HIDDEN_WAIT_QUIET);
++		return false;
++	}
++#endif
+ 	// limit FPS via sleep to not lock a singlethreaded CPU from loading the game
+ 	if (mtLoading) {
+ 		const spring_time now = spring_gettime();
+@@ -349,6 +361,22 @@ void CLoadScreen::SetLoadMessage(const std::string& text, bool replaceLast)
  	// in ::Update)
  	good_fpu_control_registers(text.c_str());
  
@@ -195,7 +248,7 @@ index 52e8cbb..7adb336 100644
 +	// single-threaded loading; with LoadingMT the main thread does).
 +	if (!globalRendering->active) {
 +		LOG("[LoadScreen::%s] window hidden: loading paused", __func__);
-+		const HiddenWait w = WaitWhileHidden();
++		const HiddenWait w = WaitWhileHidden(HIDDEN_WAIT_LOADING);
 +		LOG("[LoadScreen::%s] window shown after %d s: loading resumed, %u packets from the host waiting, last one %d s ago",
 +			__func__, w.awaySecs, w.packets, w.hostSilentSecs);
 +		if (!mtLoading)
@@ -206,8 +259,46 @@ index 52e8cbb..7adb336 100644
  	if (mtLoading)
  		return;
  
+diff --git a/rts/Game/PreGame.cpp b/rts/Game/PreGame.cpp
+index 49202ae7..09376d34 100644
+--- a/rts/Game/PreGame.cpp
++++ b/rts/Game/PreGame.cpp
+@@ -47,6 +47,7 @@
+ #include "System/Sync/SHA512.hpp"
+ #ifndef HEADLESS
+ #include "Rendering/GL/myGL.h"
++#include "Rendering/GlobalRendering.h"
+ #endif
+ #include "System/LoadSave/DemoRecorder.h"
+ #include "System/LoadSave/DemoReader.h"
+@@ -58,6 +59,7 @@
+ #include "System/Platform/Misc.h"
+ #include "System/Sync/SyncedPrimitiveBase.h"
+ #include "System/Misc/UnfreezeSpring.h"
++#include "Game/HiddenWait.h"
+ #include "lib/luasocket/src/restrictions.h"
+ #ifdef SYNCDEBUG
+ 	#include "System/Sync/SyncDebugger.h"
+@@ -194,6 +196,17 @@ bool CPreGame::Draw()
+ {
+ #ifndef HEADLESS
+ 	RECOIL_DETAILED_TRACY_ZONE;
++#if defined(__APPLE__) && TARGET_OS_IPHONE
++	// iOS: the app has left the foreground. Archive checks and connecting go on
++	// (the checks on the pregame thread); drawing waits, see Game/HiddenWait.h.
++	if (!globalRendering->active) {
++		LOG("[PreGame::%s] window hidden: drawing paused", __func__);
++		const HiddenWait w = WaitWhileHidden(HIDDEN_WAIT_START);
++		LOG("[PreGame::%s] window shown after %d s: starting resumed, %u packets from the host waiting, last one %d s ago",
++			__func__, w.awaySecs, w.packets, w.hostSilentSecs);
++		return false;
++	}
++#endif
+ 
+ 	ClearScreen();
+ 
 diff --git a/rts/Net/Protocol/NetProtocol.cpp b/rts/Net/Protocol/NetProtocol.cpp
-index c09a5a0..b395b19 100644
+index c09a5a01..b395b194 100644
 --- a/rts/Net/Protocol/NetProtocol.cpp
 +++ b/rts/Net/Protocol/NetProtocol.cpp
 @@ -219,5 +219,10 @@ void CNetProtocol::SetDemoRecorder(CDemoRecorder&& r) { std::swap(*demoRecordPtr
@@ -222,7 +313,7 @@ index c09a5a0..b395b19 100644
  unsigned int CNetProtocol::GetNumWaitingPingPackets() const { return (serverConnPtr->GetNumQueuedPings()); }
  
 diff --git a/rts/Net/Protocol/NetProtocol.h b/rts/Net/Protocol/NetProtocol.h
-index 6079cc8..aeac0b9 100644
+index 6079cc87..aeac0b97 100644
 --- a/rts/Net/Protocol/NetProtocol.h
 +++ b/rts/Net/Protocol/NetProtocol.h
 @@ -110,6 +110,7 @@ public:
@@ -242,3 +333,37 @@ index 6079cc8..aeac0b9 100644
  	unsigned int GetNumWaitingPingPackets() const;
  
  private:
+diff --git a/rts/System/SplashScreen.cpp b/rts/System/SplashScreen.cpp
+index 1da9ff8b..0d281c16 100644
+--- a/rts/System/SplashScreen.cpp
++++ b/rts/System/SplashScreen.cpp
+@@ -14,6 +14,7 @@
+ #include "System/Matrix44f.h"
+ #include "System/FileSystem/ArchiveScanner.h"
+ #include "System/Platform/Watchdog.h"
++#include "Game/HiddenWait.h"
+ 
+ #ifndef HEADLESS
+ void ShowSplashScreen(
+@@ -109,7 +110,21 @@ void ShowSplashScreen(
+ 		// prevent WM's from assuming the window is unresponsive and
+ 		// generating a kill-request
+ 		SDL_Event event;
++#if defined(__APPLE__) && TARGET_OS_IPHONE
++		// iOS: the events are dropped here, so globalRendering->active never
++		// changes; a hidden window is seen here and waited for instead.
++		bool hidden = false;
++		while (SDL_PollEvent(&event)) {
++			if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_HIDDEN)
++				hidden = true;
++			if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_SHOWN)
++				hidden = false;
++		}
++		if (hidden)
++			WaitWhileHidden(HIDDEN_WAIT_START);
++#else
+ 		while (SDL_PollEvent(&event)) {}
++#endif
+ 		Watchdog::ClearTimer(WDT_MAIN);
+ 	}
+ 

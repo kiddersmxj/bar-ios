@@ -110,6 +110,9 @@ final class GameViewController: ShellViewController {
         GameSession.shared.onReturn = { [weak self] away, suspended in
             self?.showReturn(away: away, suspended: suspended)
         }
+        EngineReturns.shared.onReturn = { [weak self] in
+            self?.checkReturn()
+        }
     }
 
     override var orientations: UIInterfaceOrientationMask { .landscape }
@@ -253,7 +256,7 @@ final class GameViewController: ShellViewController {
     private func refresh() {
         let s = logReader.read()
         checkLost(s)
-        checkReturn(s)
+        checkReturn()
         if Engines.linked.rendersToLayer {
             // Once the engine draws, one small line so the game stays visible.
             let n = bar_display_frames(), now = Date()
@@ -299,9 +302,9 @@ final class GameViewController: ShellViewController {
         // A system sheet (a permission prompt) or the game screen's own start also
         // passes through the background for well under a second: nothing to report.
         guard suspended || away >= 2 else { return }
-        // The engine resumes once the app is active and logs what the host sent while
-        // it waited (Recoil net-0004); checkReturn words the banner from that.
-        pendingReturn = (Int(away), suspended, Date(), logReader.read().returns)
+        // The engine resumes once the app is active and reports what the host sent
+        // while it waited (Recoil net-0004); checkReturn words the banner from that.
+        pendingReturn = (Int(away), suspended, Date(), EngineReturns.shared.count)
     }
 
     private func banner(_ text: String) {
@@ -313,21 +316,29 @@ final class GameViewController: ShellViewController {
         bannerLabel.text = text
     }
 
-    /// Once a second after a return: say what really happened while the app was away.
+    /// When the engine reports a return, and once a second: say what really happened
+    /// while the app was away.
     /// The host kept us only if it was still sending when the engine resumed. A host
     /// silent for 10 s or more has dropped us (or the link is gone), and the game on
     /// screen can do nothing more, so the lost notice offers the way back to the
     /// room and its Rejoin.
     private var returnsLogged = 0
 
-    private func checkReturn(_ s: InfologReader.State) {
-        if s.returns > returnsLogged, let w = s.lastReturn {
-            returnsLogged = s.returns
-            AppLog.write("engine back after \(w.away) s hidden\(w.loading ? " (loading)" : ""), \(w.packets) packets from the host waiting, host silent \(w.silent) s")
+    private func checkReturn() {
+        let e = EngineReturns.shared
+        if e.count > returnsLogged, let w = e.last {
+            returnsLogged = e.count
+            AppLog.write("engine back after \(w.away) s hidden\(w.place.note), \(w.packets) packets from the host waiting, host silent \(w.silent) s")
         }
         guard let r = pendingReturn, lost == nil else { return }
-        if s.returns > r.seen, let w = s.lastReturn {
+        if e.count > r.seen, let w = e.last {
             pendingReturn = nil
+            if w.place == .starting {
+                // Before the game: nothing of it to catch up, and the host sends
+                // nothing regular to judge the link by.
+                banner("You were away \(r.away) s. The game is still starting.")
+                return
+            }
             if w.silent >= 10 {
                 showLost(r.suspended ? .awayTooLong(seconds: r.away) : .hostSilent(seconds: w.silent))
                 return
@@ -335,7 +346,7 @@ final class GameViewController: ShellViewController {
             // About one packet per game frame, GAME_SPEED (30) a second.
             let behind = w.packets / 30
             let lag = behind >= 90 ? "\(behind / 60) min" : "\(behind) s"
-            banner(w.loading
+            banner(w.place == .loading
                 ? "You were away \(r.away) s. The host kept you; loading goes on."
                 : r.suspended
                 ? "You were away \(r.away) s and iOS paused the app, but the host kept you. Catching up \(lag) of game."
@@ -463,11 +474,6 @@ final class InfologReader {
         var lostConnection = false
         /// The host's reason for removing us, when it sent one.
         var removed: String?
-        /// How many times the engine came back from a wait while hidden, and the last
-        /// one (Recoil net-0004): seconds waited, packets from the host waiting, seconds
-        /// since the host last sent anything, and whether it was loading.
-        var returns = 0
-        var lastReturn: (away: Int, packets: Int, silent: Int, loading: Bool)?
     }
     private let url: URL
     private var offset: UInt64 = 0
@@ -477,16 +483,6 @@ final class InfologReader {
     init(url: URL) {
         self.url = url
         // A previous run's log is replaced by the engine; skip nothing, it truncates on start.
-    }
-
-    /// "... window shown after 42 s: engine resumed, 1260 packets from the host
-    /// waiting, last one 0 s ago" (Recoil net-0004; "loading resumed" while loading).
-    static func shownLine(_ line: String) -> (away: Int, packets: Int, silent: Int, loading: Bool)? {
-        guard let r = line.range(of: "window shown after ") else { return nil }
-        let rest = line[r.upperBound...]
-        let nums = rest.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
-        guard nums.count >= 3 else { return nil }
-        return (nums[0], nums[1], nums[2], rest.contains("loading resumed"))
     }
 
     func read() -> State {
@@ -506,7 +502,6 @@ final class InfologReader {
                 if let f = Int(digits), f >= 0 { state.lastFrame = f }
             }
             if line.contains("Sync error for") { state.syncErrors += 1 }
-            if let w = Self.shownLine(line) { state.returns += 1; state.lastReturn = w }
             if line.contains("lost connection to server; terminating game") { state.lostConnection = true }
             // The host's quit message, logged as it came (Game::ClientReadNet, NETMSG_QUIT).
             for why in ["Kicked from the battle", "User timeout"] where line.hasSuffix("] " + why) {
@@ -519,4 +514,39 @@ final class InfologReader {
         }
         return state
     }
+}
+
+/// The engine's account of each return from the background, as it resumes (Recoil
+/// net-0004 calls bar_engine_shown when a wait while hidden ends). Its infolog line
+/// says the same but reaches the file in blocks, minutes late.
+final class EngineReturns {
+    static let shared = EngineReturns()
+
+    enum Place: Int32 {
+        case game = 0, loading = 1, starting = 2
+        var note: String { self == .game ? "" : self == .loading ? " (loading)" : " (starting)" }
+    }
+    struct Return {
+        let place: Place
+        /// Seconds waited, packets from the host waiting, seconds since the host last sent.
+        let away: Int, packets: Int, silent: Int
+    }
+
+    /// Main thread only.
+    private(set) var count = 0
+    private(set) var last: Return?
+    var onReturn: (() -> Void)?
+
+    fileprivate func add(_ r: Return) {
+        count += 1
+        last = r
+        onReturn?()
+    }
+}
+
+@_cdecl("bar_engine_shown")
+func barEngineShown(_ place: Int32, _ away: Int32, _ packets: UInt32, _ silent: Int32) {
+    let r = EngineReturns.Return(place: EngineReturns.Place(rawValue: place) ?? .game,
+                                 away: Int(away), packets: Int(packets), silent: Int(silent))
+    DispatchQueue.main.async { EngineReturns.shared.add(r) }
 }

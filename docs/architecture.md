@@ -103,14 +103,18 @@ state.
 Lockstep means every client must keep simulating, and iOS suspends an app soon after it
 leaves the foreground.
 
-- While the app is hidden the engine thread waits (Recoil `net-0004`): in `CGame::Draw`
-  in a game, between loading steps while loading. No drawing and no GL work, because
-  iOS refuses GPU work from the background and MoltenVK then loses the device.
-  `ios-0005` also skips the buffer swap and its fences. The game state is kept; on
-  return the client catches up from the host.
-- During the wait the network heartbeat runs, as during loading: it acks and queues
-  what the host sends, so the host keeps hearing from us for as long as iOS lets the
-  app run. Nothing is read or simulated until the app is back.
+- While the app is hidden the engine thread waits (Recoil `net-0004`) in every loop
+  that draws: `CGame::Draw` in a game, between loading steps while loading, `CPreGame`
+  (archive checks, connecting) and the splash screen before it. No drawing and no GL
+  work, because iOS refuses GPU work from the background and MoltenVK then loses the
+  device. `ios-0005` also skips the buffer swap and its fences. A loop that kept
+  drawing with the swap skipped would run unthrottled and never reset its render
+  buffers: on an iPhone 12, 500 MB to 1.9 GB in 1.6 s before the game, then iOS ended
+  the app. The game state is kept; on return the client catches up from the host.
+- During the wait the network heartbeat runs once the host has answered, as during
+  loading: it acks and queues what the host sends, so the host keeps hearing from us
+  for as long as iOS lets the app run. Nothing is read or simulated until the app is
+  back.
 - A background GPU gate in the app (`BarDisplay.m`) holds every Vulkan queue submit
   and present from `didEnterBackground` until the app is active again, for a thread
   that was inside GL when the app left (a long loading step, the first frame).
@@ -118,8 +122,10 @@ leaves the foreground.
   stand in for them.
 - The app asks for background time (about 26 s on an iPhone 12) and posts a local
   notification telling the player to come back.
-- On return the engine logs how long it waited, how many packets from the host are
-  waiting and how long ago the last came. The game screen words its banner from that:
+- On return the engine tells the app how long it waited, how many packets from the host
+  are waiting and how long ago the last came, through `bar_engine_shown`, a weak hook
+  the app defines (the infolog line says the same but reaches its file minutes late).
+  The game screen words its banner from that at once:
   the host kept us and how far behind we are, or, when the host has sent nothing for
   10 s, the lost notice with the way back to the room and its Rejoin. Rejoining
   replays the game from the start, so a client that is only behind catches up instead.

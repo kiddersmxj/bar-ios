@@ -133,7 +133,7 @@ What the steps run, each a script you can run alone (they read `local.conf` thro
 | 4 | `mem-*` | Memory cuts ([graphics.md](graphics.md), Memory) |
 | 5 | `astc-*` | ASTC DDS textures, ETC2 tiles, overlays |
 | 6 | `cache-*` | Archive cache written after hashing |
-| 7 | `net-*` | Heartbeat through the first draw, one way link check, quit waits for acks, the wait while hidden (in game and between loading steps) with the heartbeat running |
+| 7 | `net-*` | Heartbeat through the first draw, one way link check, quit waits for acks, the wait while hidden in every drawing loop (game, loading, pregame, splash) with the heartbeat running, reported to the app through a weak hook |
 | 8 | `perf-*` | Unsynced rings for model and render buffers, GL debug calls only with `debuggl` |
 | 9 | `restart-*` | A second game in the same process |
 | Mac only | `syncdbg-*` | `SPRING_DUMP_STATE_RANGE` for desync hunts. Never in a phone build |
