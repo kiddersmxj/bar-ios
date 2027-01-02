@@ -128,17 +128,18 @@ What the steps run, each a script you can run alone (they read `local.conf` thro
 |---|---|---|
 | 0 | `base/` | Upstream fixes, committed into the checkout before the rest: [#3818](https://github.com/beyond-all-reason/RecoilEngine/pull/3818), [#3529](https://github.com/beyond-all-reason/RecoilEngine/pull/3529), [#3724](https://github.com/beyond-all-reason/RecoilEngine/pull/3724) (without its base content change), [#3880](https://github.com/beyond-all-reason/RecoilEngine/pull/3880) |
 | 1 | `0*` | macOS GL through SDL, build fixes |
-| 2 | `ios-*` | iOS only: no OpenGL or legacy target at configure, no child processes, no `wordexp`, `libproc`, IOKit or AppKit, no compiled-in data dir, no drawing while hidden, AI from frameworks, render scale in pixels, OpenAL names |
+| 2 | `ios-*` | iOS only: no OpenGL or legacy target at configure, no child processes, no `wordexp`, `libproc`, IOKit or AppKit, no compiled-in data dir, no buffer swaps while hidden, AI from frameworks, render scale in pixels, OpenAL names |
 | 3 | `touch-*` | Touch call-ins, haptics, touch v2 (`Spring.GetTouches`, touch to mouse, no cursor, config caps) |
 | 4 | `mem-*` | Memory cuts ([graphics.md](graphics.md), Memory) |
 | 5 | `astc-*` | ASTC DDS textures, ETC2 tiles, overlays |
 | 6 | `cache-*` | Archive cache written after hashing |
-| 7 | `net-*` | Heartbeat through the first draw, one way link check, quit waits for acks |
+| 7 | `net-*` | Heartbeat through the first draw, one way link check, quit waits for acks, the wait while hidden (in game and between loading steps) with the heartbeat running |
 | 8 | `perf-*` | Unsynced rings for model and render buffers, GL debug calls only with `debuggl` |
 | 9 | `restart-*` | A second game in the same process |
 | Mac only | `syncdbg-*` | `SPRING_DUMP_STATE_RANGE` for desync hunts. Never in a phone build |
 
-`touch-v2-0001` comes after `touch-callins` and `touch-haptic-0001`: it moves the finger
+`net-0004` comes after `net-0001`, whose `StartHeartbeat` it uses; its code is for
+iOS only and compiles out elsewhere. `touch-v2-0001` comes after `touch-callins` and `touch-haptic-0001`: it moves the finger
 handling into `TouchInput.cpp` and extends the haptics lines. Every group applies with
 and without `ios-*`.
 

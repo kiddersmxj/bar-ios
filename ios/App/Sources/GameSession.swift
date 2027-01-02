@@ -4,7 +4,8 @@ import UserNotifications
 /// What the app does when it leaves the foreground during a lockstep game. iOS
 /// suspends a backgrounded app within seconds; a background task stretches that to
 /// about 30 s, and nothing stretches it further without an always-on background mode.
-/// Detail and measured behaviour: docs/building.md.
+/// Until then the engine waits without drawing while its network heartbeat keeps the
+/// host hearing from us (Recoil net-0004). Detail: docs/architecture.md.
 ///
 /// An offline game (the phone hosts it, docs/content.md) pauses instead: no time
 /// limit, no warnings, no report on return. The Away Pause widget (Resources/
@@ -19,6 +20,8 @@ final class GameSession {
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
     private var leftAt: Date?
     private var expiredAt: Date?
+    /// Background time iOS gave at didEnterBackground; nil when it read as unlimited.
+    private var grantedSeconds: TimeInterval?
     /// Told when the player comes back: seconds away, and whether iOS suspended us.
     var onReturn: ((TimeInterval, Bool) -> Void)?
     /// The last return: seconds away, whether iOS had suspended the app, and when. The
@@ -76,10 +79,14 @@ final class GameSession {
     }
 
     func didEnterBackground() {
+        // No GPU work from here until the app is active again: a thread still in GL
+        // (loading, the first frame) waits at its next Vulkan submit.
+        bar_display_gpu_allowed(0)
         guard inGame else { return }
         leftAt = Date()
         expiredAt = nil
         let remaining = UIApplication.shared.backgroundTimeRemaining
+        grantedSeconds = remaining > 1e6 ? nil : remaining
         AppLog.write("entered background during \(offline ? "offline " : "")game, \(remaining > 1e6 ? "unlimited" : String(format: "%.0f s", remaining)) left")
         guard !offline else { return }
         warn(after: 1, "Your BAR game is still running",
@@ -92,7 +99,9 @@ final class GameSession {
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["away-1", "away-20"])
         UNUserNotificationCenter.current().removeAllDeliveredNotifications()
         let away = awaySeconds()
-        let suspended = expiredAt != nil
+        // The expiry handler does not always run before iOS suspends the app: away
+        // for longer than the background time it gave means suspended as well.
+        let suspended = expiredAt != nil || grantedSeconds.map { Double(away) > $0 + 3 } ?? false
         if offline {
             // Paused while away: nothing was lost, nothing to say.
             AppLog.write("back in foreground after \(away) s\(suspended ? ", was suspended" : ""), offline game paused")
@@ -106,6 +115,7 @@ final class GameSession {
     }
 
     func didBecomeActive() {
+        bar_display_gpu_allowed(1)
         if inGame {
             // Back: the widget logs it; the game stays paused until the player plays.
             if offline { AwayPause.signal(false) }

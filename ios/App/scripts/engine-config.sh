@@ -15,13 +15,15 @@ case $ENGINE in gfx) G=1 SFX=-gfx${ETAG:-} BIN=spring ;; headless) G=0 SFX= BIN=
                 *) echo "ENGINE must be gfx or headless" >&2; exit 2 ;; esac
 
 # Engine objects and link arguments, remade when the engine build is newer.
-# Mesa's archive counts too for the graphical engine.
+# Mesa's archive counts too for the graphical engine,
 for p in sim dev; do
   bin=$IOS/build$SFX-$p/$BIN
   lib=$IOS/app-engine$SFX-$p/libbar-engine-objs.a
   [ -f "$bin" ] || continue
   mesa=${MESA_LIB:-$BAR_BUILD_ROOT/ios-mesa-$p/lib/libbar-mesa.a}
-  if [ ! -f "$lib" ] || [ "$bin" -nt "$lib" ] || { [ $G = 1 ] && [ "$mesa" -nt "$lib" ]; }; then
+  # ... and a graphical link made before MoltenVK's renamed copy (the GPU gate).
+  mvk=$IOS/app-engine$SFX-$p/libMoltenVK-bar.a
+  if [ ! -f "$lib" ] || [ "$bin" -nt "$lib" ] || { [ $G = 1 ] && { [ "$mesa" -nt "$lib" ] || [ ! -f "$mvk" ]; }; }; then
     PLAT=$p GFX=$G ETAG=${ETAG:-} "$HERE/engine-lib.sh"
   fi
 done

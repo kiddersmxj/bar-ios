@@ -1,0 +1,244 @@
+Subject: iOS: wait while hidden with the network heartbeat running, loading too
+
+While the app is away (the window hidden) the engine thread waits in CGame::Draw,
+sim and all, as iOS ends an app that sends GPU work from the background. That
+wait used to sit in ios-0005 and sent nothing: the loading heartbeat had already
+stopped in CGame's first Update, so the host heard nothing until the app came
+back. Now the wait (Game/HiddenWait.h) runs the heartbeat, so the host keeps
+hearing from us for as long as iOS lets the app run. Keepalive and acks only:
+what the host sends is queued and read after the wait, nothing is simulated.
+
+Loading waits too, between loading steps (CLoadScreen::SetLoadMessage): loading
+is GPU work, and the Draw wait never covered it.
+
+Each wait logs on return how long it lasted, how many packets from the host wait
+to be read and how long ago the last one came. The app reads that line to say
+what happened while it was away.
+
+Uses StartHeartbeat and StopHeartbeat from net-0001, as upstream Recoil PR #4067
+does. HeartbeatRunning keeps that PR's assert in StartHeartbeat quiet once it
+replaces net-0001. Applies with and without the ios-* group.
+
+diff --git a/rts/Game/Game.cpp b/rts/Game/Game.cpp
+index 5fa82c1..d783f70 100644
+--- a/rts/Game/Game.cpp
++++ b/rts/Game/Game.cpp
+@@ -1,6 +1,12 @@
+ /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
+ 
+ #include "Rendering/GL/myGL.h"
++#if defined(__APPLE__)
++#include <TargetConditionals.h>
++#if TARGET_OS_IPHONE
++#include "Game/HiddenWait.h"
++#endif
++#endif
+ 
+ #include <Rml/Backends/RmlUi_Backend.h>
+ #include <RmlUi/Core.h>
+@@ -1462,6 +1468,22 @@ bool CGame::Draw() {
+ 
+ 	SCOPED_SPECIAL_TIMER("Draw");
+ 	SCOPED_GL_DEBUGGROUP("Draw");
++#if defined(__APPLE__) && TARGET_OS_IPHONE
++	// iOS ends an app that sends GPU work from the background (VK_ERROR_DEVICE_LOST,
++	// then signal 9), and the sim alone still sends some: stream buffer fences and
++	// uploads in Update make Zink submit. So while the window is hidden (the app has
++	// left the foreground) this thread waits here, sim and all, until the app shows
++	// the window again; GL work queued before the wait is submitted after it. The
++	// network heartbeat runs during the wait, so the host keeps hearing from us for
++	// as long as iOS lets the app run; the client then catches up, as after a load.
++	if (!globalRendering->active) {
++		LOG("[Game::%s] window hidden: engine paused at frame %d", __func__, gs->frameNum);
++		const HiddenWait w = WaitWhileHidden();
++		LOG("[Game::%s] window shown after %d s: engine resumed, %u packets from the host waiting, last one %d s ago",
++			__func__, w.awaySecs, w.packets, w.hostSilentSecs);
++		return false;
++	}
++#endif
+ 	globalRendering->SetGLTimeStamp(CGlobalRendering::FRAME_REF_TIME_QUERY_IDX);
+ 
+ 	SetDrawMode(gameNormalDraw);
+diff --git a/rts/Game/HiddenWait.h b/rts/Game/HiddenWait.h
+new file mode 100644
+index 0000000..cf795c6
+--- /dev/null
++++ b/rts/Game/HiddenWait.h
+@@ -0,0 +1,96 @@
++/* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
++
++#ifndef HIDDEN_WAIT_H
++#define HIDDEN_WAIT_H
++
++#if defined(__APPLE__)
++#include <TargetConditionals.h>
++#endif
++
++#if defined(__APPLE__) && TARGET_OS_IPHONE
++#include <SDL_events.h>
++
++#include "Net/Protocol/NetProtocol.h"
++#include "System/Platform/Watchdog.h"
++#include "System/Misc/SpringTime.h"
++
++/**
++ * iOS: the app has left the foreground (the window is hidden), and iOS ends an
++ * app that sends GPU work from the background. The calling thread waits here,
++ * doing no GL, until the app shows the window again.
++ *
++ * Meanwhile the network heartbeat keeps the connection to the host alive for as
++ * long as iOS lets the app run: it acks what the host sends and queues it, as
++ * during loading. Nothing is read from the queue and nothing is simulated, so
++ * the client catches up after the wait exactly as after a long load.
++ *
++ * The SDL_WINDOWEVENT_SHOWN event is only peeked; the caller's event loop
++ * handles it afterwards and sets globalRendering->active again.
++ */
++struct HiddenWait {
++	int awaySecs = 0;
++	/// packets from the host waiting to be read (about GAME_SPEED per second of game)
++	unsigned int packets = 0;
++	/// seconds since the last packet from the host arrived, when the wait ended
++	int hostSilentSecs = 0;
++};
++
++static inline HiddenWait WaitWhileHidden()
++{
++	HiddenWait w;
++	// during loading and the first Draw the loading heartbeat is already running
++	const bool heartbeat = (clientNet != nullptr && !clientNet->HeartbeatRunning());
++	if (heartbeat)
++		clientNet->StartHeartbeat();
++
++	const spring_time start = spring_gettime();
++	spring_time lastPacket = start;
++	spring_time shownAt = spring_notime;
++	unsigned int packets = (clientNet != nullptr) ? clientNet->CountWaitingPackets() : 0;
++
++	for (;;) {
++		spring_sleep(spring_msecs(50));
++		// every thread's timer, not only main's: the audio thread does not clear
++		// its own while the app is away, and a suspended app comes back with all
++		// of them stale (a hang report and stack dumps on each return)
++		Watchdog::ClearTimers(true);
++
++		const spring_time now = spring_gettime();
++
++		if (clientNet != nullptr) {
++			const unsigned int n = clientNet->CountWaitingPackets();
++			if (n != packets)
++				lastPacket = now;
++			packets = n;
++		}
++
++		if (!spring_istime(shownAt)) {
++			SDL_Event evs[32];
++			const int n = SDL_PeepEvents(evs, 32, SDL_PEEKEVENT, SDL_WINDOWEVENT, SDL_WINDOWEVENT);
++			for (int i = 0; i < n; i++) {
++				if (evs[i].window.event == SDL_WINDOWEVENT_SHOWN)
++					shownAt = now;
++			}
++			continue;
++		}
++
++		// Shown. After a suspension the heartbeat needs a moment to hear from the
++		// host again: wait up to a second for a packet before calling it silent.
++		if ((now - lastPacket) < spring_secs(2) || (now - shownAt) > spring_secs(1))
++			break;
++	}
++
++	if (heartbeat)
++		clientNet->StopHeartbeat();
++
++	Watchdog::ClearTimers();
++
++	const spring_time end = spring_gettime();
++	w.awaySecs = int((end - start).toSecsf() + 0.5f);
++	w.packets = packets;
++	w.hostSilentSecs = int((end - lastPacket).toSecsf());
++	return w;
++}
++#endif
++
++#endif
+diff --git a/rts/Game/LoadScreen.cpp b/rts/Game/LoadScreen.cpp
+index 52e8cbb..7adb336 100644
+--- a/rts/Game/LoadScreen.cpp
++++ b/rts/Game/LoadScreen.cpp
+@@ -1,6 +1,9 @@
+ /* This file is part of the Spring engine (GPL v2 or later), see LICENSE.html */
+ 
+ #include <SDL.h>
++#if defined(__APPLE__)
++#include <TargetConditionals.h>
++#endif
+ #include <functional>
+ 
+ #include "Rendering/GL/myGL.h"
+@@ -25,6 +28,7 @@
+ #include "System/Log/ILog.h"
+ #include "Net/Protocol/NetProtocol.h"
+ #include "System/Misc/UnfreezeSpring.h"
++#include "Game/HiddenWait.h"
+ #include "System/Matrix44f.h"
+ #include "System/SafeUtil.h"
+ #include "System/FileSystem/FileHandler.h"
+@@ -349,6 +353,22 @@ void CLoadScreen::SetLoadMessage(const std::string& text, bool replaceLast)
+ 	// in ::Update)
+ 	good_fpu_control_registers(text.c_str());
+ 
++#if defined(__APPLE__) && TARGET_OS_IPHONE
++	// iOS ends an app that sends GPU work from the background, and loading is
++	// GPU work (uploads, shaders, the load screen). Between two loading steps
++	// is a safe point: wait here while the app is away. globalRendering->active
++	// is current, as UnfreezeSpring above just handled the window events (in
++	// single-threaded loading; with LoadingMT the main thread does).
++	if (!globalRendering->active) {
++		LOG("[LoadScreen::%s] window hidden: loading paused", __func__);
++		const HiddenWait w = WaitWhileHidden();
++		LOG("[LoadScreen::%s] window shown after %d s: loading resumed, %u packets from the host waiting, last one %d s ago",
++			__func__, w.awaySecs, w.packets, w.hostSilentSecs);
++		if (!mtLoading)
++			spring::UnfreezeSpring(WDT_LOAD);
++	}
++#endif
++
+ 	if (mtLoading)
+ 		return;
+ 
+diff --git a/rts/Net/Protocol/NetProtocol.cpp b/rts/Net/Protocol/NetProtocol.cpp
+index c09a5a0..b395b19 100644
+--- a/rts/Net/Protocol/NetProtocol.cpp
++++ b/rts/Net/Protocol/NetProtocol.cpp
+@@ -219,5 +219,10 @@ void CNetProtocol::SetDemoRecorder(CDemoRecorder&& r) { std::swap(*demoRecordPtr
+ void CNetProtocol::ResetDemoRecorder() { SetDemoRecorder({}); }
+ 
+ unsigned int CNetProtocol::GetNumWaitingServerPackets() const { return (serverConnPtr->GetPacketQueueSize()); }
++unsigned int CNetProtocol::CountWaitingPackets()
++{
++	std::lock_guard<spring::spinlock> lock(serverConnMutex);
++	return serverConnPtr->GetPacketQueueSize();
++}
+ unsigned int CNetProtocol::GetNumWaitingPingPackets() const { return (serverConnPtr->GetNumQueuedPings()); }
+ 
+diff --git a/rts/Net/Protocol/NetProtocol.h b/rts/Net/Protocol/NetProtocol.h
+index 6079cc8..aeac0b9 100644
+--- a/rts/Net/Protocol/NetProtocol.h
++++ b/rts/Net/Protocol/NetProtocol.h
+@@ -110,6 +110,7 @@ public:
+ 	 */
+ 	void StartHeartbeat();
+ 	void StopHeartbeat();
++	bool HeartbeatRunning() const { return heartbeatThread.joinable(); }
+ 
+ 	void SetDemoRecorder(CDemoRecorder&& r);
+ 	void ResetDemoRecorder();
+@@ -118,6 +119,8 @@ public:
+ 	CDemoRecorder* GetDemoRecorder() { return demoRecordPtr; }
+ 
+ 	unsigned int GetNumWaitingServerPackets() const;
++	/// as GetNumWaitingServerPackets, safe while the heartbeat runs
++	unsigned int CountWaitingPackets();
+ 	unsigned int GetNumWaitingPingPackets() const;
+ 
+ private:
