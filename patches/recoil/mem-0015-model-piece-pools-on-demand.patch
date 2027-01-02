@@ -112,7 +112,7 @@ index 0c9138f..0fd2665 100644
  
 -	std::vector<GLTFPiece> piecePool;
 +	// BAR Mobile: a deque grown on demand, not a vector of every possible piece
-+	// (GLTFPiece x MAX_MODEL_OBJECTS x AVG_MODEL_PIECES, about 29 MB) filled at first use;
++	// (GLTFPiece x MAX_MODEL_OBJECTS x AVG_MODEL_PIECES, about 25 MB) filled at first use;
 +	// pieces are referenced by pointer, and a deque keeps them in place as it grows
 +	std::deque<GLTFPiece> piecePool;
  	spring::mutex poolMutex;
